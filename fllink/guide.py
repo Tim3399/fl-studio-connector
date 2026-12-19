@@ -31,7 +31,8 @@ this AGENTS.md (its .fllink folder is your mailbox; your sandbox may always writ
   the connector has not run yet on this computer.
   Optional first line "# purpose: <one sentence>": it goes into the project's change log.
   MCP clients: the tool run_python(purpose, code) does the same.
-The script gets `fl` (connected), `measure(clip)`, `difference(stats_a, stats_b)`, `np` and `knowledge(query)`:
+Every answer starts with "[FL project: <file> · id <FLLink Tap's project id> · unsaved changes]": check it is the
+project you meant before you change anything; if it changed, fl.scan() again. The script gets `fl` (connected), `measure(clip)`, `difference(stats_a, stats_b)`, `np` and `knowledge(query)`:
 bundled mixing and mastering articles, print(knowledge("")) lists them, print(knowledge("kick und bass")) searches. It prints its own output,
 the value of the last expression, and every recording with its measurements and WAV path.
 

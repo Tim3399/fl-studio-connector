@@ -425,9 +425,9 @@ def test_mcp_server(fake):
     tools = asyncio.run(mcp_server.server.list_tools())
     assert [t.name for t in tools] == ["run_python", "check_start", "search_knowledge"]
     out = mcp_server.run_python("Spuren zeigen", "rows = fl.scan()\n[r['name'] for r in rows]")
-    assert '"Vocals"' in out[0]
+    assert out[0].startswith("[FL project: ") and '"Vocals"' in out[1]
     out = mcp_server.run_python("Hören", "c = fl.listen((1, 2), hear=True)")
-    assert any("Measurements" in o and "lufs" in o for o in out[1:])
+    assert any("Measurements" in o and "lufs" in o for o in out[2:])
     resources = {str(r.uri) for r in asyncio.run(mcp_server.server.list_resources())}
     assert {"fllink://docs/api", "fllink://project/mixer"} <= resources
     mcp_server._env.clear()
@@ -820,3 +820,22 @@ def test_meters_leave_out_the_preroll():
     m.sweeps = [[54.5 * 384, [[0.9, 0.9]]], [56 * 384, [[0.3, 0.3]]], [60.2 * 384, [[0.5, 0.5]]], [73.5 * 384, [[0.9, 0.9]]]]
     r = m.result()["Beat"]
     assert r["loudest_bar"] == 61 and r["meter_peak_db"] == round(20 * np.log10(0.5), 1)
+
+
+def test_answers_name_the_project_and_project_switch_aborts(fake, monkeypatch, tmp_path):
+    from fllink import connector, tap
+    fl, f = fake.fl, fake
+    song = tmp_path / "Song.flp"
+    song.write_bytes(b"FLhd")
+    monkeypatch.setenv("FLLINK_PROJECT", str(song))
+    text, ok = connector.run(fl, {}, "1 + 1")
+    assert ok and text.startswith("[FL project: Song.flp · id ")
+    last = f.slots - 1
+    f.fx[0] = {last: Plugin("FLLink Tap")}
+    rec = tap.PluginTap(fl)
+
+    def reopen():                                      # the user opens another project during the recording
+        f.ns["OnInit"]()
+        f.fx[0] = {}
+    with pytest.raises(RuntimeError, match="changed during the recording"):
+        rec.record_tracks([0], 0.01, reopen)

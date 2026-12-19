@@ -244,6 +244,13 @@ def submit(code: str, purpose: str = "", source: str = "exec", timeout: float | 
         time.sleep(0.02)
 
 
+def _project_line(fl) -> str:
+    try:
+        return fl.project_header()
+    except Exception as e:                                    # FL gone: say so, never hide the script's output
+        return f"[FL project: unknown, FL did not answer: {e}]"
+
+
 def run(fl, env: dict, code: str, purpose: str = "", source: str = "exec") -> tuple[str, bool]:
     """Run one script against FL. Returns the text for the model and whether it ran without an error."""
     import numpy as np
@@ -253,7 +260,7 @@ def run(fl, env: dict, code: str, purpose: str = "", source: str = "exec") -> tu
         env.update(fl=fl, measure=audio.measure, difference=audio.difference, np=np, knowledge=ask)
     with fl.changes.action(source, purpose, code):
         out = guide.run_code(code, env)
-    parts = [out] + [guide.describe(item) for item in guide.drain(fl)]
+    parts = [_project_line(fl), out] + [guide.describe(item) for item in guide.drain(fl)]
     # run_code prints the traceback after whatever the script printed before it failed
     return "\n".join(p.rstrip("\n") for p in parts), "Traceback (most recent call last):" not in out
 
