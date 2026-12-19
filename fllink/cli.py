@@ -144,7 +144,10 @@ def main(argv: list[str] | None = None) -> None:
             path = Path(a.write).expanduser() / "AGENTS.md"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("# FLLink\n\n```\n" + INSTRUCTIONS + "\n```\n", encoding="utf-8")
+            from .connector import add_workspace
             print(path)
+            print(f"Mailbox for sandboxed agents working here: {add_workspace(path.parent)} "
+                  "(served by `fllink connect`, restart it once)")
         else:
             print(INSTRUCTIONS)
         return
@@ -212,12 +215,18 @@ def _exec(a) -> None:
     """One script, many steps: the way a model in a desktop app or a coding agent talks to FL. When `fllink connect`
     runs (always the case inside a sandbox) the script runs there, with variables kept between scripts."""
     from . import connector
-    code = sys.stdin.read() if a.file == "-" else Path(a.file).read_text(encoding="utf-8")
+    code = sys.stdin.read() if a.file == "-" else Path(a.file).read_text(encoding="utf-8-sig")   # Windows editors add a BOM
+    code = code.lstrip("\ufeff")
     source = os.environ.get("FLLINK_SOURCE", "exec")
     if connector.running() or connector.needed():
         text, ok = connector.submit(code, a.purpose, source)
     else:
-        text, ok = connector.run(FL(), {}, code, a.purpose, source)
+        try:
+            fl = FL()
+        except PermissionError as e:                 # a sandbox that hides itself (Windows): FL's folder is off limits
+            print(f"{e}\n{connector.NOT_RUNNING}")
+            raise SystemExit(2)
+        text, ok = connector.run(fl, {}, code, a.purpose, source)
     print(text)
     if not ok:
         raise SystemExit(1)                          # the calling agent sees the failure in the exit code

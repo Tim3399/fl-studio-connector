@@ -18,10 +18,13 @@ from .effects import reference
 INSTRUCTIONS = """FLLink: Python control of the FL Studio project that is open on this computer. No API key, no account.
 
 How to run code: put MANY steps into ONE script and run it once. The user starts `fllink connect` after FL Studio;
-it runs your scripts and keeps your variables between them. Send a script from the shell:
-  macOS, Linux:  sh "$TMPDIR/fllink/exec.sh" script.py         (or pipe the script in on stdin)
-  Windows:       & "$env:TEMP\\fllink\\exec.cmd" script.py      (PowerShell; from cmd: "%TEMP%\\fllink\\exec.cmd" script.py)
+it runs your scripts and keeps your variables between them. Send a script from the shell, in the folder that holds
+this AGENTS.md (its .fllink folder is your mailbox; your sandbox may always write there):
+  macOS, Linux:  sh .fllink/exec.sh script.py                   (or pipe the script in on stdin)
+  Windows:       & .\\.fllink\\exec.cmd script.py                (PowerShell; from cmd: .fllink\\exec.cmd script.py)
                  On Windows pass a UTF-8 file, do not pipe: Windows PowerShell turns piped umlauts into "?".
+  Without a .fllink folder: the same files in the temp folder, sh "$TMPDIR/fllink/exec.sh" or
+  & "$env:TEMP\\fllink\\exec.cmd". Some sandboxes give every command its own temp folder; then use .fllink.
   Where Python and FLLink are on PATH:  fllink exec script.py    (does the same)
   These work inside sandboxes (ChatGPT desktop, Codex) and need no Python there. Exit code 0 ok, 1 error,
   2 "not connected": then ask the user to start FL Studio and `fllink connect`. If exec.sh / exec.cmd is missing,

@@ -580,3 +580,25 @@ def test_sandbox_goes_through_the_connector(fake, monkeypatch, capsys):
     with pytest.raises(SystemExit):
         cli.main(["exec"])
     assert "ZeroDivisionError" in capsys.readouterr().out
+
+
+def test_workspace_mailbox_when_temp_moves(fake, monkeypatch, capsys, tmp_path):
+    """The ChatGPT app's sandbox on Windows gives every command its own %TEMP%: the agent's folder holds the mailbox."""
+    import io as _io, tempfile, threading
+    from fllink import cli, connector
+    monkeypatch.delenv("FLLINK_MAILBOX")
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "temp-a"))
+    ws = tmp_path / "astra"
+    cli.main(["docs", "--write", str(ws)])
+    assert (ws / ".fllink" / "exec.cmd").is_file() and connector.workspaces() == [ws.resolve()]
+    monkeypatch.setattr(connector, "STALE", 60)
+    threading.Thread(target=connector.serve, kwargs={"fl": fake.fl}, daemon=True).start()
+    for _ in range(200):
+        if (ws / ".fllink" / "connector.json").is_file(): break
+        __import__("time").sleep(0.01)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "temp-b"))        # the next command's temp folder
+    monkeypatch.chdir(ws)
+    script = ws / "step.py"
+    script.write_text("\ufeff# purpose: from the workspace\nfl.track('Vocals').rename('Lead')", encoding="utf-8")
+    cli.main(["exec", str(script)])
+    assert fake.fl.changes.entries()[-1]["what"] == "from the workspace"
