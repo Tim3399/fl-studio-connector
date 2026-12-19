@@ -17,7 +17,7 @@ against a simulated FL (`tests/fake_fl.py`). The simulation encodes our assumpti
 that FL behaves that way.
 
 **Not proven yet:** Windows, writing notes in the piano roll, the MCP server against a live FL, a full session driven
-by the ChatGPT desktop app. `fllink exec` ran live, also inside Codex's seatbelt sandbox with `fllink waker` outside it.
+by the ChatGPT desktop app. `fllink exec` ran live, also from inside Codex's seatbelt sandbox through `fllink connect`.
 
 The project file reader (`score.py`) was compared with flpkit 0.9.0 on six real `.flp` files from FL 20.5, 20.8, 25.1
 and 26.1. Notes, clips and channel names matched. Only three of them contain notes and clips together.
@@ -28,7 +28,7 @@ and 26.1. Notes, clips and channel names matched. Only three of them contain not
 | --- | --- |
 | Send code and do a lot at once rather than many MCP tools | `fllink exec` runs a whole script; MCP has one tool `run_python` |
 | Never need an LLM API key; the model runs in the user's desktop app | No model client in FLLink; `fllink docs` / `AGENTS.md` teach the API |
-| Work from sandboxed agents (Codex, ChatGPT desktop) | `fllink waker` sends the MIDI wake-up; `fllink codex-config` opens the two folders |
+| Work from sandboxed agents (Codex, ChatGPT desktop), no config, no absolute paths | `fllink connect` after FL; mailbox in the user's temp folder; `exec.sh` / `exec.cmd` need no Python |
 | Code first: `fllink exec` is the promoted path; MCP stays optional for apps without a shell | `fllink mcp`: `run_python`, `check_start`, docs as resources |
 | Support macOS and Windows | Wake-up: IAC (Mac) / loopMIDI (Windows); plug-in built from one source |
 | No OS-level audio capture or device permissions | Own VST3 plug-in FLLink Tap records inside FL |
@@ -82,9 +82,10 @@ tap.py ◄── ~/FLLink/tap/take*.f32 ◄── FLLink Tap (VST3 in FL's mixer
 | `fllink/score.py` | Reads `.flp` and `.mid`, never writes |
 | `fllink/plugindb.py`, `paths.py` | Plug-in database (user's and FL's built-in), presets, FL folders |
 | `fllink/guide.py` | The model's guide (`INSTRUCTIONS`), `run_code` for whole scripts, reporting recordings |
-| `fllink/wake.py` | MIDI wake-up; sandbox detection (`CODEX_SANDBOX`, `FLLINK_WAKE=waker`); `waker` loop |
+| `fllink/wake.py` | MIDI wake-up; sandbox detection (`CODEX_SANDBOX`, macOS only; Windows does not set it) |
+| `fllink/connector.py` | `fllink connect`: mailbox protocol, shims `exec.sh` / `exec.ps1` / `exec.cmd`, one session for all scripts |
 | `fllink/mcp_server.py` | MCP server: `run_python`, `check_start`, resources, prompt |
-| `fllink/cli.py` | `install`, `install-plugin`, `check`, `doctor`, `learn`, `scan`, `listen`, `multitrack`, `notes`, `run`, `exec`, `docs`, `waker`, `install-waker`, `codex-config`, `log`, `restore`, `mcp` |
+| `fllink/cli.py` | `install`, `install-plugin`, `check`, `doctor`, `learn`, `scan`, `listen`, `multitrack`, `notes`, `run`, `exec`, `connect`, `docs`, `log`, `restore`, `mcp` |
 | `fllink/mac/fltap.swift` | Core Audio process tap, only for `FLLINK_CAPTURE=system` on macOS |
 | `plugin/` | FLLink Tap: `fllinktap.cpp` (recorder), `tapeditor.cpp` (window, VSTGUI), CMake |
 
@@ -133,10 +134,13 @@ Codex / ChatGPT desktop (checked 19 Dec 2026, codex-cli 0.146.0 on macOS):
 
 - Local commands run in a seatbelt sandbox (`CODEX_SANDBOX=seatbelt`). CoreMIDI fails there with -10833 and the
   RtMidi exception aborts the process, so FLLink never opens MIDI when it sees `CODEX_SANDBOX`.
-- Writes outside the workspace fail; `sandbox_workspace_write.writable_roots` opens FL's exchange folder and `~/FLLink`
-  ([config reference](https://developers.openai.com/codex/config-reference)).
-- Tested with `codex sandbox -c sandbox_mode="workspace-write" -c sandbox_workspace_write.writable_roots=[...]`:
-  `fl.info()` and a recording answered through `fllink waker`.
+- Inside the sandbox `$TMPDIR` and `/tmp` are writable, localhost TCP is refused, `~/FLLink` and FL's folders are
+  read-only. Hence the connector with a file mailbox in the temp folder; no `writable_roots`, no absolute paths.
+- Windows (codex 0.167.0-alpha, found by the Windows thread): `CODEX_SANDBOX` is not set, `%TEMP%` and the working
+  folder are writable, and the sandbox cannot start a Python installed under AppData. So the sandbox side uses
+  `exec.cmd` / `exec.ps1` without Python, and `fllink exec` uses the connector whenever its heartbeat is fresh.
+- Tested on macOS: `sh "$TMPDIR/fllink/exec.sh"` and `fllink exec` inside `codex sandbox -c sandbox_mode="workspace-write"`
+  reached FL through the connector; without a connector the shim exits with code 2 and says so.
 
 ## 6a. Checked in a real FL (19 Dec 2026, macOS 27.2, FL 26.1.7.5419)
 
@@ -195,7 +199,8 @@ Codex / ChatGPT desktop (checked 19 Dec 2026, codex-cli 0.146.0 on macOS):
 | 4 | `fllink log` after a few changes | Entries under the tap's project id, no recording noise |
 | 5 | Write and read back notes, including the shortcut | Notes match, `before` restores the old state |
 | 6 | MCP: `run_python` and `check_start` from a client against FL | Same results as the CLI |
-| 7 | ChatGPT desktop (local mode) with `AGENTS.md`, waker and `codex-config`: a small task on 4 bars | One `fllink exec` does several steps, the log shows source `exec` |
+| 7 | ChatGPT desktop (local mode) with `AGENTS.md` and `fllink connect`: a small task on 4 bars | One script does several steps, the log shows source `exec` |
+| 9 | Windows: `exec.cmd` from the Codex sandbox reaches the connector (same `%TEMP%` inside and outside?) | Answer and exit codes as on the Mac |
 | 8 | Windows: tests, loopMIDI, `install-plugin --rebuild`, steps 1 to 7 | Done 19 Dec 2026 except 3, 5 and 7 (section 6b) |
 
 ### Where it is most likely to break

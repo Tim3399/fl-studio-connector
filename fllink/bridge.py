@@ -60,10 +60,6 @@ class Bridge:
                     raise FLError(results[-1]["e"])
                 return [r["v"] for r in results]
             time.sleep(0.004)
-        from .wake import sandboxed
-        if sandboxed():
-            raise FLError("FL antwortet nicht. In dieser Sandbox gibt es kein MIDI: läuft außerhalb `fllink waker`? "
-                          "Läuft FL, und ist kein Dialogfenster offen?")
         raise FLError("FL antwortet nicht. Läuft FL, ist in den MIDI-Einstellungen der Eingang 'FLLink' "
                       "mit Controller-Typ 'FLLink' aktiv, und ist kein Dialogfenster offen?")
 
