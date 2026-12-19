@@ -157,6 +157,9 @@ fl.ab(before, fl.listen(bars=(17, 25))) # both at equal loudness, plus the measu
 Every argument is optional. A call sets up the last plug-in of that kind on the track, or loads one. `new=True` loads
 another, `mix=0..1` is the slot's mix, `preset="Name"` loads a preset (`fl.presets("Distructor")`).
 
+For EQ, FLLink uses **Fruity Parametric EQ 2** as an insert effect (`t.parametric_eq`), not the mixer track's built-in
+3-band EQ. `t.eq()` still sets the built-in EQ, but the guide tells models to use it only when the user asks for it.
+
 ```python
 t.parametric_eq([{"type": "high pass", "freq": 80, "order": 4}, {"freq": 300, "gain": -3, "q": 1.4}])
 t.compressor(threshold=-18, ratio=4, attack=10, release=120, gain=2)

@@ -224,7 +224,8 @@ class Track(EffectCommands, Labelled):
         self.fl.bridge.call("mixer.muteTrack", self.index, int(on))
 
     def eq(self, band: int, gain: float | None = None, freq: float | None = None, width: float | None = None) -> dict:
-        """FL's built-in mixer EQ. band 0 low, 1 mid, 2 high; gain -18..18 dB, freq 10..16000 Hz, width 0..1."""
+        """FL's built-in mixer EQ. band 0 low, 1 mid, 2 high; gain -18..18 dB, freq 10..16000 Hz, width 0..1.
+        For EQ work use t.parametric_eq (Fruity Parametric EQ 2) instead; this is only for when the user asks for it."""
         ops = []
         if gain is not None:
             ops.append(("mixer.setEqGain", [self.index, band, max(0.0, min(1.0, (gain + 18) / 36))]))
