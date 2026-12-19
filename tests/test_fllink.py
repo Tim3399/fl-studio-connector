@@ -750,3 +750,15 @@ def test_plugin_classes_and_registry(fake):
         other.setup(threshold=-3)
     with pytest.raises(ValueError):
         eq.band(9, gain=1)
+
+
+def test_piano_roll_ready_and_visible_errors(fake):
+    import threading
+    fl = fake.fl
+    s = fl.piano_roll_status()
+    assert s["installed"] and s["version"] >= 2 and not s["armed"] and "FLLinkNotes" in s["todo"]
+    threading.Timer(0.05, fake.run_notes_script).start()                   # the user starts it once
+    fl.notes_timeout = 3
+    assert fl.ensure_piano_roll_ready()["armed"]
+    fake.run_notes_script()                                                 # by hand, with nothing to do: says so
+    assert any(e[0] == "pr" and "nothing to do" in e[1] for e in fake.log)
