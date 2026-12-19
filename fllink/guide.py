@@ -65,30 +65,37 @@ p.write("Piano", [("C5", 0, 1), ("E5", 0, 1, 0.7)])   (pitch, start, length, vel
                                                replaces the channel's notes in this pattern, replace=False adds
 p.read("Piano")                                notes as dicts; change them and write them back
 fl.playlist_track(1).mute(); fl.marker(17, "Drop"); fl.select((17, 25)); fl.play(17); fl.stop()
-fl.ensure_tap()                   start check: FLLink Tap (records inside FL) into the master's last slot; listen does it too
+fl.ensure_tap()                   start check: FLLink Tap (records inside FL) must sit in the master's LAST slot.
+                                  If it is not ok, recording refuses: tell the user its note (load or drag it there).
 c = fl.listen(bars=(17, 25))      plays and records that range (real time); its measurements and WAV path come back
 c = fl.listen("full")             the whole song, in real time
 c = fl.listen(bars=(17,25), solo="Vocals")     one track alone
 m = fl.multitrack((17, 25))       the master AND every instrument alone, lined up; print(m) shows
-                                  loudness, bands and "overlaps" (pairs of tracks competing in an octave). Takes one
-                                  playback per track. tracks=["Bass"] records some, hear=["Kick", "Bass"] reports some.
+                                  loudness, bands and "overlaps" (pairs of tracks competing in an octave). Each track is
+                                  soloed and recorded at the master (its effects, pan and buses included, the master's
+                                  effects taken out), one playback per track. tracks=["Bass"] records some,
+                                  hear=["Kick", "Bass"] reports some. preroll=1 starts a bar early (reverb tails).
                                   folder="..." uses files from FL's "Split mixer tracks" export instead of playing.
-                                  one_pass=True: master and all tracks in ONE playback via the FLLink Tap plug-in
-                                  (loads it once behind each track's effects; stems after the track's effects).
-                                  A track where the tap cannot sit behind every effect is left out: m.skipped names
-                                  it and why. Tell the user; never treat it as measured.
+                                  one_pass=True (only if the user wants it): one playback, needs FLLink Tap in the LAST
+                                  slot of each track; tracks without it are left out and m.skipped says why. Tell the
+                                  user; never treat them as measured. No pan or bus effects in those stems.
                                   The notes of the section come along as text if the saved project is found.
 fl.notes((17, 25))                only the notes: what each channel plays and when. Use them to tell whether parts really
                                   sound together, which register they share, and the key. file="x.mid" reads another file.
 c.stats                           every recording is already measured, do not compute these yourself: lufs,
                                   lufs_short_max, true_peak_db, peak_to_loudness, bands_db, stereo, stereo_below_120hz,
-                                  and "tracks": FL's meters for ALL tracks in the same pass (peak_db, typical_db,
-                                  active, left_minus_right_db, loudest_bar). Sampled about 7 times a second, so short
-                                  peaks can be missed. Balance from these first; solo only what you must hear alone.
+                                  and "tracks": FL's meters for ALL tracks in the same pass (meter_peak_db,
+                                  meter_typical_db, active, left_minus_right_db, loudest_bar). Meter values are FL's
+                                  DISPLAY scale, several dB above real peaks: use them to see what plays where and to
+                                  compare tracks, take real levels (LUFS, true peak) from recordings only.
 fl.listen(..., hear=False)        only measure: c.stats
 fl.export("~/Music/mix.mp3", bars=(17, 25))       render to a file without FL's dialog, in real time: wav (24 bit) or mp3
-fl.export("~/Music/stems", stems=True)          master and every playing track to their own files ("full" by default);
-                                                stems=["Bass"] some; format="mp3"; returns the files with LUFS and peak
+fl.export("~/Music/stems", stems=True)          master and every playing track to their own files ("full" by default),
+                                                one solo playback per track; stems=["Bass"] some; format="mp3";
+                                                preroll=1; returns the files with LUFS and peak
+fl.save_new_version()             FL's "Save new version": a NEW .flp next to the current one, never overwrites; returns
+                                  the path it found on disk. No free "save as": FL's API takes no path. fl.save()
+                                  overwrites. Snapshots do not restore plug-ins: save a version before big changes.
 fl.ab(before, after)              both clips at equal loudness plus the measured difference
 fl.changes.entries()              the project's change log: every change FLLink made, with source and code
 s = fl.snapshot("name"); fl.restore(s)

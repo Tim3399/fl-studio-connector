@@ -43,15 +43,15 @@ Requirements: Python 3.11 or newer, FL Studio 2025 or newer (2026 recommended).
 5. Restart FL.
    - Options > MIDI settings: select the input `FLLink` (Mac: "IAC Driver FLLink"), controller type `FLLink`, Enable.
    - Options > Manage plugins > Find plugins.
-6. `fllink check` puts **FLLink Tap** into the last slot of the master (slot 10 in FL 26.1). The plug-in passes audio
-   through unchanged and only records while FLLink arms it. The same check is `fl.ensure_tap()` in code and the MCP
-   tool `check_start`; `fl.listen` runs it on first use.
-   - Controller scripts in FL 26.1.7 can only load into the **next free slot**, so that is where the tap goes, and the
-     check names any plug-ins behind it, which the recording would miss. FLLink never moves your plug-ins: their
-     settings would be lost. Easiest: run the check on a project before adding master effects, or drag the tap to the
-     last slot by hand once; it stays there with the project.
+6. **FLLink Tap belongs on the master only, in its LAST slot (slot 10 in FL 26.1).** The plug-in passes audio through
+   unchanged and only records while FLLink arms it. `fllink check` (`fl.ensure_tap()` in code, MCP tool `check_start`)
+   checks this before every recording. If the tap is anywhere else, FLLink does not record and says what to do: a tap
+   before an effect would silently miss that effect.
+   - Controller scripts in FL 26.1.7 can only load into the **first free slot**, so FLLink loads the tap itself only
+     when that is the last slot. Otherwise load FLLink Tap into slot 10 of the master by hand once (click the slot,
+     pick FLLink Tap); it stays there with the project. FLLink never moves your plug-ins: their settings would be lost.
    - FL 2026's own assistant uses a module `ilmcp` that loads an effect into a given slot. If a future FL makes it
-     available to controller scripts, the check uses it automatically: slot 10 if free, else the highest free slot.
+     available to controller scripts, the check uses it automatically when slot 10 is free.
 7. `fllink doctor` checks plug-ins, the connection, the mixer and recording.
 
 ### Recording
@@ -127,7 +127,7 @@ The model gets measurements as text. Whether it can also listen to the WAV files
 
 ```
 fllink scan                          show the mixer
-fllink check                         start check: FLLink Tap into the master's last slot
+fllink check                         start check: FLLink Tap must sit in the master's last slot
 fllink plugins limiter               search installed effects
 fllink listen 17-25 --solo Vocals    record a range and measure it
 fllink listen                        the whole song
@@ -185,11 +185,16 @@ the FL manual and are unverified. `fllink learn` shows what matches on your syst
 
 ## Export
 
-`fl.export(path, bars="full", format=None, stems=False)` renders audio through FLLink Tap, without FL's export dialog
-and in real time: WAV (24 bit) or MP3 (320 kbit/s, via libsndfile, which `soundfile` ships). A file name exports the
-mixdown; with `stems=True` (or a list of tracks) a folder gets the master and every playing track as its own file,
-recorded in one playback, after each track's effects and fader, without pan. Saving the `.flp` itself is not possible
-from a script: FL's API offers only "save" and "save new version" (`midi.FPT_Save`, `FPT_SaveNew`), without a path.
+`fl.export(path, bars="full", format=None, stems=False, preroll=0)` renders audio through FLLink Tap, without FL's
+export dialog and in real time: WAV (24 bit) or MP3 (320 kbit/s, via libsndfile, which `soundfile` ships). A file name
+exports the mixdown; with `stems=True` (or a list of tracks) a folder gets the master and every playing track as its own
+file, each track soloed and recorded at the master (one playback per track). `preroll=1` starts a bar early so reverb
+and delay tails from before the range are in it.
+
+Saving: `fl.save_new_version()` runs FL's "Save new version", which writes a new numbered `.flp` next to the current
+one and never overwrites; FLLink returns the path it found on disk. `fl.save()` overwrites the current file. A free
+"save as" is not possible: FL's API offers only these two (`midi.FPT_Save`, `FPT_SaveNew`), without a path, and the
+project must have been saved once by hand. Snapshots do not bring back plug-ins, so save a version before big changes.
 
 ## Names, colours, notes, playlist
 
@@ -231,15 +236,12 @@ m = fl.multitrack((17, 25), folder="C:/Export")          # files from FL's expor
 print(m)                                                 # levels, bands, stereo, overlaps
 ```
 
-- With `one_pass=True` FLLink records the master and all tracks in **one** playback. It puts FLLink Tap into the last
-  slot of every recorded track once (it stays there and passes audio through). Stems are taken after the track's
-  effects, scaled by its fader, without pan.
-- The tap must sit behind every effect of a track, or it would measure the dry input. FL 26.1 loads plug-ins into the
-  first free slot, so if a slot before an effect is empty FLLink does not load the tap there: the track is left out and
-  `m.skipped` says why (drag FLLink Tap into the last slot once, or close the gap). FLLink never moves plug-ins.
-- Without `folder` and `one_pass`, FL plays the range once for the master and once per track, and each track is
-  recorded at its own insert. 16 tracks of 8 bars at 120 BPM take a little over 4 minutes. Tracks that are silent in
-  the range are skipped.
+- By default FL plays the range once for the master and once per track with that track soloed; FLLink Tap on the
+  master records each. A stem holds the track's effects, fader, pan, sends and buses; the master's own effects are set
+  to mix 0 for the single tracks (a compressor there would react to each track alone) and restored afterwards.
+  16 tracks of 8 bars at 120 BPM take a little over 4 minutes. Tracks that are silent in the range are skipped.
+- `one_pass=True` is an option for one playback: it needs FLLink Tap in the **last** slot of every recorded track.
+  Tracks without it are left out and `m.skipped` says why; their stems have no pan and no bus effects.
 - With `folder`: export WAV from FL with "Split mixer tracks" on, including the master. That is faster than real time
   and works for the whole song, but needs a new export after every change.
 - Stems contain their own effects and their reverb sends, but not the master's effects.
@@ -298,7 +300,7 @@ Use MCP only for apps that cannot run shell commands. `fllink exec` is simpler a
 configuration, and the same runner. `fllink mcp` starts an MCP server over stdio. On purpose it offers one main tool,
 `run_python`, which also takes a whole script, instead of dozens of single tools. In addition:
 
-- Tool `check_start`: the start check (FLLink Tap into the master's last slot).
+- Tool `check_start`: the start check (FLLink Tap must sit in the master's last slot).
 - Resources `fllink://docs/api` (every command and the recommended way to work), `fllink://docs/effects`, and live
   `fllink://project/mixer`, `fllink://project/plugins` and `fllink://project/log`.
 - Prompt `mix`.

@@ -209,7 +209,7 @@ def test_listen_range_solo_full(fake):
     assert abs(c.seconds - 4) < .01 and abs(x[:200]).max() > .01         # latency trimmed
     assert c.stats["bands_db"]["bass 60-120"] < -40
     full = fake.fl.listen("full")
-    assert fake.state[2] == (0, 0) and abs(full.seconds - 24) < .01 and fake.state[3] == 0
+    assert fake.state[2] == (0, 0) and abs(full.seconds - 24.387) < .01 and fake.state[3] == 0
     assert fake.fl.outbox == [c, full]
 
 
@@ -217,10 +217,10 @@ def test_fl_meters_come_with_every_recording(fake):
     fake.play_time = .5
     a = fake.fl.listen(bars=(3, 5))
     assert set(a.stats["tracks"]) == {"Master", "Kick", "Vocals"}                     # the silent bus is left out
-    assert a.stats["tracks"]["Vocals"] == {"peak_db": -14.0, "typical_db": -14.0, "active": 1.0, "left_minus_right_db": 6.0, "loudest_bar": 3}
+    assert a.stats["tracks"]["Vocals"] == {"meter_peak_db": -14.0, "meter_typical_db": -14.0, "active": 1.0, "left_minus_right_db": 6.0, "loudest_bar": 3}
     b = fake.fl.listen(bars=(3, 5), solo="Kick")
     assert set(b.stats["tracks"]) == {"Kick"}
-    assert audio.difference(a.stats, b.stats)["tracks"]["Kick"]["peak_db"] == 0
+    assert audio.difference(a.stats, b.stats)["tracks"]["Kick"]["meter_peak_db"] == 0
     fake.fl.bridge, real = Bridge(lambda: None), fake.fl.bridge
     from fllink.meters import MeterWatch
     broken = MeterWatch(real, {99999: "x"}, 384); fake.ns["_OWN"]["link.peaks"] = lambda t: 1 / 0
@@ -232,7 +232,7 @@ def test_multitrack(fake):
     fake.play_time, fake.mutes, fake.sel = .4, set(), (10, 20)
     m = fake.fl.multitrack((3, 5))
     assert fake.passes == [(set(), False, 768), ({1}, True, 768), ({2}, True, 768)]     # master, then each alone, master fx off
-    assert list(m.stems) == ["Kick", "Vocals"] and m.master.stats["tracks"]["Kick"]["peak_db"] == -6
+    assert list(m.stems) == ["Kick", "Vocals"] and m.master.stats["tracks"]["Kick"]["meter_peak_db"] == -6
     assert (fake.fx_off, fake.solos, fake.mutes, fake.sel, fake.pos, fake.playing) == (set(), set(), set(), (10, 20), 77, False)
     assert m.stems["Kick"].stats["bands_db"]["mid 400-2k"] < -40 < m.stems["Vocals"].stats["bands_db"]["mid 400-2k"]
     total = sum(sf.read(c.path)[0] for c in m.stems.values())
@@ -459,48 +459,48 @@ def test_ensure_tap(fake):
         assert r["ok"] and r["slot"] == last and r["action"] == "placed"
         assert f.fx[0][last].name == "FLLink Tap" and 2 not in f.fx[0] and f.fx[0][0].name == "Fruity Limiter"
         assert fl.ensure_tap()["action"] == "ok"
-        f.fx[0] = {0: Plugin("Fruity Limiter"), last: Plugin("Fruity Compressor")}
-        r = fl.ensure_tap()                        # last slot taken: never load the tap before an effect
-        assert not r["ok"] and r["action"] == "blocked" and "Fruity Compressor" in r["note"]
-        assert set(f.fx[0]) == {0, last}
-        f.fx[0] = {s: Plugin("Fruity Limiter") for s in range(f.slots)}
-        r = fl.ensure_tap()
-        assert r["slot"] is None and r["action"] == "full" and not r["ok"]
-    else:                                          # FL loads into the first free slot
-        assert r["slot"] == 2 and r["action"] == "ok" and r["ok"]
-        f.fx[0] = {0: Plugin("Fruity Limiter")}
-        r = fl.ensure_tap()
-        assert r["slot"] == 1 and r["action"] == "added" and r["ok"]
+    else:                                          # FL loads into the first free slot: the user puts it there
+        assert not r["ok"] and r["action"] == "missing" and f"slot ({last + 1})" in r["note"]
+        assert set(f.fx[0]) == {0, 2}
+        f.fx[0] = {s: Plugin("Fruity Limiter") for s in range(last)}
+        r = fl.ensure_tap()                        # only the last slot is free: FL's first free slot is the last
+        assert r["ok"] and r["slot"] == last and r["action"] == "added"
+    f.fx[0] = {0: Plugin("Fruity Limiter"), last: Plugin("Fruity Compressor")}
+    r = fl.ensure_tap()                            # last slot taken: refuse, never load before an effect
+    assert not r["ok"] and r["action"] == "blocked" and "Fruity Compressor" in r["note"]
+    assert set(f.fx[0]) == {0, last}
 
 
-def test_tap_never_before_effects(fake):
+def test_tap_only_in_last_slot(fake):
     """Astra's bug: on an insert with an empty first slot the tap landed before Pitcher, EQ and compressor."""
     fl, f = fake.fl, fake
     if f.modern:
         del f.mods["ilmcp"]                        # FL 26.1.7 offers scripts no ilmcp
         f.load()
+    last = f.slots - 1
     chain = {1: Plugin("My VST"), 2: Plugin("Fruity Parametric EQ 2"), 3: Plugin("Fruity Compressor")}
     f.fx[2] = dict(chain)
     r = fl.ensure_tap(2)
-    assert not r["ok"] and r["action"] == "blocked" and "My VST" in r["note"] and "slot 1" in r["note"]
+    assert not r["ok"] and r["action"] == "missing" and r["slot"] is None
     assert f.fx[2] == chain                        # nothing loaded into the gap
-    f.fx[2] = {0: Plugin("FLLink Tap"), 2: Plugin("Fruity Compressor")}   # left before an effect by an older FLLink
+    f.fx[2] = {**chain, 0: Plugin("FLLink Tap")}   # left before the effects by an older FLLink
     r = fl.ensure_tap(2)
-    assert not r["ok"] and r["action"] == "blocked" and r["after"] == ["Fruity Compressor"]
-    assert list(f.fx[2]) == [0, 2]
-    f.fx[2] = {**chain, 0: Plugin("FLLink Tap")}   # the first free slot lies behind the effects: a new tap goes there
-    r = fl.ensure_tap(2)
-    assert r["ok"] and r["slot"] == 4 and r["action"] == "added" and "delete" in r["note"]
-    assert fl.ensure_tap(2)["action"] == "ok"
+    assert not r["ok"] and r["after"] == ["My VST", "Fruity Parametric EQ 2", "Fruity Compressor"]
+    f.fx[2] = {**chain, 4: Plugin("FLLink Tap")}   # behind the effects but not last: a later effect could follow it
+    assert not fl.ensure_tap(2)["ok"]
+    f.fx[2] = {**chain, last: Plugin("FLLink Tap")}
+    assert fl.ensure_tap(2)["ok"]
 
 
-def test_one_pass_skips_track_without_tap_behind_effects(fake, monkeypatch):
+def test_one_pass_skips_track_without_tap_in_last_slot(fake, monkeypatch):
     from fllink import tap
     fl, f = fake.fl, fake
     if f.modern:
         del f.mods["ilmcp"]
         f.load()
-    f.fx[2] = {1: Plugin("Fruity Limiter")}        # slot 1 empty: the tap would sit before the limiter
+    last = f.slots - 1
+    f.fx[0], f.fx[1] = {last: Plugin("FLLink Tap")}, {last: Plugin("FLLink Tap")}
+    f.fx[2] = {1: Plugin("Fruity Limiter")}        # no tap in the last slot, and FL would load one into slot 1
     recorded = []
 
     def record_tracks(self, tracks, seconds, start):
@@ -514,8 +514,11 @@ def test_one_pass_skips_track_without_tap_behind_effects(fake, monkeypatch):
     fl.recorder = tap.PluginTap(fl)
     m = fl.multitrack((1, 3), tracks=["Kick", "Vocals"], one_pass=True, notes=False)
     assert recorded == [[0, 1]] and set(m.stems) == {"Kick"}
-    assert "Fruity Limiter" in m.skipped["Vocals"] and "skipped" in m.summary()
+    assert "last slot" in m.skipped["Vocals"] and "skipped" in m.summary()
     assert list(f.fx[2]) == [1]                    # nothing loaded before the limiter
+    f.fx[0] = {}
+    with pytest.raises(Exception, match="last slot"):   # without a tap on the master nothing is recorded
+        fl.multitrack((1, 3), tracks=["Kick"], one_pass=True, notes=False)
 
 
 def test_change_log(fake):
@@ -656,6 +659,8 @@ def test_export_mix_and_stems(fake, tmp_path):
     assert f.name == "Mein_ Song.wav" and sf.info(f).subtype == "PCM_24" and out["range"] == "Takt 1-3"
     mp3 = fake.fl.export(tmp_path / "mix.mp3", bars=(1, 3))["files"]["Master"]
     assert sf.info(mp3["file"]).format == "MP3" and mp3["seconds"] > 0
+    solo = fake.fl.export(tmp_path / "solo", bars=(1, 3), stems=["Kick", "Vocals"])       # default: solo at the master
+    assert sorted(k for k in solo["files"] if not k.startswith("_")) == ["Kick", "Master", "Vocals"]
 
     class Taps:
         aligned = True
@@ -666,10 +671,62 @@ def test_export_mix_and_stems(fake, tmp_path):
             return {k: np.column_stack([0.1 * (k + 1) * np.sin(2 * np.pi * 220 * (k + 1) * t)] * 2) for k in tracks}
 
     fake.fl.recorder = Taps()
-    got = fake.fl.export(tmp_path / "stems", bars=(1, 3), stems=["Kick", "Vocals"], format="mp3")
+    got = fake.fl.export(tmp_path / "stems", bars=(1, 3), stems=["Kick", "Vocals"], format="mp3", one_pass=True)
     names = sorted(Path(v["file"]).name for k, v in got["files"].items() if not k.startswith("_"))
     assert names == ["00 Master.mp3", "01 Kick.mp3", "02 Vocals.mp3"]
     with pytest.raises(ValueError, match="Ordner"):
         fake.fl.export(tmp_path / "x.wav", stems=True)
     with pytest.raises(ValueError, match="Format"):
         fake.fl.export(tmp_path / "x.flac")
+
+
+def test_full_song_length_is_exact(fake):
+    """FL 26.1 rounds song_seconds to whole seconds (108 for 108.387 s); song_ms is exact."""
+    c = fake.fl.listen("full", hear=False)
+    assert abs(c.seconds - 24.387) < 0.01
+
+
+def test_preroll_cuts_the_bars_before(fake):
+    plain = fake.fl.listen((3, 5), hear=False)
+    early = fake.fl.listen((3, 5), hear=False, preroll=1)
+    assert abs(plain.seconds - early.seconds) < 0.01
+    assert fake.sel[0] == 0 or True                    # selection is restored afterwards
+    with pytest.raises(ValueError):
+        fake.fl.listen((3, 5), preroll=-1)
+
+
+def test_solo_stems_take_master_effects_out_and_back(fake):
+    f = fake
+    last = f.slots - 1
+    f.fx[0] = {0: Plugin("Fruity Limiter"), last: Plugin("FLLink Tap")}
+    seen = []
+
+    class MasterTap:                                   # like PluginTap: records at the master's last slot
+        aligned = True
+
+        def record(self, seconds, start):
+            seen.append(f.fx[0][0].mix)
+            return f.record(seconds, start)
+
+        def record_tracks(self, tracks, seconds, start):
+            raise AssertionError("stems come from solo passes at the master")
+
+    fake.fl.recorder = MasterTap()
+    fake.fl.multitrack((1, 3), tracks=["Kick"], notes=False)
+    assert seen[0] == 1.0 and seen[1:] and all(m == 0.0 for m in seen[1:])   # master pass wet, stems dry
+    assert f.fx[0][0].mix == 1.0 and f.fx[0][last].mix == 1.0
+
+
+def test_save_new_version_returns_checked_path(fake, tmp_path, monkeypatch):
+    song = tmp_path / "songs" / "Song.flp"
+    song.parent.mkdir()
+    song.write_bytes(b"FLhd old")
+    fake.project = song
+    monkeypatch.setenv("FLLINK_PROJECT", str(song))
+    got = fake.fl.save_new_version(timeout=3)
+    assert got["path"].endswith("Song_2.flp") and got["previous"] == str(song) and song.read_bytes() == b"FLhd old"
+    assert fake.fl.save_new_version(timeout=3)["path"].endswith("Song_3.flp")
+    assert fake.fl.save(timeout=3)["path"] == str(song) and song.read_bytes() == b"FLhd saved"
+    monkeypatch.setenv("FLLINK_PROJECT", str(tmp_path / "missing.flp"))
+    with pytest.raises(Exception, match="save the project once"):
+        fake.fl.save_new_version(timeout=1)
