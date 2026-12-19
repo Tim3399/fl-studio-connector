@@ -21,7 +21,7 @@ import plugins
 import transport
 import ui
 
-VERSION = 2
+VERSION = 3
 BASE = r"@@BASE@@"          # filled in by `fllink install`
 WAKE_STATUS = 0xBF          # CC on MIDI channel 16
 WAKE_CC = 119
@@ -88,13 +88,13 @@ def track(t):
             "fx": _slots(t), "eq": bands}
 
 
-def scan():
-    """Every mixer track in use: master, fed by a channel, or holding a plugin."""
+def scan(every=False):
+    """Every mixer track in use: master, fed by a channel, or holding a plugin. every=True: all tracks (snapshots)."""
     fed = {}
     for c in range(channels.channelCount(True)):
         fed.setdefault(_try(channels.getTargetFxTrack, c, True), []).append(channels.getChannelName(c, True))
     total = mixer.trackCount() - 1          # the last one is "Current"
-    used = [t for t in range(total) if t == 0 or t in fed or _slots(t)]
+    used = list(range(total)) if every else [t for t in range(total) if t == 0 or t in fed or _slots(t)]
     for t in list(used):                     # buses that used tracks send to
         for d in range(1, total):
             if d != t and d not in used and _try(mixer.getRouteSendActive, t, d):
@@ -107,6 +107,11 @@ def scan():
                         if d != t and _try(mixer.getRouteSendActive, t, d)]
         out.append(row)
     return out
+
+
+def targets():
+    """Mixer track each channel feeds."""
+    return [[c, channels.getTargetFxTrack(c, True)] for c in range(channels.channelCount(True))]
 
 
 def project():
@@ -141,7 +146,7 @@ def param(i, t, slot):
             _display(i, t, slot)]
 
 
-_OWN = {"link.info": info, "link.track": track, "link.scan": scan, "link.project": project, "link.peaks": peaks, "link.params": params,
+_OWN = {"link.info": info, "link.track": track, "link.scan": scan, "link.project": project, "link.targets": targets, "link.peaks": peaks, "link.params": params,
         "link.param": param, "link.slots": _slots}
 
 

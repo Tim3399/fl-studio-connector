@@ -429,8 +429,9 @@ class FL(ProjectCommands):
         """The master plus every instrument on its own, lined up, measured and compared for overlaps.
 
         Without `folder` FL plays the section once for the master and once per track, in real time. Tracks that
-        are silent in the section are skipped. The master's effects are off while single tracks play, because a
-        compressor there would react differently to each of them.
+        are silent in the section are skipped. With the FLLink Tap each track is recorded at its own insert (after its
+        effects, scaled by its fader). With system capture the master's effects are off while single tracks play,
+        because a compressor there would react differently to each of them.
         With `folder` the files come from FL's export with "Split mixer tracks" and no playback is needed.
         hear=["Kick", "Bass"] sends only these tracks to Astra; all of them are measured.
         notes=True adds the notes from the saved project if it is found, notes="song.mid" or a .flp names the file.
@@ -461,14 +462,24 @@ class FL(ProjectCommands):
             if (minutes := (len(parts) + 1) * seconds / 60) > max_minutes:
                 raise ValueError(f"{len(parts)} Spuren mal {seconds:.0f} s dauern {minutes:.0f} Minuten. Kürzeren Bereich oder "
                                  "tracks=[...] wählen, max_minutes erhöhen oder folder= nutzen.")
-            if i["master_fx"]:
+            # The plug-in tap records each track at its own insert, so the master (and the tap on it) stays as it is.
+            # Other recorders hear the master, whose effects are switched off for the single tracks.
+            own = hasattr(self.recorder, "record_tracks")
+            volume = {r["index"]: r.get("volume_db") for r in rows}
+            bypass = i["master_fx"] and not own
+            if bypass:
                 self.bridge.call("mixer.enableTrackSlots", 0, False)
             try:
                 for index, label in parts:
                     time.sleep(self.pause)                    # let the previous track's reverb die away
-                    stems[label] = record(index, offset)[0]
+                    if own:
+                        y = record(index, offset, tracks=[index])[0][index]
+                        db = volume.get(index)
+                        stems[label] = y * (10 ** (db / 20) if isinstance(db, (int, float)) else 1.0)
+                    else:
+                        stems[label] = record(index, offset)[0]
             finally:
-                if i["master_fx"]:
+                if bypass:
                     self.bridge.call("mixer.enableTrackSlots", 0, True)
         return self._with_notes(self._bundle(bars, x, stems, hear, quiet, {"tracks": meters}), bars, notes, hear)
 
@@ -566,8 +577,9 @@ class FL(ProjectCommands):
 
     # ---- undo ----
     def snapshot(self, name: str = "snapshot") -> dict:
-        """Remember faders, pans, mutes, EQ, sends, plugin parameters, names and colours. Not notes."""
-        rows = self.scan()
+        """Remember faders, pans, mutes, EQ, sends, plugin parameters, names, colours and channel routing
+        of every mixer track, also the unused ones. Not notes, not markers."""
+        rows = self.bridge.call("link.scan", True, timeout=30)
         for r in rows:
             for s in r["fx"]:
                 fx = Effect(self, Track(self, r["index"], r["name"]), s["slot"], s["plugin"])
@@ -578,7 +590,7 @@ class FL(ProjectCommands):
                     values += [[p[0], p[2]] for p in got["params"]]
                     page, total = page + 300, got["total"]
                 s["params"] = values
-        snap = {"labels": self.bridge.call("link.project"), "name": name, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "tracks": rows}
+        snap = {"labels": self.bridge.call("link.project"), "targets": self.bridge.call("link.targets"), "name": name, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "tracks": rows}
         safe = re.sub(r"[^\w-]+", "_", name)
         (paths.session_dir() / f"{safe}.json").write_text(json.dumps(snap), encoding="utf-8")
         return snap
@@ -630,6 +642,10 @@ class FL(ProjectCommands):
                     if level is not None:
                         routes.append(("mixer.setRouteToLevel", [t, d, level]))
             ops += routes + ([("mixer.afterRoutingChanged", [])] if routes else [])
+        was = dict(map(tuple, snap.get("targets", [])))
+        for c, t in current.get("targets", []):
+            if c in was and was[c] != t:
+                ops.append(("channels.setTargetFxTrack", [c, was[c], True]))
         known = {r["index"] for r in snap["tracks"]}
         for t, cur in now.items():                            # a track that was unused before
             if t not in known:
