@@ -5,6 +5,7 @@ description = "Connects language models to FL Studio: control the open project, 
 requires-python = ">=3.11"
 license = "MIT"
 authors = [{ name = "Tim (Tim3399)", email = "51849321+Tim3399@users.noreply.github.com" }]
+maintainers = [{ name = "Tim (Tim3399)", email = "git@timratermann.de" }]
 dependencies = [
   "numpy", "scipy", "soundfile", "pyloudnorm",
   "soundcard>=0.4.6",
