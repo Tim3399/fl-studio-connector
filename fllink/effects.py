@@ -107,9 +107,6 @@ SPECS: dict[str, Spec] = {
         "color": _c("Color", "%", "its cutoff"), "post_filter": _c("PostFilter|Post Filter", "%", "low-pass after the drive"),
         "output": _c("PostGain|Post Gain", "%", "100 is unchanged"), "x100": _c("x 100|x100", "switch"),
     }, "lower output when raising drive"),
-    "soundgoodizer": Spec("Soundgoodizer", {
-        "mode": _c("Preset|Mode|Type", "choice", "'A', 'B', 'C', 'D'"), "amount": _c("Amount|Mix|Drive", "%"),
-    }, "one-knob enhancer: mode A-D, amount 0..100; parameter names not yet checked live"),
     "soft_clipper": Spec("Fruity Soft Clipper", {
         "threshold": _c("Threshold", "dB"), "post": _c("Post gain|Post", "%"),        # V
     }),
