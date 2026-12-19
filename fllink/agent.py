@@ -187,7 +187,8 @@ class Agent:
                 args = json.loads(call.arguments)
                 self.say(f"\n> {args['purpose']}")
                 if self.approve(args["purpose"], args["code"]):
-                    result = run_code(args["code"], self.env)
+                    with self.fl.changes.action("astra", args["purpose"], args["code"]):
+                        result = run_code(args["code"], self.env)
                 else:
                     result = "The user declined to run this. Ask what they want instead."
                 self.history.append({"type": "function_call_output", "call_id": call.call_id, "output": result})

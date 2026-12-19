@@ -290,6 +290,9 @@ class FL(ProjectCommands):
             from .tap import PluginTap                       # default: our plug-in inside FL, no OS recording
             recorder = audio.LoopbackRecorder() if os.environ.get("FLLINK_CAPTURE") == "system" else PluginTap(self)
         self.recorder = recorder
+        from .changelog import ChangeLog
+        self.changes = ChangeLog(self)                       # what the AI changed in this project
+        self.bridge.on_ops = self.changes.record
         self.outbox: list[audio.Clip | str] = []             # clips and notes waiting to be sent to Astra
         self._count = 0
 
@@ -334,7 +337,14 @@ class FL(ProjectCommands):
     # ---- listening ----
     @contextmanager
     def _section(self, bars):
-        """Set FL up to play `bars` and give a function that records one pass. Puts everything back afterwards."""
+        """Set FL up to play `bars` and give a function that records one pass. Puts everything back afterwards.
+        Its solo, mute, selection and tap steps are undone here, so the change log leaves them out."""
+        with self.changes.quiet():
+            with self._section_steps(bars) as found:
+                yield found
+
+    @contextmanager
+    def _section_steps(self, bars):
         i, b = self.info(), self.bridge
         if i["recording"]:
             raise FLError("FL nimmt gerade auf. Erst stoppen.")

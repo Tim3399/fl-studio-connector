@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from . import audio, effects, paths, plugindb, score
@@ -104,6 +105,8 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("install-plugin", help="Plugin FLLink Tap bauen und installieren")
     s.add_argument("--rebuild", action="store_true")
     sub.add_parser("doctor", help="Verbindung, Plugins und Aufnahme prüfen")
+    s = sub.add_parser("log", help="Änderungslog des offenen Projekts zeigen")
+    s.add_argument("--json", action="store_true", help="roh, eine Zeile pro Schritt")
     s = sub.add_parser("check", help="Startcheck: FLLink Tap in den letzten Slot des Masters setzen")
     s.add_argument("track", nargs="?", default="0")
     sub.add_parser("scan", help="Mixer anzeigen")
@@ -135,7 +138,28 @@ def main(argv: list[str] | None = None) -> None:
               "Find plugins, dann ist 'FLLink Tap' als Effekt verfügbar.")
         return
     fl = FL()
-    if a.cmd == "notes":
+    if a.cmd in ("astra", "log"):                  # Astra logs each of its own steps
+        _command(fl, a)
+        return
+    with fl.changes.action("cli", "fllink " + " ".join(argv if argv is not None else sys.argv[1:]),
+                           Path(a.file).read_text(encoding="utf-8") if a.cmd == "run" else None):
+        _command(fl, a)
+
+
+def _command(fl: FL, a) -> None:
+    if a.cmd == "log":
+        print(f"Log: {fl.changes.path()}")
+        for e in fl.changes.entries():
+            if a.json:
+                print(json.dumps(e, ensure_ascii=False))
+                continue
+            print(f"{e['time']}  {e['source']:<6} {e['what'] or '-'}  ({len(e['changes'])} Änderungen, "
+                  f"Mixer {e['mixer_tracks'] or '-'})")
+            for name, args in e["changes"][:12]:
+                print(f"      {name}{tuple(args)}")
+            if len(e["changes"]) > 12:
+                print(f"      ... {len(e['changes']) - 12} weitere")
+    elif a.cmd == "notes":
         bars = "full" if a.bars == "full" else tuple(float(x) for x in a.bars.split("-"))
         print(score.load(a.file, bars) if a.file else fl.notes(bars))
     elif a.cmd == "doctor":

@@ -545,3 +545,20 @@ def test_ensure_tap(fake):
         f.fx[0] = {0: Plugin("Fruity Limiter")}
         r = fl.ensure_tap()
         assert r["slot"] == 1 and r["action"] == "added" and r["ok"]
+
+
+def test_change_log(fake):
+    fl, f = fake.fl, fake
+    log = fl.changes
+    with log.action("mcp", "Vocals leiser", "fl.track('Vocals').volume(-3)"):
+        fl.track("Vocals").volume(-3)
+        fl.track("Vocals").rename("Lead")
+    fl.scan()                                              # reads are not logged
+    fl.listen((1, 2), hear=False)                          # recording steps are not logged
+    fl.track("Kick").pan(0.2)                              # outside an action: one entry per batch
+    e = log.entries()
+    assert [x["source"] for x in e] == ["mcp", "python"]
+    assert e[0]["what"] == "Vocals leiser" and e[0]["code"].startswith("fl.track")
+    assert {n for n, _ in e[0]["changes"]} == {"mixer.setTrackVolume", "mixer.setTrackName"} and e[0]["mixer_tracks"] == [2]
+    assert e[1]["changes"][0][0] == "mixer.setTrackPan"
+    assert log.path().name == "ohne-id.jsonl" or log.path().name.startswith("titel-")
