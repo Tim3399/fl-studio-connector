@@ -73,9 +73,8 @@ def _cli_api(monkeypatch) -> dict:
         raise Stop(parser)
 
     monkeypatch.setattr(argparse.ArgumentParser, "parse_args", grab)
-    from fllink import cli
     with pytest.raises(Stop) as stop:
-        cli.main([])
+        importlib.import_module("fllink.cli").main([])
     monkeypatch.undo()
     parser = stop.value.args[0]
     commands = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction)).choices
