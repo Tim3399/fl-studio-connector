@@ -45,6 +45,14 @@ t.fx                              effects already there
 fx.params("thres")                names, raw 0..1 values and displays; search, do not dump everything
 fx.set("Threshold", "-18 dB")     searches for the displayed value; fx.set(name, 0.4) sets the raw value
 fx.mix(0.5) / fx.bypass()         slot dry/wet
+Plug-ins FLLink knows have their own class with commands in real units; t.fx and t.add return it. Each command
+returns the plug-in again, so calls chain; print(fx) shows what FL now displays and what it did not take.
+  eq = t.parametric_eq([])        Fruity Parametric EQ 2: eq.band(3, freq=250, gain=-2, q=1.2), eq.bands([...]),
+                                  eq.band_info(3); types: low pass, band pass, high pass, notch, low shelf, peaking,
+                                  high shelf
+  t.limiter().ceiling(-1)         Fruity Limiter: ceiling, gain, attack, release, compressor(threshold=, ratio=, ...)
+  t.compressor().threshold(-18).ratio(4)   Fruity Compressor: threshold, ratio, attack, release, gain, knee
+  fx.setup(name=value, ...)       several controls of a known plug-in at once
 t.add("Distructor", preset="...") with one of fl.presets("Distructor")
 t.send("Reverb Bus", 0.8)         routing; 0.8 is 0 dB
 

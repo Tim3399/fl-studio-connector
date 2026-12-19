@@ -52,6 +52,11 @@ class _DisplayLags(Exception):
 
 
 class Effect:
+    """Any plug-in in a mixer slot: slot, mix, bypass, params(), get() and set() by parameter name.
+    Plug-ins FLLink knows well get a subclass in fllink.fx with commands in real units (fx.wrap picks it)."""
+    spec = None                                               # an effects.Spec: setup() sets its controls by name
+    commands = ""
+
     def __init__(self, fl: "FL", track: "Track", slot: int, plugin: str):
         self.fl, self.track, self.slot, self.plugin = fl, track, slot, plugin
         self._names: list[tuple[int, str]] | None = None
@@ -189,6 +194,18 @@ class Effect:
             best = min([best, *points], key=lambda p: abs(p[1] - goal))
         return finish(best[0], best[2])
 
+    def setup(self, **values) -> "Effect":
+        """Set controls of this plug-in's spec in real units, e.g. setup(threshold=-18, ratio=4). None is skipped.
+        What FL now shows goes to .report, what it did not take to .problems; print() shows both."""
+        if self.spec is None:
+            raise TypeError(f"FLLink has no named controls for {self.plugin}: use params() and set().")
+        from .effects import apply
+        unknown = set(values) - set(self.spec.controls)
+        if unknown:
+            raise TypeError(f"{self.plugin} has no {sorted(unknown)}. Known: {sorted(self.spec.controls)}")
+        apply(self, self.spec, {k: v for k, v in values.items() if v is not None})
+        return self
+
     def mix(self, level: float) -> None:
         """Dry/wet of the slot, 0..1."""
         self.fl.bridge.call("mixer.setPluginMixLevel", self.track.index, self.slot, float(level))
@@ -206,7 +223,8 @@ class Track(EffectCommands, Labelled):
 
     @property
     def fx(self) -> list[Effect]:
-        return [Effect(self.fl, self, s["slot"], s["plugin"]) for s in self.fl.bridge.call("link.slots", self.index)]
+        from . import fx
+        return [fx.wrap(self.fl, self, s["slot"], s["plugin"]) for s in self.fl.bridge.call("link.slots", self.index)]
 
     def volume(self, db: float | None = None, change: float | None = None) -> float:
         """Set the fader to `db`, or move it by `change` dB. Returns the new level in dB."""
@@ -248,7 +266,8 @@ class Track(EffectCommands, Labelled):
         for _ in range(40):                                  # large VSTs take a moment to appear
             new = [s for s in self.fl.bridge.call("link.slots", self.index) if s["slot"] not in before]
             if new:
-                return Effect(self.fl, self, new[0]["slot"], new[0]["plugin"])
+                from . import fx
+                return fx.wrap(self.fl, self, new[0]["slot"], new[0]["plugin"])
             time.sleep(0.25)
         raise FLError(f"FL hat {plugin!r} nicht geladen. Sind alle Slots voll oder fragt das Plugin nach einer Lizenz?")
 
