@@ -157,6 +157,11 @@ fl.ab(before, fl.listen(bars=(17, 25))) # both at equal loudness, plus the measu
 Every argument is optional. A call sets up the last plug-in of that kind on the track, or loads one. `new=True` loads
 another, `mix=0..1` is the slot's mix, `preset="Name"` loads a preset (`fl.presets("Distructor")`).
 
+Plug-in classes: every plug-in is an `Effect` (slot, mix, bypass, `params`, `get`, `set` by name). Plug-ins FLLink
+knows well have their own class in [`fllink/fx/`](fllink/fx) with commands in real units, found through a registry by
+FL's plug-in name: `ParametricEQ2.band(3, freq=250, gain=-2, q=1.2)`, `Limiter.ceiling(-1)`,
+`Compressor.threshold(-18).ratio(4)`. A new one is a module there with a subclass decorated `@register`.
+
 For EQ, FLLink uses **Fruity Parametric EQ 2** as an insert effect (`t.parametric_eq`), not the mixer track's built-in
 3-band EQ. `t.eq()` still sets the built-in EQ, but the guide tells models to use it only when the user asks for it.
 

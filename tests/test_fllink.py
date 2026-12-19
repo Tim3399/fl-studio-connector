@@ -730,3 +730,23 @@ def test_save_new_version_returns_checked_path(fake, tmp_path, monkeypatch):
     monkeypatch.setenv("FLLINK_PROJECT", str(tmp_path / "missing.flp"))
     with pytest.raises(Exception, match="save the project once"):
         fake.fl.save_new_version(timeout=1)
+
+
+def test_plugin_classes_and_registry(fake):
+    from fllink.fx.compressor import Compressor
+    from fllink.sdk import Effect
+    fl, f = fake.fl, fake
+    f.fx[3] = {0: Plugin("Fruity Limiter"), 1: Plugin("My VST")}
+    lim, other = fl.track("Reverb Bus").fx
+    assert type(lim).__name__ == "Limiter" and type(other) is Effect       # unknown plug-ins get the base class
+    assert lim.ceiling(-1) is lim and "ceiling" in lim.report
+    eq = fl.track("Reverb Bus").parametric_eq([{"type": "high pass", "freq": 80}])
+    assert type(eq).__name__ == "ParametricEQ2"
+    assert eq.band(3, freq=250, gain=-2, q=1.2) is eq and {"3 freq", "3 gain", "3 q"} <= set(eq.report)
+    assert eq.band_info(3)["freq"]
+    comp = fl.track("Reverb Bus").compressor(threshold=-18)
+    assert isinstance(comp, Compressor) and comp.ratio(4).report["ratio"]
+    with pytest.raises(TypeError):
+        other.setup(threshold=-3)
+    with pytest.raises(ValueError):
+        eq.band(9, gain=1)

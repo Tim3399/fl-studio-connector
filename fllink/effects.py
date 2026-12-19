@@ -205,39 +205,8 @@ class EffectCommands:
     def parametric_eq(self, bands: list[dict], new: bool = False, mix: float | None = None):
         """Fruity Parametric EQ 2. Each band: {"type": "peaking", "freq": 300, "gain": -3, "q": 1.4, "order": 4}.
         Give "band": 1..7 to change that band only. Bands not mentioned stay as they are."""
-        free = iter([b for b in range(1, 8) if b not in {x.get("band") for x in bands}])
-        rows = []
-        for b in bands:
-            extra = set(b) - {"band", "type", "freq", "gain", "q", "order"}
-            kind = b.get("type", "peaking" if "band" not in b else None)
-            if extra or (kind is not None and kind not in EQ_TYPES):
-                raise ValueError(f"EQ-Band {b}: " + (f"unbekannt {sorted(extra)}" if extra else f"type muss eines sein von {list(EQ_TYPES)}"))
-            rows.append((b.get("band") or next(free, None), kind, b))
-        if any(n is None or not 1 <= n <= 7 for n, _, _ in rows):
-            raise ValueError("Der EQ hat die Bänder 1 bis 7.")
         fx = self._bare("Fruity Parametric EQ 2", new, mix)
-        for n, kind, b in rows:
-            def put(label, key, value):
-                try:
-                    row = fx.set(f"Band {n} {label}", value)
-                    fx.report[f"{n} {key}"] = row["display"] or row["value"]
-                    return row
-                except ValueError as e:
-                    fx.problems[f"{n} {key}"] = str(e)
-            if "freq" in b:
-                put("freq", "freq", f"{b['freq']:g} Hz")
-            if "gain" in b:
-                put("level", "gain", f"{b['gain']:g} dB")
-            if "q" in b:
-                put("width", "q", min(1.0, max(0.0, 0.5 - math.log2(b["q"]) / 8)))
-                fx.report[f"{n} q"] = f"Q {b['q']:g}"
-            if "order" in b:
-                put("order", "order", str(b["order"]))
-            if kind is not None:
-                row = put("type", "type", EQ_TYPES[kind] / 7)
-                if row and row["display"] and _plain(kind) not in _plain(row["display"]):
-                    fx.problems[f"{n} type"] = f"FL zeigt {row['display']!r} statt {kind!r}"
-        return fx
+        return fx.bands(bands)                            # fllink/fx/parametric_eq2.py
 
     def _bare(self, plugin: str, new: bool, mix: float | None):
         same = [] if new else [f for f in self.fx if f.plugin.lower() == plugin.lower()]
