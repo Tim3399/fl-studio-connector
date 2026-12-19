@@ -61,4 +61,4 @@ ignore = [
 [tool.codespell]
 skip = ".git,*.jpg,*.png,third_party,build"
 # German words in user-facing messages, and FL's own plug-in name "Fruity Distructor"
-ignore-words-list = "ist,oder,als,alle,ende,ordner,unter,startet,offen,effekt,ans,ue,distructor"
+ignore-words-list = "ist,oder,als,alle,ende,ordner,unter,startet,offen,effekt,ans,ue,distructor,vor"
