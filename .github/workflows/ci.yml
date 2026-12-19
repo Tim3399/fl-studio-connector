@@ -1,0 +1,192 @@
+# Tests, builds and releases FLLink for macOS and Windows.
+#
+# Branch model: nobody pushes to main. Work goes to the integration branch int-<version> (e.g. int-0.5.0), and only a
+# pull request from it reaches main. Every state of main is therefore a tested release:
+#   push to int-*            tests + builds; the branch name must match fllink/__init__.py
+#   pull request into main   the same, and the version must not be released yet (required check)
+#   push to main (the merge) the same, then GitHub Release v<version> with the macOS and Windows packages
+name: CI
+
+on:
+  push:
+    branches: [main, "int-*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        name: Check the version against branch, pull request and existing releases
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          version=$(sed -nE 's/^__version__ = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' fllink/__init__.py)
+          [ -n "$version" ] || { echo "::error::No __version__ = \"X.Y.Z\" in fllink/__init__.py"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          released=$(git ls-remote --tags origin "refs/tags/v$version" | wc -l)
+          release=false
+          case "$EVENT:$REF_NAME" in
+            push:int-*)
+              [ "$REF_NAME" = "int-$version" ] || { echo "::error::Branch $REF_NAME holds version $version; name it int-$version or change __version__"; exit 1; } ;;
+            pull_request:*)
+              [ "$HEAD_REF" = "int-$version" ] || { echo "::error::Pull requests into main come from int-$version (this one: $HEAD_REF)"; exit 1; }
+              [ "$released" = 0 ] || { echo "::error::v$version is already released; raise __version__"; exit 1; } ;;
+            push:main)
+              [ "$released" = 0 ] || { echo "::error::v$version is already released; main only takes new versions from int-<version>"; exit 1; }
+              release=true ;;
+          esac
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "FLLink $version (release: $release)" >> "$GITHUB_STEP_SUMMARY"
+
+  test:
+    name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+        python: ["3.11", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -e . pytest
+      - run: python -m pytest -q
+
+  package:
+    name: Python package
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install build && python -m build
+      - name: Wheel carries the version and the FL scripts
+        run: |
+          ls dist
+          test -f "dist/fllink-${{ needs.version.outputs.version }}-py3-none-any.whl"
+          python -m zipfile -l dist/*.whl | grep -q "fllink/fl_script/device_FLLink.py"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: python-package
+          path: dist/
+          if-no-files-found: error
+
+  plugin:
+    name: FLLink Tap + package (${{ matrix.label }})
+    needs: [version, package]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            label: macOS
+          - os: windows-latest
+            label: Windows
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      CMAKE_OSX_ARCHITECTURES: arm64;x86_64      # universal binary: Apple Silicon and Intel
+      CMAKE_BUILD_PARALLEL_LEVEL: "4"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Cache the VST 3 SDK
+        uses: actions/cache@v6
+        with:
+          path: third_party/vst3sdk
+          key: vst3sdk-${{ runner.os }}-${{ hashFiles('fllink/tap.py') }}
+      - run: python -m pip install -e .
+      - name: Build FLLink Tap the same way as `fllink install-plugin --rebuild`
+        run: |
+          bundle=$(python -c "from fllink import tap; print(tap.build())" | tail -n 1)
+          if [ "$RUNNER_OS" = Windows ]; then bundle=$(cygpath -u "$bundle"); fi
+          echo "BUNDLE=$bundle" >> "$GITHUB_ENV"
+          ls -R "$bundle" | head -40
+      - name: Check and sign the macOS bundle
+        if: runner.os == 'macOS'
+        run: |
+          bin="$BUNDLE/Contents/MacOS/FLLinkTap"
+          lipo -archs "$bin" | tee /dev/stderr | grep -q "x86_64 arm64\|arm64 x86_64"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$BUNDLE/Contents/Info.plist" || true
+          codesign --force --deep --sign - "$BUNDLE"       # ad-hoc: no Apple developer id yet
+          codesign --verify --deep --strict "$BUNDLE"
+      - uses: actions/download-artifact@v8
+        with:
+          name: python-package
+          path: dist
+      - name: Assemble FLLink-${{ env.VERSION }}-${{ matrix.label }}
+        run: |
+          pkg="FLLink-$VERSION-${{ matrix.label }}"
+          mkdir -p "out/$pkg"
+          cp -R "$BUNDLE" "out/$pkg/FLLinkTap.vst3"
+          cp "dist/fllink-$VERSION-py3-none-any.whl" docs/INSTALL.md LICENSE "out/$pkg/"
+          echo "PKG=$pkg" >> "$GITHUB_ENV"
+      - name: Install from the package into a clean environment
+        run: |
+          python -m venv smoke
+          if [ "$RUNNER_OS" = Windows ]; then bin=smoke/Scripts; else bin=smoke/bin; fi
+          "$bin/python" -m pip install "out/$PKG/fllink-$VERSION-py3-none-any.whl"
+          "$bin/fllink" --version | grep -q "fllink $VERSION"
+          export FLLINK_VST3_DIR="$RUNNER_TEMP/vst3"
+          "$bin/fllink" install-plugin --bundle "out/$PKG/FLLinkTap.vst3"
+          test -d "$FLLINK_VST3_DIR/FLLinkTap.vst3"
+      - name: Zip (macOS)
+        if: runner.os == 'macOS'
+        run: cd out && ditto -c -k --sequesterRsrc --keepParent "$PKG" "$PKG.zip"
+      - name: Zip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path "out/$env:PKG" -DestinationPath "out/$env:PKG.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: FLLink-${{ matrix.label }}
+          path: out/${{ env.PKG }}.zip
+          if-no-files-found: error
+
+  release:
+    name: GitHub Release
+    needs: [version, test, plugin]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: assets
+          merge-multiple: true
+      - run: ls -l assets
+      - name: Create v${{ env.VERSION }}
+        run: |
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "FLLink $VERSION" --generate-notes assets/*

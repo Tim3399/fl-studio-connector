@@ -6,7 +6,14 @@ if(NOT EXISTS "${vst3sdk_SOURCE_DIR}/pluginterfaces")
     message(FATAL_ERROR "VST 3 SDK fehlt unter ${vst3sdk_SOURCE_DIR}")
 endif()
 
-project(FLLinkTap VERSION 0.2.0 DESCRIPTION "FLLink Tap: records a mixer track for FLLink")
+# One version for FLLink and the plug-in: read it from fllink/__init__.py.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../fllink/__init__.py" fllink_version_line REGEX "^__version__ = ")
+string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" FLLINK_VERSION "${fllink_version_line}")
+if(NOT FLLINK_VERSION)
+    message(FATAL_ERROR "No __version__ found in fllink/__init__.py")
+endif()
+
+project(FLLinkTap VERSION ${FLLINK_VERSION} DESCRIPTION "FLLink Tap: records a mixer track for FLLink")
 if(APPLE)
     enable_language(OBJC OBJCXX)      # VSTGUI's Cocoa code; must be enabled here, not in the SDK's subfolder
 endif()
@@ -31,5 +38,6 @@ smtg_add_vst3plugin(FLLinkTap
     ${vst3sdk_SOURCE_DIR}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
 )
 target_compile_features(FLLinkTap PRIVATE cxx_std_17)
+target_compile_definitions(FLLinkTap PRIVATE FLLINK_VERSION_STR="${PROJECT_VERSION}")
 target_link_libraries(FLLinkTap PRIVATE sdk vstgui_support)
 smtg_target_set_bundle(FLLinkTap BUNDLE_IDENTIFIER org.fllink.tap COMPANY_NAME "FLLink")
