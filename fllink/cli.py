@@ -36,11 +36,14 @@ def install() -> Path:
         return stage / "Hardware" / "FLLink" / "device_FLLink.py"
 
 
-def learn(fl: FL, first_track: int) -> Path:
-    """Load every effect once and write down what its parameters are called and show."""
+def learn(fl: FL, first_track: int, only: "list[str] | None" = None) -> Path:
+    """Load every effect once and write down what its parameters are called and show.
+    only=["Pitcher", "Gross Beat"] learns these plug-ins instead (for new plug-in classes)."""
     report, n = {"fl": fl.info()}, 0
     specs = {**effects.SPECS, "parametric_eq": effects.Spec("Fruity Parametric EQ 2", {
         k: effects.Control((f"Band 1 {k}",)) for k in ("freq", "level", "width", "type", "order")})}
+    if only:
+        specs = {name: effects.Spec(name) for name in only}
     for kind, spec in specs.items():
         try:
             fx = fl.track(first_track + n // 8).add(spec.plugin)
@@ -52,7 +55,7 @@ def learn(fl: FL, first_track: int) -> Path:
         names = fx.names()
         found = {k: effects.match(c, names) for k, c in spec.controls.items()}
         values = {}
-        for i, name in fx._names[:120]:
+        for i, name in fx._names[: 400 if only else 120]:
             start = fx._read(i)["value"]
             values[name] = [fx._write(i, v)["display"] for v in (0, .25, .5, .75, 1)]
             fx._write(i, start)
@@ -60,7 +63,7 @@ def learn(fl: FL, first_track: int) -> Path:
         missing = [k for k, v in found.items() if v is None]
         print(f"{'OK     ' if not missing else 'LÜCKE  '} {kind}: {len(names)} Parameter" + (f", nicht zugeordnet: {missing}" if missing else ""))
         report[kind] = {"plugin": spec.plugin, "found": found, "values": values}
-    path = paths.session_dir() / "effekte.json"
+    path = paths.session_dir() / ("plugins-learned.json" if only else "effekte.json")
     path.write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
     return path
 
@@ -104,8 +107,10 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("check", help="Startcheck: FLLink Tap in den letzten Slot des Masters setzen")
     s.add_argument("track", nargs="?", default="0")
     sub.add_parser("scan", help="Mixer anzeigen")
+    sub.add_parser("api", help="list every function FL's script modules offer in this FL version (writes ~/FLLink/fl_api.json)")
     s = sub.add_parser("learn", help="Alle Effekte einmal laden und ihre Parameter notieren (nur in einem leeren Projekt)")
     s.add_argument("--track", type=int, default=20, help="erste freie Mixer-Spur")
+    s.add_argument("--plugin", action="append", help="learn only this plug-in (repeatable), e.g. --plugin Pitcher")
     s = sub.add_parser("plugins", help="Effekte suchen"); s.add_argument("search", nargs="?", default="")
     s = sub.add_parser("listen", help="Aufnehmen und messen")
     s.add_argument("bars", nargs="?", default="full", help="z. B. 17-25, sonst ganzer Song"); s.add_argument("--solo")
@@ -188,13 +193,21 @@ def _command(fl: FL, a) -> None:
     elif a.cmd == "check":
         r = fl.ensure_tap(int(a.track) if a.track.isdigit() else a.track)
         print(("OK      " if r["ok"] else "WARNING ") + r["note"])
+    elif a.cmd == "api":
+        found = fl.bridge.call("link.api", timeout=30)
+        path = paths.session_dir() / "fl_api.json"
+        path.write_text(json.dumps({"fl": fl.info().get("api"), "modules": found}, indent=1), encoding="utf-8")
+        for name, names in found.items():
+            print(f"{name:<16} {len(names) if isinstance(names, list) else names}")
+        print(f"Written: {path}")
     elif a.cmd == "scan":
         for t in fl.scan():
             vol = f"{t['volume_db']:.1f}" if t['volume_db'] is not None else "?"
             print(f"{t['index']:>3} {t['name']:<24} {vol:>7} dB  {[f['plugin'] for f in t['fx']]}")
     elif a.cmd == "learn":
-        if input("Das lädt 14 Effekte, die Skripte nicht wieder löschen können. Ist ein leeres Projekt offen? [j/n] ").lower() in ("j", "ja"):
-            print(f"Bericht: {learn(fl, a.track)}")
+        what = f"{len(a.plugin)} Plugin(s)" if a.plugin else "14 Effekte"
+        if input(f"Das lädt {what}, die Skripte nicht wieder löschen können. Ist ein leeres Projekt offen? [j/n] ").lower() in ("j", "ja"):
+            print(f"Bericht: {learn(fl, a.track, a.plugin)}")
     elif a.cmd == "plugins":
         print("\n".join(fl.plugins(a.search)))
     elif a.cmd == "listen":
