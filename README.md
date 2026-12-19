@@ -180,6 +180,14 @@ Where the parameter names come from: for EQ 2, Compressor, Limiter, Reeverb 2, D
 Stereo Enhancer, FLStudioMCP lists names from a running FL 26.1. Single controls in them and all other plug-ins follow
 the FL manual and are unverified. `fllink learn` shows what matches on your system and writes `~/FLLink/effekte.json`.
 
+## Export
+
+`fl.export(path, bars="full", format=None, stems=False)` renders audio through FLLink Tap, without FL's export dialog
+and in real time: WAV (24 bit) or MP3 (320 kbit/s, via libsndfile, which `soundfile` ships). A file name exports the
+mixdown; with `stems=True` (or a list of tracks) a folder gets the master and every playing track as its own file,
+recorded in one playback, after each track's effects and fader, without pan. Saving the `.flp` itself is not possible
+from a script: FL's API offers only "save" and "save new version" (`midi.FPT_Save`, `FPT_SaveNew`), without a path.
+
 ## Names, colours, notes, playlist
 
 ```python

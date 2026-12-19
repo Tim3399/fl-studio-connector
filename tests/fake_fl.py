@@ -155,7 +155,7 @@ class Fake:
         def steps(i): return f.steps.setdefault((f.pattern, i), set())
 
         mod("midi", __file__=str(f.tmp / "FL" / "Shared" / "Python" / "Lib" / "midi.py"))
-        mod("general", getChangedFlag=lambda: f.changed, getVersion=lambda: 45, getRecPPB=lambda: 384, getRecPPQ=lambda: 96)
+        mod("general", getProjectTitle=lambda: "Mein: Song", getChangedFlag=lambda: f.changed, getVersion=lambda: 45, getRecPPB=lambda: 384, getRecPPQ=lambda: 96)
         mod("channels", channelCount=lambda g: 2, getTargetFxTrack=lambda c, g: c + 1, getChannelName=lambda c, g: f.chan[c],
             setChannelName=lambda c, n, g: f.chan.__setitem__(c, n), getChannelColor=cc["get"], setChannelColor=cc["set"],
             setTargetFxTrack=lambda c, t, g: f.log.append(("link", c, t)), selectOneChannel=lambda c, g: setattr(f, "selected", c),

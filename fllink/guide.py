@@ -82,6 +82,9 @@ c.stats                           every recording is already measured, do not co
                                   active, left_minus_right_db, loudest_bar). Sampled about 7 times a second, so short
                                   peaks can be missed. Balance from these first; solo only what you must hear alone.
 fl.listen(..., hear=False)        only measure: c.stats
+fl.export("~/Music/mix.mp3", bars=(17, 25))       render to a file without FL's dialog, in real time: wav (24 bit) or mp3
+fl.export("~/Music/stems", stems=True)          master and every playing track to their own files ("full" by default);
+                                                stems=["Bass"] some; format="mp3"; returns the files with LUFS and peak
 fl.ab(before, after)              both clips at equal loudness plus the measured difference
 fl.changes.entries()              the project's change log: every change FLLink made, with source and code
 s = fl.snapshot("name"); fl.restore(s)
