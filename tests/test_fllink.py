@@ -839,3 +839,20 @@ def test_answers_name_the_project_and_project_switch_aborts(fake, monkeypatch, t
         f.fx[0] = {}
     with pytest.raises(RuntimeError, match="changed during the recording"):
         rec.record_tracks([0], 0.01, reopen)
+
+
+def test_project_found_after_save_new_version(fake, tmp_path, monkeypatch):
+    """Windows: a version saved by FLLink is not in FL's recent files yet; the project line must still name it."""
+    fl, f = fake.fl, fake
+    song = tmp_path / "elsewhere" / "Mix_v01.flp"
+    song.parent.mkdir()
+    song.write_bytes(b"FLhd")
+    f.project = song
+    monkeypatch.setenv("FLLINK_PROJECT", str(song))
+    new = Path(fl.save_new_version(timeout=3)["path"])
+    monkeypatch.delenv("FLLINK_PROJECT")
+    f.title = f"{new.name} - FL Studio 2026"
+    assert fl._project_file()[0] == new and new.name in fl.project_header()
+    fl._saved = []                                     # FLLink restarted: found next to a recent project
+    monkeypatch.setattr("fllink.paths.recent_projects", lambda: [song])
+    assert fl._project_file()[0] == new

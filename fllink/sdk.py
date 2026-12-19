@@ -734,7 +734,11 @@ class FL(ProjectCommands):
         title = i["title"]                                  # FL 26.1's API gives "FL Studio 2026", not the project:
         if ".flp" not in title.lower():                     # on Windows the main window's title names it
             title = _fl_window_title() or title
-        file = score.find_project(title, [paths.user_data() / "FL Studio" / "Projects"], paths.recent_projects())
+        recent = paths.recent_projects()
+        known = [f for f in getattr(self, "_saved", []) if f.is_file()]       # versions FLLink saved itself
+        near = [d / name for d in {f.parent for f in known + recent}           # a new version next to a known file
+                for name in re.findall(r"[^\\/:*?\"<>|]+?\.flp", title, re.I) if (d / name).is_file()]
+        file = score.find_project(title, [paths.user_data() / "FL Studio" / "Projects"], known + near + recent)
         if file is None:
             raise ValueError(f"Projektdatei zu {title!r} nicht gefunden. Projekt speichern oder file='...' angeben.")
         return file, bool(i.get("unsaved"))
@@ -791,6 +795,7 @@ class FL(ProjectCommands):
                 changed = []
             if changed:
                 path = max(changed, key=lambda f: f.stat().st_mtime_ns) if new else file
+                self._saved = [path] + [f for f in getattr(self, "_saved", []) if f != path][:9]
                 time.sleep(0.3)                             # FL may still be writing
                 return {"path": str(path), "previous": str(file), "bytes": path.stat().st_size}
             time.sleep(0.1)
