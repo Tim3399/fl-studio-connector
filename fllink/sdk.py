@@ -405,6 +405,11 @@ class FL(ProjectCommands):
                 restore.append(("transport.setLoopMode", []))
             b.batch([*restore, ("transport.setSongPos", [i["pos_ticks"], 2])])
 
+    def _report(self, clip, bars) -> None:
+        from .tap import PluginTap, report
+        if isinstance(self.recorder, PluginTap):
+            report(clip, _where(bars))
+
     def _clip(self, x, label: str, **extra) -> audio.Clip:
         self._count += 1
         path = paths.session_dir() / f"{time.strftime('%Y%m%d-%H%M%S')}-{self._count:03d}.wav"
@@ -428,6 +433,7 @@ class FL(ProjectCommands):
             x, meters, _ = record(target.index if target else None)
         self._check(x)
         clip = self._clip(x, label or _where(bars) + (f", nur {target.name}" if target else ""), tracks=meters)
+        self._report(clip, bars)
         if hear:
             self.outbox.append(clip)
         return clip
@@ -572,6 +578,8 @@ class FL(ProjectCommands):
         result = Multitrack(self._clip(master, f"{where}, Master", **extra) if master is not None else None, clips,
                             audio.overlaps({n: stems[n] for n in clips}), quiet + [n for n in stems if n not in clips])
         loud = sorted(clips, key=lambda n: -(clips[n].stats["lufs"] or -99))
+        if result.master is not None:
+            self._report(result.master, bars)
         if hear is not False:
             unknown = set(hear if isinstance(hear, list) else []) - set(clips)
             if unknown:
