@@ -14,6 +14,10 @@
 //   take<T>-track<N>.idx   one record per audio block: int64 projectTimeSamples, int32 frames, int32 flags
 //   take<T>-track<N>.json  {"rate", "frames", "overflow", "done"}; done turns true once all is on disk
 // The audio thread never allocates, locks or touches files.
+//
+// The window (tapeditor.cpp) shows a status light, L/R meters and the latest recording.
+#include "tapeditor.h"
+
 #include "base/source/fstreamer.h"
 #include "pluginterfaces/base/ibstream.h"
 #include "pluginterfaces/vst/ivstparameterchanges.h"
@@ -113,6 +117,13 @@ public:
 		return SingleComponentEffect::terminate ();
 	}
 
+	IPlugView* PLUGIN_API createView (FIDString name) SMTG_OVERRIDE
+	{
+		if (name && std::string (name) == ViewType::kEditor)
+			return createEditor (this, &ui);
+		return nullptr;
+	}
+
 	tresult PLUGIN_API setBusArrangements (SpeakerArrangement* inputs, int32 numIns, SpeakerArrangement* outputs,
 	                                       int32 numOuts) SMTG_OVERRIDE
 	{
@@ -158,6 +169,8 @@ public:
 				int32 offset;
 				if (n == 0 || q->getPoint (n - 1, offset, v) != kResultOk)
 					continue;
+				ui.contact.store (std::chrono::duration<double> (
+				    std::chrono::system_clock::now ().time_since_epoch ()).count ());
 				switch (q->getParameterId ())
 				{
 					case kRecord:
@@ -183,6 +196,7 @@ public:
 				std::fill (out[c], out[c] + data.numSamples, 0.f);
 		}
 		data.outputs[0].silenceFlags = data.inputs[0].silenceFlags;
+		ui.meter (in, inCh, data.numSamples);
 
 		int64 projectTime = -1;
 		int32 flags = 0;
@@ -240,6 +254,7 @@ private:
 		Event e {Event::Start, 0, 0, take, track, projectTime, rate};
 		overflow = !events.push (&e, 1);
 		recording = true;
+		ui.recording = true;
 	}
 
 	void stop ()
@@ -248,6 +263,7 @@ private:
 		while (!events.push (&e, 1))         // never lose the end marker; the writer drains within ms
 			std::this_thread::yield ();
 		recording = false;
+		ui.recording = false;
 	}
 
 	void write (float** in, int32 inCh, int32 from, int32 to, int64 projectTime, int32 flags)
@@ -318,7 +334,11 @@ private:
 				std::fclose (idx);
 			wav = idx = nullptr;
 			if (!base.empty ())
+			{
 				writeJson (base, fileRate, frames, overflow.load (), done);
+				ui.takeFrames = frames;
+				ui.takeRate = fileRate;
+			}
 			base.clear ();
 		};
 		while (true)
@@ -372,6 +392,7 @@ private:
 		close (true);
 	}
 
+	TapState ui;
 	Ring<float> audio;
 	Ring<Event> events;
 	std::thread writer;
@@ -383,8 +404,8 @@ private:
 
 } // namespace FLLink
 
-BEGIN_FACTORY ("FLLink", "https://github.com/Tim3399/fl-connector", "", Steinberg::PFactoryInfo::kUnicode)
+BEGIN_FACTORY ("FLLink", "https://github.com/Tim3399/fl-studio-connector", "", Steinberg::PFactoryInfo::kUnicode)
 DEF_CLASS2 (INLINE_UID_FROM_FUID (FLLink::kTapUID), Steinberg::PClassInfo::kManyInstances, kVstAudioEffectClass,
-            "FLLink Tap", Steinberg::Vst::kDistributable, Steinberg::Vst::PlugType::kFxAnalyzer, "0.1.0",
+            "FLLink Tap", Steinberg::Vst::kDistributable, Steinberg::Vst::PlugType::kFxAnalyzer, "0.2.0",
             kVstVersionString, FLLink::Tap::create)
 END_FACTORY

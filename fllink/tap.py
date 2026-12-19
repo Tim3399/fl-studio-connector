@@ -30,6 +30,41 @@ def folder() -> Path:
     return Path.home() / "FLLink" / "tap"
 
 
+# ---- what the plug-in's window shows ----
+
+_beat = 0.0
+
+
+def status(**fields) -> None:
+    """Write ~/FLLink/tap/status.json for the plug-in's window: "time" (last answer from FL, for the green light) and
+    "last" (the latest recording). Without fields it is a heartbeat, written at most every 2 s."""
+    global _beat
+    now = time.time()
+    if not fields and now - _beat < 2:
+        return
+    _beat = now
+    path = folder() / "status.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    data.update(fields, time=round(now, 1))
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        pass                                       # only a display; never let it break a command
+
+
+def report(clip, where: str) -> None:
+    """Show a recording in the plug-in's window: range, length, file, loudness and true peak."""
+    s = clip.stats
+    status(last={"where": where, "seconds": round(clip.seconds, 1), "file": Path(clip.path).name,
+                 "lufs": s.get("lufs"), "true_peak_db": s.get("true_peak_db")})
+
+
 # ---- build and install ----
 
 def vst3_dir() -> Path:
@@ -45,15 +80,18 @@ def vst3_dir() -> Path:
 def build() -> Path:
     """Build the bundle with CMake. Needs the VST 3 SDK in third_party/vst3sdk."""
     sdk = ROOT / "third_party" / "vst3sdk"
+    if (sdk / "pluginterfaces").is_dir() and not (sdk / "vstgui4" / "vstgui").is_dir():     # older checkout
+        subprocess.run(["git", "-C", str(sdk), "submodule", "update", "--init", "--depth", "1", "vstgui4"], check=True)
     if not (sdk / "pluginterfaces").is_dir():
         sdk.parent.mkdir(exist_ok=True)
         subprocess.run(["git", "clone", "--depth", "1", "--branch", "v3.8.1_build_84",
                         "https://github.com/steinbergmedia/vst3sdk.git", str(sdk)], check=True)
         subprocess.run(["git", "-C", str(sdk), "submodule", "update", "--init", "--depth", "1",
-                        "base", "pluginterfaces", "public.sdk", "cmake"], check=True)
+                        "base", "pluginterfaces", "public.sdk", "cmake", "vstgui4"], check=True)
     cmake = shutil.which("cmake") or str(Path(sys.executable).parent / "cmake")
     out = ROOT / "build" / "plugin"
-    gen = ["-G", "Ninja"] if shutil.which("ninja") or (Path(sys.executable).parent / "ninja").exists() else []
+    ninja = shutil.which("ninja") or next((str(p) for p in [Path(sys.executable).parent / "ninja"] if p.exists()), None)
+    gen = ["-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}"] if ninja else []
     subprocess.run([cmake, "-S", str(ROOT / "plugin"), "-B", str(out), *gen, "-DCMAKE_BUILD_TYPE=Release"], check=True)
     subprocess.run([cmake, "--build", str(out), "--config", "Release", "--target", "FLLinkTap"], check=True)
     found = list(out.rglob("FLLinkTap.vst3"))
@@ -155,6 +193,7 @@ class PluginTap:
 
     def __init__(self, fl):
         self.fl = fl
+        fl.bridge.on_answer = status
         self._slots: dict[int, int] = {}
 
     def slot(self, track: int = 0) -> int:

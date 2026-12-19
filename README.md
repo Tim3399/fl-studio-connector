@@ -25,9 +25,15 @@ Voraussetzung: Python 3.11 oder neuer, FL Studio 2025 oder neuer (empfohlen 2026
 5. FL neu starten.
    - Options > MIDI settings: Eingang `FLLink` (Mac: „IAC-Treiber FLLink“) auswählen, Controller type `FLLink`, Enable.
    - Options > Manage plugins > Find plugins.
-   - Mixer: **FLLink Tap** in den letzten freien Slot des Masters laden. Das Plugin reicht den Ton unverändert durch
-     und nimmt nur auf, solange FLLink es einschaltet.
-6. `fllink doctor` prüft Plugins, Verbindung, Mixer und Aufnahme.
+6. `fllink check` setzt **FLLink Tap** in den letzten Slot des Masters (Slot 10 in FL 26.1). Das Plugin reicht den Ton
+   unverändert durch und nimmt nur auf, solange FLLink es einschaltet. Dasselbe ist `fl.ensure_tap()` im Code und das
+   MCP-Tool `check_start`; `fl.listen` ruft es beim ersten Mal selbst auf.
+   - FL 2026 setzt Effekte über sein Modul `ilmcp` gezielt in einen Slot. Ist Slot 10 frei, kommt der Tap dorthin,
+     ein älterer Tap weiter oben wird entfernt. Ist Slot 10 belegt, kommt er in den höchsten freien Slot, und der Check
+     nennt die Plugins dahinter, die in der Aufnahme fehlen. Fremde Plugins verschiebt FLLink nie, ihre Einstellungen
+     gingen dabei verloren.
+   - Ältere FL-Versionen laden nur in den nächsten freien Slot; der Check sagt dann, wo der Tap sitzt.
+7. `fllink doctor` prüft Plugins, Verbindung, Mixer und Aufnahme.
 
 ### Aufnahme
 
@@ -35,6 +41,12 @@ FLs Skript-API liefert kein Audio. FLLink nimmt deshalb mit dem eigenen Plugin F
 schaltet es über Parameter scharf, das Plugin schreibt nach `~/FLLink/tap`, FLLink schneidet sampelgenau ab der
 Song-Position. Dafür sind keine Systemrechte, kein Loopback und kein virtueller Audiotreiber nötig, und andere
 Programme landen nicht in der Aufnahme.
+
+Das Fenster des Plugins zeigt, ob alles läuft: Statuslicht (rot „Nimmt auf“, grün „Verbunden mit FLLink“, wenn FLLink
+in den letzten 30 s mit FL gesprochen hat, sonst grau „Bereit“), Pegel L/R mit Peak-Hold und die letzte Aufnahme mit
+Bereich, Dauer, LUFS, True Peak und Datei. FLLink schreibt dafür `~/FLLink/tap/status.json`.
+
+![FLLink Tap](docs/fllink-tap.jpg)
 
 Fallback mit `FLLINK_CAPTURE=system`: Windows nimmt per WASAPI-Loopback das Standard-Ausgabegerät auf (dann in FL
 „FL Studio ASIO“ wählen), macOS per Core-Audio-Process-Tap nur FL (macOS 14.4+, braucht die Freigabe

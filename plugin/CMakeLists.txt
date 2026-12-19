@@ -6,11 +6,17 @@ if(NOT EXISTS "${vst3sdk_SOURCE_DIR}/pluginterfaces")
     message(FATAL_ERROR "VST 3 SDK fehlt unter ${vst3sdk_SOURCE_DIR}")
 endif()
 
-project(FLLinkTap VERSION 0.1.0 DESCRIPTION "FLLink Tap: records a mixer track for FLLink")
+project(FLLinkTap VERSION 0.2.0 DESCRIPTION "FLLink Tap: records a mixer track for FLLink")
+if(APPLE)
+    enable_language(OBJC OBJCXX)      # VSTGUI's Cocoa code; must be enabled here, not in the SDK's subfolder
+endif()
 
 set(SMTG_ENABLE_VST3_PLUGIN_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SMTG_ENABLE_VST3_HOSTING_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(SMTG_ENABLE_VSTGUI_SUPPORT OFF CACHE BOOL "" FORCE)
+set(SMTG_ENABLE_VSTGUI_SUPPORT ON CACHE BOOL "" FORCE)          # the small status window
+set(VSTGUI_STANDALONE OFF CACHE BOOL "" FORCE)
+set(VSTGUI_TOOLS OFF CACHE BOOL "" FORCE)
+set(VSTGUI_UISCRIPTING OFF CACHE BOOL "" FORCE)
 set(SMTG_ENABLE_AUV2_BUILDS OFF CACHE BOOL "" FORCE)
 set(SMTG_CREATE_PLUGIN_LINK OFF CACHE BOOL "" FORCE)      # `fllink install-plugin` copies the bundle
 set(SMTG_RUN_VST_VALIDATOR OFF CACHE BOOL "" FORCE)
@@ -21,8 +27,9 @@ smtg_enable_vst3_sdk()
 
 smtg_add_vst3plugin(FLLinkTap
     source/fllinktap.cpp
+    source/tapeditor.cpp
     ${vst3sdk_SOURCE_DIR}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
 )
 target_compile_features(FLLinkTap PRIVATE cxx_std_17)
-target_link_libraries(FLLinkTap PRIVATE sdk)
+target_link_libraries(FLLinkTap PRIVATE sdk vstgui_support)
 smtg_target_set_bundle(FLLinkTap BUNDLE_IDENTIFIER org.fllink.tap COMPANY_NAME "FLLink")
