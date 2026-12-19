@@ -17,7 +17,8 @@
 //   take<T>-track<N>.json  {"rate", "frames", "overflow", "done"}; done turns true once all is on disk
 // The audio thread never allocates, locks or touches files.
 //
-// The window (tapeditor.cpp) shows a status light, L/R meters and the latest recording.
+// The window (tapeditor.cpp) shows status, transport, L/R meters, loudness, FLLink's current job and the latest
+// recording.
 //
 // FLLink Stems (prototype) is the same plug-in with kStemBuses extra stereo inputs (aux buses). In FL the mixer tracks
 // routed or sidechained into the track it sits on can be mapped to these inputs (wrapper: Processing > Auto map
@@ -196,12 +197,15 @@ public:
 
 	uint32 PLUGIN_API getProcessContextRequirements () SMTG_OVERRIDE
 	{
-		return IProcessContextRequirements::kNeedProjectTimeMusic | IProcessContextRequirements::kNeedTransportState;
+		return IProcessContextRequirements::kNeedProjectTimeMusic | IProcessContextRequirements::kNeedTransportState |
+		       IProcessContextRequirements::kNeedTempo | IProcessContextRequirements::kNeedTimeSignature |
+		       IProcessContextRequirements::kNeedBarPositionMusic;
 	}
 
 	tresult PLUGIN_API setupProcessing (ProcessSetup& setup) SMTG_OVERRIDE
 	{
 		rate = setup.sampleRate;
+		ui.setup (setup.sampleRate, setup.maxSamplesPerBlock);
 		return SingleComponentEffect::setupProcessing (setup);
 	}
 
@@ -262,6 +266,15 @@ public:
 			if (ctx->state & ProcessContext::kPlaying)
 				flags |= 1;
 			projectTime = ctx->projectTimeSamples;
+			ui.playing.store ((ctx->state & ProcessContext::kPlaying) != 0, std::memory_order_relaxed);
+			ui.tempo.store (ctx->state & ProcessContext::kTempoValid ? ctx->tempo : 0.0, std::memory_order_relaxed);
+			ui.ppq.store (ctx->state & ProcessContext::kProjectTimeMusicValid ? ctx->projectTimeMusic : -1.0,
+			              std::memory_order_relaxed);
+			ui.barStart.store (ctx->state & ProcessContext::kBarPositionValid ? ctx->barPositionMusic : -1.0,
+			                   std::memory_order_relaxed);
+			bool sig = (ctx->state & ProcessContext::kTimeSigValid) != 0;
+			ui.sigNum.store (sig ? ctx->timeSigNumerator : 0, std::memory_order_relaxed);
+			ui.sigDen.store (sig ? ctx->timeSigDenominator : 0, std::memory_order_relaxed);
 		}
 
 		int32 from = 0, to = data.numSamples;
@@ -281,7 +294,10 @@ public:
 			}
 		}
 		if (recording)
+		{
 			write (data, from, to, projectTime < 0 ? -1 : projectTime + from, flags);
+			ui.recFrames.fetch_add (std::max (0, to - from), std::memory_order_relaxed);
+		}
 		return kResultOk;
 	}
 
@@ -315,6 +331,7 @@ private:
 		Event e {Event::Start, 0, 0, take, track, channels (), projectTime, rate};
 		overflow = !events.push (&e, 1);
 		recording = true;
+		ui.recFrames = 0;
 		ui.recording = true;
 	}
 

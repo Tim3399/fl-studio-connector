@@ -321,9 +321,13 @@ def serve(fl=None, once: bool = False) -> None:
     seen = paths.session_dir() / "tap" / "connector.json"            # FLLink Tap shows whether the connector runs
     seen.parent.mkdir(parents=True, exist_ok=True)
 
+    from . import __version__
+    live: dict = {"job": None, "queue": 0, "last": None, "done": 0}  # what FLLink Tap shows about the jobs
+
     def heartbeat():                                         # also during a long recording
         while not stop.is_set():
-            beat = {"pid": os.getpid(), "time": time.time(), "jobs": str(served[0] / "jobs")}
+            beat = {"pid": os.getpid(), "time": time.time(), "jobs": str(served[0] / "jobs"), "version": __version__,
+                    **live}
             for state in (*states, seen):
                 try:
                     _write(state, beat)
@@ -340,7 +344,8 @@ def serve(fl=None, once: bool = False) -> None:
                     jobs += [(p.stat().st_mtime, p) for p in (b / "jobs").glob("*.py")]
                 except OSError:
                     pass
-            for _, path in sorted(jobs):
+            live["queue"] = len(jobs)
+            for n, (_, path) in enumerate(sorted(jobs)):
                 box = path.parent.parent
                 try:
                     code = path.read_text(encoding="utf-8-sig")
@@ -350,12 +355,19 @@ def serve(fl=None, once: bool = False) -> None:
                 head = _header(code)
                 purpose, source = head.get("purpose", ""), head.get("source", "exec")
                 print(f"{time.strftime('%H:%M:%S')}  {source}: {purpose or '(script)'}", flush=True)
+                started = time.time()
+                live.update(job={"purpose": purpose, "source": source, "started": round(started, 1)},
+                            queue=len(jobs) - n - 1)
                 try:
                     text, ok = run(fl, env, code, purpose, source)
                 except Exception as e:                      # FL gone, port lost: report, keep serving
                     text, ok = f"{type(e).__name__}: {e}", False
+                live.update(job=None, done=live["done"] + 1,
+                            last={"purpose": purpose, "source": source, "ok": ok,
+                                  "seconds": round(time.time() - started, 1), "ended": round(time.time(), 1)})
                 (box / "done" / f"{path.stem}.txt").write_text(text + "\n", encoding="utf-8")
                 (box / "done" / f"{path.stem}.{'ok' if ok else 'err'}").touch()
+            live["queue"] = 0
             if once:
                 return
             time.sleep(0.02)
