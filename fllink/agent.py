@@ -59,6 +59,8 @@ m = fl.multitrack((17, 25))       the master AND every instrument alone, lined u
                                   loudness, bands and "overlaps" (pairs of tracks competing in an octave). Takes one
                                   playback per track. tracks=["Bass"] records some, hear=["Kick", "Bass"] sends some.
                                   folder="..." uses files from FL's "Split mixer tracks" export instead of playing.
+                                  one_pass=True: master and all tracks in ONE playback via the FLLink Tap plug-in
+                                  (loads it once into each track's last slot; stems after the track's effects).
                                   The notes of the section come along as text if the saved project is found.
 fl.notes((17, 25))                only the notes: what each channel plays and when. Use them to tell whether parts really
                                   sound together, which register they share, and the key. file="x.mid" reads another file.

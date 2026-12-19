@@ -1,7 +1,10 @@
 # FLLink
 
 Astra (GPT-6.3) mixt und mastert in deinem offenen FL-Studio-Projekt. Astra schreibt Python, FLLink führt es aus,
-nimmt das Ergebnis auf und schickt es als Audio zurück. Kein MCP.
+nimmt das Ergebnis auf und schickt es als Audio zurück. Läuft auf macOS und Windows.
+
+Zusätzlich gibt es einen schlanken MCP-Server für Claude und andere MCP-Clients: ein einziges Tool `run_python`
+und die Dokumentation als Ressourcen (Abschnitt MCP).
 
 **Stand:** Version 0.4. Alle Tests laufen gegen ein simuliertes FL. In einem echten FL Studio und mit der echten
 OpenAI-API ist sie noch nicht gelaufen. Teste zuerst mit einer Kopie deines Projekts.
@@ -10,17 +13,32 @@ OpenAI-API ist sie noch nicht gelaufen. Teste zuerst mit einer Kopie deines Proj
 
 Voraussetzung: Python 3.11 oder neuer, FL Studio 2025 oder neuer (empfohlen 2026), ein OpenAI-API-Key.
 
-1. MIDI-Port `FLLink` anlegen.
+1. MIDI-Port `FLLink` anlegen. Er weckt nur das Skript in FL und braucht keine Systemrechte.
    - Windows: mit loopMIDI.
-   - Mac: Audio-MIDI-Setup > MIDI-Studio > IAC-Treiber aktivieren und einen Port `FLLink` anlegen.
+   - Mac: Audio-MIDI-Setup > Fenster > MIDI-Studio > IAC-Treiber doppelklicken, „Gerät ist bereit“ anhaken,
+     Port in `FLLink` umbenennen, Anwenden.
 2. In diesem Ordner: `pip install .`
-3. `fllink install`
-4. FL starten. Options > MIDI settings > Input `FLLink` auswählen, aktivieren und als Controller type `FLLink` wählen.
-5. Aufnahme vorbereiten.
-   - Windows: in FL unter Audio settings **FL Studio ASIO** wählen. Andere ASIO-Treiber umgehen die Aufnahme.
-     Andere Programme stumm lassen, denn aufgenommen wird alles, was über das Standard-Ausgabegerät läuft.
-   - Mac: BlackHole installieren und FL darüber ausgeben, zum Mithören über ein Multi-Output-Gerät.
+3. `fllink install` legt das Controller-Skript und das Piano-Roll-Skript in FLs Einstellungsordner. Darf das Programm
+   dort nicht schreiben (macOS schützt „Dokumente“), landen sie in `~/FLLink/install` zum Kopieren von Hand.
+4. `fllink install-plugin` installiert das Aufnahme-Plugin **FLLink Tap** (VST3) in den Plugin-Ordner des Benutzers,
+   ohne Adminrechte. `--rebuild` baut es aus `plugin/` neu (CMake, Compiler, lädt das VST-3-SDK 3.8.1 unter MIT).
+5. FL neu starten.
+   - Options > MIDI settings: Eingang `FLLink` (Mac: „IAC-Treiber FLLink“) auswählen, Controller type `FLLink`, Enable.
+   - Options > Manage plugins > Find plugins.
+   - Mixer: **FLLink Tap** in den letzten freien Slot des Masters laden. Das Plugin reicht den Ton unverändert durch
+     und nimmt nur auf, solange FLLink es einschaltet.
 6. `fllink doctor` prüft Plugins, Verbindung, Mixer und Aufnahme.
+
+### Aufnahme
+
+FLs Skript-API liefert kein Audio. FLLink nimmt deshalb mit dem eigenen Plugin FLLink Tap **in FL** auf: Das Skript
+schaltet es über Parameter scharf, das Plugin schreibt nach `~/FLLink/tap`, FLLink schneidet sampelgenau ab der
+Song-Position. Dafür sind keine Systemrechte, kein Loopback und kein virtueller Audiotreiber nötig, und andere
+Programme landen nicht in der Aufnahme.
+
+Fallback mit `FLLINK_CAPTURE=system`: Windows nimmt per WASAPI-Loopback das Standard-Ausgabegerät auf (dann in FL
+„FL Studio ASIO“ wählen), macOS per Core-Audio-Process-Tap nur FL (macOS 14.4+, braucht die Freigabe
+„Systemaudioaufnahme“). `FLLINK_AUDIO_DEVICE` wählt stattdessen ein Eingangsgerät, etwa BlackHole.
 
 ## Benutzen
 
@@ -116,7 +134,10 @@ m = fl.multitrack((17, 25), folder="C:/Export")          # Dateien aus FLs Expor
 print(m)                                                 # Pegel, Bänder, Stereo, Überlappungen
 ```
 
-- Ohne `folder` spielt FL den Bereich einmal für den Master und einmal je Spur ab. 16 Spuren mit 8 Takten bei 120 BPM
+- Mit `one_pass=True` nimmt FLLink Master und alle Spuren in **einem** Durchlauf auf. Dafür lädt es FLLink Tap einmal in
+  den letzten Slot jeder aufgenommenen Spur (bleibt dort, reicht den Ton durch). Die Einzelspuren kommen nach den
+  Effekten der Spur, mit ihrem Fader skaliert, ohne Panorama.
+- Ohne `folder` und ohne `one_pass` spielt FL den Bereich einmal für den Master und einmal je Spur ab. 16 Spuren mit 8 Takten bei 120 BPM
   dauern gut 4 Minuten. Spuren, die im Bereich schweigen, werden übersprungen.
 - Mit `folder`: in FL als WAV exportieren und „Split mixer tracks“ einschalten, Master mit exportieren. Das geht schneller
   als Echtzeit und taugt für den ganzen Song. Nach jeder Änderung ist ein neuer Export nötig.
@@ -156,9 +177,23 @@ liefert nur die Noten.
 - Ein Bereich wird mit dem aktuellen Tempo berechnet. Bei Tempowechseln im Song stimmt seine Länge nicht.
 - Aufgenommen wird in Echtzeit.
 
+## MCP
+
+`fllink mcp` startet einen MCP-Server über stdio. Er bietet bewusst nur ein Tool, `run_python`, damit das Modell viele
+Schritte in einem Snippet erledigt, statt Dutzende Einzeltools aufzurufen. Dazu kommen:
+
+- Ressourcen `fllink://docs/api` (alle Befehle und Arbeitsweise), `fllink://docs/effects`, live `fllink://project/mixer`
+  und `fllink://project/plugins`
+- Prompt `mix`
+
+Einbinden in Claude Code: `claude mcp add fllink -- <Pfad zur venv>/bin/fllink mcp`. Aufnahmen kommen als Messwerte und
+WAV-Pfad zurück; mit `FLLINK_MCP_AUDIO=1` hängt der Server das Audio zusätzlich an. Das Python läuft mit deinen
+Benutzerrechten; die Freigabe pro Aufruf übernimmt der MCP-Client.
+
 ## Umgebungsvariablen
 
-`FLLINK_MIDI_PORT`, `FLLINK_AUDIO_DEVICE`, `FLLINK_USER_DATA` (Ordner Image-Line), `FLLINK_FL_DIR` (FLs
+`FLLINK_CAPTURE` (`system` für Loopback statt Plugin), `FLLINK_MIDI_PORT`, `FLLINK_AUDIO_DEVICE`, `FLLINK_EXCHANGE`
+(Austauschordner, Standard `~/FLLink/bridge`), `FLLINK_VST3_DIR`, `FLLINK_USER_DATA` (Ordner Image-Line), `FLLINK_FL_DIR` (FLs
 Installationsordner), `FLLINK_SESSION` (Aufnahmen und Snapshots).
 
 ## Tests

@@ -346,8 +346,9 @@ class FL(ProjectCommands):
         unsolo += [("mixer.soloTrack", [r["index"], 1, 3]) for r in rows if r["solo"]]
         selection = b.batch([("arrangement.selectionStart", []), ("arrangement.selectionEnd", [])])
 
-        def record(solo: int | None = None, offset: int | None = None):
-            """(audio, meters, latency). Give the latency of the first pass to line later ones up with it."""
+        def record(solo: int | None = None, offset: int | None = None, tracks: "list[int] | None" = None):
+            """(audio, meters, latency). Give the latency of the first pass to line later ones up with it.
+            tracks=[...] records these mixer tracks in the same pass (FLLink Tap only): audio is then {index: array}."""
             meters = MeterWatch(b, {r["index"]: r["name"] for r in rows}, i["ppb"])
 
             def start_song():
@@ -358,15 +359,21 @@ class FL(ProjectCommands):
             if solo:
                 b.call("mixer.soloTrack", solo, 1, 3)
             try:
-                x = self.recorder.record(seconds + 0.4, start_song)
+                if tracks:
+                    x = self.recorder.record_tracks(tracks, seconds + 0.4, start_song)
+                else:
+                    x = self.recorder.record(seconds + 0.4, start_song)
             finally:
                 meters.stop()
                 b.batch([("transport.stop", [])] + ([("mixer.soloTrack", [solo, 0, 3]), *unsolo] if solo else []))
             if offset is not None:
                 found = offset
             else:
-                found = 0 if getattr(self.recorder, "aligned", False) else audio.latency(x, 0.4)
-            return x[found:][: int(seconds * audio.RATE)], meters.result(), found
+                    found = 0 if getattr(self.recorder, "aligned", False) else audio.latency(x, 0.4)
+            n = int(seconds * audio.RATE)
+            if tracks:
+                return {t: y[:n] for t, y in x.items()}, meters.result(), 0
+            return x[found:][:n], meters.result(), found
 
         if i["playing"]:
             b.call("transport.stop")
@@ -418,7 +425,7 @@ class FL(ProjectCommands):
 
     def multitrack(self, bars: "tuple[float, float]", tracks: "list[str | int] | None" = None, hear: "bool | list[str]" = True,
                    folder: "str | Path | None" = None, max_minutes: float = 10,
-                   notes: "bool | str | Path" = True) -> "Multitrack":
+                   notes: "bool | str | Path" = True, one_pass: bool = False) -> "Multitrack":
         """The master plus every instrument on its own, lined up, measured and compared for overlaps.
 
         Without `folder` FL plays the section once for the master and once per track, in real time. Tracks that
@@ -426,12 +433,17 @@ class FL(ProjectCommands):
         compressor there would react differently to each of them.
         With `folder` the files come from FL's export with "Split mixer tracks" and no playback is needed.
         hear=["Kick", "Bass"] sends only these tracks to Astra; all of them are measured.
-        notes=True adds the notes from the saved project if it is found, notes="song.mid" or a .flp names the file."""
+        notes=True adds the notes from the saved project if it is found, notes="song.mid" or a .flp names the file.
+        one_pass=True records the master and all tracks in ONE playback with the FLLink Tap plug-in. It loads the tap into
+        the last slot of every recorded track once (it stays, passes audio unchanged). Stems are taken after the
+        track's effects and scaled by its fader; pan is not applied. The master keeps its effects."""
         if bars == "full" and folder is None:
             raise ValueError("Der ganze Song als Einzelspuren dauert zu lange. Takte angeben oder folder= nutzen.")
         if folder is not None:
             return self._with_notes(self._from_folder(Path(folder), bars, tracks, hear), bars, notes, hear)
         wanted = [self.track(t).index for t in tracks] if tracks else None
+        if one_pass and hasattr(self.recorder, "record_tracks"):
+            return self._with_notes(self._one_pass(bars, wanted, hear), bars, notes, hear)
         stems, quiet = {}, []
         with self._section(bars) as (record, seconds, rows, i):
             x, meters, offset = record()
@@ -461,6 +473,25 @@ class FL(ProjectCommands):
         return self._with_notes(self._bundle(bars, x, stems, hear, quiet, {"tracks": meters}), bars, notes, hear)
 
     pause = 0.5
+
+    def _one_pass(self, bars, wanted, hear) -> "Multitrack":
+        with self._section(bars) as (record, seconds, rows, i):
+            names = [r["name"] for r in rows]
+            parts = {r["index"]: (r["name"] if names.count(r["name"]) == 1 else f"{r['name']} ({r['index']})", r)
+                     for r in rows if r["index"] != 0 and (r["index"] in wanted if wanted else r["channels"] and not r["muted"])}
+            found, meters, _ = record(tracks=[0, *parts])
+        x = found.pop(0)
+        self._check(x)
+        stems, quiet = {}, []
+        for index, y in found.items():
+            label, row = parts[index]
+            db = row.get("volume_db")
+            y = y * (10 ** (db / 20) if isinstance(db, (int, float)) else 1.0)
+            if len(y) == 0 or abs(y).max() < 1e-4:
+                quiet.append(label)
+            else:
+                stems[label] = y
+        return self._bundle(bars, x, stems, hear, quiet, {"tracks": meters})
 
     def _with_notes(self, result: "Multitrack", bars, notes, hear) -> "Multitrack":
         if notes is False:
