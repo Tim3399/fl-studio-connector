@@ -7,6 +7,7 @@ dependencies = [
   "numpy", "scipy", "soundfile", "pyloudnorm", "openai>=3",
   "soundcard>=0.4.6",
   "mido", "python-rtmidi; sys_platform != 'win32'",
+  "mcp>=2.4",
 ]
 
 [project.scripts]

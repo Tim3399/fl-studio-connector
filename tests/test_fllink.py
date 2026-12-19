@@ -489,3 +489,36 @@ def test_plugin_tap_cuts_at_playback(tmp_path):
     y = PluginTap._read(base, seconds=1000 / audio.RATE)
     assert y.shape == (1000, 2) and (y == 0.5).all()
     assert not base.with_suffix(".f32").exists()           # cleaned up after reading
+
+
+def test_mcp_server(fake):
+    import asyncio
+    from fllink import mcp_server
+    mcp_server._env.clear()
+    mcp_server._env.update(fl=fake.fl, measure=audio.measure, difference=audio.difference, np=np)
+    tools = asyncio.run(mcp_server.server.list_tools())
+    assert [t.name for t in tools] == ["run_python"]
+    out = mcp_server.run_python("Spuren zeigen", "rows = fl.scan()\n[r['name'] for r in rows]")
+    assert '"Vocals"' in out[0]
+    out = mcp_server.run_python("Hören", "c = fl.listen((1, 2), hear=True)")
+    assert any("Messwerte" in o and "lufs" in o for o in out[1:])
+    resources = {str(r.uri) for r in asyncio.run(mcp_server.server.list_resources())}
+    assert {"fllink://docs/api", "fllink://project/mixer"} <= resources
+    mcp_server._env.clear()
+
+
+def test_multitrack_one_pass(fake):
+    class Taps:
+        aligned, calls = True, []
+
+        def record_tracks(self, tracks, seconds, start):
+            start()
+            Taps.calls.append(list(tracks))
+            t = np.arange(int(seconds * RATE)) / RATE
+            return {k: np.column_stack([0.1 * (k + 1) * np.sin(2 * np.pi * 220 * (k + 1) * t)] * 2) for k in tracks}
+
+    fake.fl.recorder = Taps()
+    m = fake.fl.multitrack((1, 3), tracks=["Kick", "Vocals"], one_pass=True, notes=False)
+    assert Taps.calls == [[0, 1, 2]]                      # one playback for master and both tracks
+    assert set(m.stems) == {"Kick", "Vocals"} and m.master is not None
+    assert not fake.fl.info()["playing"]

@@ -99,6 +99,7 @@ def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="fllink")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("install", help="FL-Skript einrichten")
+    sub.add_parser("mcp", help="MCP-Server (stdio) mit dem Tool run_python starten")
     s = sub.add_parser("install-plugin", help="Plugin FLLink Tap bauen und installieren")
     s.add_argument("--rebuild", action="store_true")
     sub.add_parser("doctor", help="Verbindung, Plugins und Aufnahme prüfen")
@@ -120,6 +121,10 @@ def main(argv: list[str] | None = None) -> None:
     if a.cmd == "install":
         print(f"Installiert: {install()}\nJetzt in FL: Options > MIDI settings > Input 'FLLink' aktivieren, "
               "Controller type 'FLLink' wählen. Danach: fllink doctor")
+        return
+    if a.cmd == "mcp":
+        from .mcp_server import main as serve
+        serve()
         return
     if a.cmd == "install-plugin":
         from . import tap
