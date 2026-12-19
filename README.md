@@ -1,97 +1,105 @@
 # FLLink
 
-Astra (GPT-6.3) mixt und mastert in deinem offenen FL-Studio-Projekt. Astra schreibt Python, FLLink führt es aus,
-nimmt das Ergebnis auf und schickt es als Audio zurück. Läuft auf macOS und Windows.
+FLLink connects language models to the FL Studio project you have open. The model writes Python, FLLink runs it
+against FL, records the result inside FL and sends it back as audio with measurements. It runs on macOS and Windows.
 
-Zusätzlich gibt es einen schlanken MCP-Server für Claude und andere MCP-Clients: ein einziges Tool `run_python`
-und die Dokumentation als Ressourcen (Abschnitt MCP).
+FLLink can be used three ways:
 
-**Stand:** Version 0.4. Alle Tests laufen gegen ein simuliertes FL. In einem echten FL Studio und mit der echten
-OpenAI-API ist sie noch nicht gelaufen. Teste zuerst mit einer Kopie deines Projekts.
+- **Astra** (`fllink astra`), a built-in mixing assistant on the OpenAI API.
+- **MCP** (`fllink mcp`), a thin server for Claude and other MCP clients: one tool `run_python`, a start check, and the
+  documentation as resources.
+- **Python**: `from fllink import FL`, or `fllink run script.py`.
 
-## Einrichten
+**Status:** version 0.4. The test suite runs against a simulated FL. On a Mac with FL Studio 2026 (26.1.7) the
+connection, recording, mixer, effects, snapshots, patterns and multitrack recording were tested live. The piano-roll
+notes, the MCP server against a live FL, Astra with the real API, and everything on Windows have not been tested live
+yet. Try it on a copy of your project first.
 
-Voraussetzung: Python 3.11 oder neuer, FL Studio 2025 oder neuer (empfohlen 2026), ein OpenAI-API-Key.
+## Setup
 
-1. MIDI-Port `FLLink` anlegen. Er weckt nur das Skript in FL und braucht keine Systemrechte.
-   - Windows: mit loopMIDI.
-   - Mac: Audio-MIDI-Setup > Fenster > MIDI-Studio > IAC-Treiber doppelklicken, „Gerät ist bereit“ anhaken,
-     Port in `FLLink` umbenennen, Anwenden.
-2. In diesem Ordner: `pip install .`
-3. `fllink install` legt das Controller-Skript und das Piano-Roll-Skript in FLs Einstellungsordner. Darf das Programm
-   dort nicht schreiben (macOS schützt „Dokumente“), landen sie in `~/FLLink/install` zum Kopieren von Hand.
-4. `fllink install-plugin` installiert das Aufnahme-Plugin **FLLink Tap** (VST3) in den Plugin-Ordner des Benutzers,
-   ohne Adminrechte. `--rebuild` baut es aus `plugin/` neu (CMake, Compiler, lädt das VST-3-SDK 3.8.1 unter MIT).
-5. FL neu starten.
-   - Options > MIDI settings: Eingang `FLLink` (Mac: „IAC-Treiber FLLink“) auswählen, Controller type `FLLink`, Enable.
+Requirements: Python 3.11 or newer, FL Studio 2025 or newer (2026 recommended). Astra also needs an OpenAI API key.
+
+1. Create the MIDI port `FLLink`. It only wakes the script inside FL and needs no system permissions.
+   - Windows: with loopMIDI.
+   - Mac: Audio MIDI Setup > Window > Show MIDI Studio > double-click IAC Driver, tick "Device is online", rename the
+     port to `FLLink`, Apply.
+2. In this folder: `pip install .`
+3. `fllink install` puts the controller script and the piano-roll script into FL's settings folder. If the program may
+   not write there (macOS protects "Documents"), they go to `~/FLLink/install` to copy by hand.
+4. `fllink install-plugin` installs the recording plug-in **FLLink Tap** (VST3) into the user's plug-in folder, without
+   admin rights. `--rebuild` builds it from `plugin/` (CMake, a C++ compiler; fetches the VST 3 SDK 3.8.1, MIT).
+5. Restart FL.
+   - Options > MIDI settings: select the input `FLLink` (Mac: "IAC Driver FLLink"), controller type `FLLink`, Enable.
    - Options > Manage plugins > Find plugins.
-6. `fllink check` setzt **FLLink Tap** in den letzten Slot des Masters (Slot 10 in FL 26.1). Das Plugin reicht den Ton
-   unverändert durch und nimmt nur auf, solange FLLink es einschaltet. Dasselbe ist `fl.ensure_tap()` im Code und das
-   MCP-Tool `check_start`; `fl.listen` ruft es beim ersten Mal selbst auf.
-   - FL 2026 setzt Effekte über sein Modul `ilmcp` gezielt in einen Slot. Ist Slot 10 frei, kommt der Tap dorthin,
-     ein älterer Tap weiter oben wird entfernt. Ist Slot 10 belegt, kommt er in den höchsten freien Slot, und der Check
-     nennt die Plugins dahinter, die in der Aufnahme fehlen. Fremde Plugins verschiebt FLLink nie, ihre Einstellungen
-     gingen dabei verloren.
-   - Ältere FL-Versionen laden nur in den nächsten freien Slot; der Check sagt dann, wo der Tap sitzt.
-7. `fllink doctor` prüft Plugins, Verbindung, Mixer und Aufnahme.
+6. `fllink check` puts **FLLink Tap** into the last slot of the master (slot 10 in FL 26.1). The plug-in passes audio
+   through unchanged and only records while FLLink arms it. The same check is `fl.ensure_tap()` in code and the MCP
+   tool `check_start`; `fl.listen` runs it on first use.
+   - FL 2026 can load an effect into a given slot through its module `ilmcp`. If slot 10 is free, the tap goes there
+     and an older tap further up is removed. If slot 10 is taken, the tap goes into the highest free slot and the check
+     names the plug-ins behind it, which the recording misses. FLLink never moves your plug-ins: their settings would
+     be lost.
+   - Older FL versions only load into the next free slot; the check then says where the tap sits.
+7. `fllink doctor` checks plug-ins, the connection, the mixer and recording.
 
-### Aufnahme
+### Recording
 
-FLs Skript-API liefert kein Audio. FLLink nimmt deshalb mit dem eigenen Plugin FLLink Tap **in FL** auf: Das Skript
-schaltet es über Parameter scharf, das Plugin schreibt nach `~/FLLink/tap`, FLLink schneidet sampelgenau ab der
-Song-Position. Dafür sind keine Systemrechte, kein Loopback und kein virtueller Audiotreiber nötig, und andere
-Programme landen nicht in der Aufnahme.
+FL's script API has no audio. FLLink therefore records **inside FL** with its own plug-in FLLink Tap: the script arms
+it through its parameters, the plug-in writes to `~/FLLink/tap`, and FLLink cuts the take sample-exactly at the song
+position. No system permission, no loopback and no virtual audio driver are needed, and other programs never end up in
+the recording.
 
-Das Fenster des Plugins zeigt, ob alles läuft: Statuslicht (rot „Nimmt auf“, grün „Verbunden mit FLLink“, wenn FLLink
-in den letzten 30 s mit FL gesprochen hat, sonst grau „Bereit“), Pegel L/R mit Peak-Hold und die letzte Aufnahme mit
-Bereich, Dauer, LUFS, True Peak und Datei. FLLink schreibt dafür `~/FLLink/tap/status.json`.
+The plug-in's window shows that everything works: a status light (red "Nimmt auf" while recording, green "Verbunden mit
+FLLink" when FLLink talked to FL within the last 30 s, grey "Bereit" otherwise), L/R meters with peak hold, and the
+latest recording with its range, length, LUFS, true peak and file. FLLink writes `~/FLLink/tap/status.json` for it.
 
 ![FLLink Tap](docs/fllink-tap.jpg)
 
-Fallback mit `FLLINK_CAPTURE=system`: Windows nimmt per WASAPI-Loopback das Standard-Ausgabegerät auf (dann in FL
-„FL Studio ASIO“ wählen), macOS per Core-Audio-Process-Tap nur FL (macOS 14.4+, braucht die Freigabe
-„Systemaudioaufnahme“). `FLLINK_AUDIO_DEVICE` wählt stattdessen ein Eingangsgerät, etwa BlackHole.
+Fallback with `FLLINK_CAPTURE=system`: Windows records the default output device by WASAPI loopback (then choose
+"FL Studio ASIO" in FL), macOS records only FL with a Core Audio process tap (macOS 14.4+, needs the "System Audio
+Recording" permission). `FLLINK_AUDIO_DEVICE` picks an input device instead, such as BlackHole.
 
-## Benutzen
+## Usage
 
 ```
-fllink scan                         Mixer anzeigen
-fllink plugins limiter              installierte Effekte suchen
-fllink listen 17-25 --solo Vocals   Bereich aufnehmen und messen
-fllink listen                       ganzer Song
-fllink multitrack 17-25             Master und jede Spur einzeln, mit Überlappungen
-fllink notes 17-25 --file song.flp   Noten eines Bereichs zeigen, ohne FL und ohne API-Key
-fllink learn                        alle Effekte einmal laden und prüfen (leeres Projekt!)
-fllink run mein_skript.py           eigenes Skript, `fl` ist schon da
-fllink astra "Vocals sitzen zu weit hinten, Ziel -14 LUFS"
-fllink restore start                alles auf den Stand vor Astra
+fllink scan                          show the mixer
+fllink check                         start check: FLLink Tap into the master's last slot
+fllink plugins limiter               search installed effects
+fllink listen 17-25 --solo Vocals    record a range and measure it
+fllink listen                        the whole song
+fllink multitrack 17-25              master and every track alone, with overlaps
+fllink notes 17-25 --file song.flp   notes of a range, without FL and without an API key
+fllink learn                         load every effect once and check it (empty project only!)
+fllink run my_script.py              your own script, `fl` is ready
+fllink log                           what FLLink changed in the open project
+fllink astra "The vocals sit too far back, target -14 LUFS"
+fllink restore start                 everything back to before Astra
 ```
 
-Der Key gehört in die Umgebungsvariable `OPENAI_API_KEY`.
+Astra reads the key from the environment variable `OPENAI_API_KEY`.
 
 ```python
 v = fl.track("Vocals")
-comp = v.add("Fruity Limiter")          # nächster freier Slot
-comp.set("Gain", "3 dB")                # sucht die Einstellung, die "3 dB" anzeigt
-comp.set("Gain", 0.58)                  # Rohwert 0..1
-vorher = fl.listen(bars=(17, 25))       # Takt 17 bis Anfang Takt 25
+comp = v.add("Fruity Limiter")          # next free slot
+comp.set("Gain", "3 dB")                # finds the setting that shows "3 dB"
+comp.set("Gain", 0.58)                  # raw value 0..1
+before = fl.listen(bars=(17, 25))       # bar 17 up to the start of bar 25
 v.volume(change=-1.5)
-fl.ab(vorher, fl.listen(bars=(17, 25))) # beide gleich laut an Astra, plus Messdifferenz
+fl.ab(before, fl.listen(bars=(17, 25))) # both at equal loudness, plus the measured difference
 ```
 
-## Effekte
+## Effects
 
-Alle Angaben sind optional. Ein Aufruf stellt das letzte Plugin dieser Art auf der Spur ein oder lädt es. `new=True`
-lädt ein weiteres, `mix=0..1` ist der Slot-Anteil, `preset="Name"` lädt ein Preset (`fl.presets("Distructor")`).
+Every argument is optional. A call sets up the last plug-in of that kind on the track, or loads one. `new=True` loads
+another, `mix=0..1` is the slot's mix, `preset="Name"` loads a preset (`fl.presets("Distructor")`).
 
 ```python
 t.parametric_eq([{"type": "high pass", "freq": 80, "order": 4}, {"freq": 300, "gain": -3, "q": 1.4}])
 t.compressor(threshold=-18, ratio=4, attack=10, release=120, gain=2)
 t.reverb(decay=1.4, predelay=20, wet=100, dry=0)
-t.delay(note="1/8", feedback=35, wet=20)      # oder time=120 für Millisekunden
+t.delay(note="1/8", feedback=35, wet=20)      # or time=120 for milliseconds
 t.chorus(delay=12, depth=40, stereo=90)
-t.stereo_enhancer(width=30)                   # -100 mono bis 100 breit
-t.stereo_shaper(cross=-25)                    # negativ breiter, positiv schmaler
+t.stereo_enhancer(width=30)                   # -100 mono to 100 wide
+t.stereo_shaper(cross=-25)                    # negative wider, positive narrower
 t.emphasis(input=4, mode="Versatile", ceiling=-1, true_peak=True)
 t.emphasizer(amount=30, input=3)
 t.waveshaper(pre=60, wet=30)
@@ -100,123 +108,143 @@ t.overdrive(drive=20, output=80)
 t.limiter(ceiling=-1); t.soft_clipper(threshold=-3)
 ```
 
-Was FL nicht annimmt, steht in der Antwort unter `NICHT EINGESTELLT`. Plugins ohne Werteanzeige werden als
-`Reglerstellung` gemeldet: Dort sind 50 die Mitte des Knopfs und keine Maßeinheit.
+Whatever FL does not accept is listed in the answer under `NICHT EINGESTELLT` (not set). Plug-ins that show no values
+are reported as `Reglerstellung` (knob position): 50 is the middle of the knob, not a unit.
 
-Woher die Parameternamen stammen: Für EQ 2, Compressor, Limiter, Reeverb 2, Delay 3, Soft Clipper und die Breite des
-Stereo Enhancers nennt FLStudioMCP Namen aus einem laufenden FL 26.1. Einzelne Regler darin und alle übrigen Plugins
-folgen dem FL-Handbuch und sind ungeprüft. `fllink learn` zeigt, was bei dir passt, und schreibt `~/FLLink/effekte.json`.
+Where the parameter names come from: for EQ 2, Compressor, Limiter, Reeverb 2, Delay 3, Soft Clipper and the width of
+Stereo Enhancer, FLStudioMCP lists names from a running FL 26.1. Single controls in them and all other plug-ins follow
+the FL manual and are unverified. `fllink learn` shows what matches on your system and writes `~/FLLink/effekte.json`.
 
-## Namen, Farben, Noten, Playlist
+## Names, colours, notes, playlist
 
 ```python
-fl.track("Insert 5").rename("Lead Vox").color("#ff8800")      # ebenso fl.channel, fl.pattern, fl.playlist_track
+fl.track("Insert 5").rename("Lead Vox").color("#ff8800")      # likewise fl.channel, fl.pattern, fl.playlist_track
 fl.channel("Kick").to_mixer("Drums")
-p = fl.pattern("Vers", create=True); p.length(bars=4)
-p.steps("Kick", "x...x...x...x...")                           # Step-Sequencer
-alt = p.write("Piano", [("C5", 0, 1), ("E5", 1, 1, 0.7)])     # Tonhöhe, Start, Länge, Velocity in Schlägen
-p.write("Piano", alt["before"])                               # rückgängig
+p = fl.pattern("Verse", create=True); p.length(bars=4)
+p.steps("Kick", "x...x...x...x...")                           # step sequencer
+old = p.write("Piano", [("C5", 0, 1), ("E5", 1, 1, 0.7)])     # pitch, start, length, velocity in beats
+p.write("Piano", old["before"])                               # undo
 fl.marker(17, "Drop"); fl.select((17, 25)); fl.play(17); fl.stop()
 ```
 
-Noten brauchen ein Piano-Roll-Skript. Beim ersten Mal in jeder FL-Sitzung startest du es selbst: Piano Roll >
-Werkzeugmenü > Scripts > `FLLinkNotes`. Danach drückt FLLink das Kürzel „letztes Skript wiederholen“ (Strg+Alt+Y, Mac
-Cmd+Opt+Y). Startest du zwischendurch ein anderes Piano-Roll-Skript, starte danach einmal `FLLinkNotes`, sonst
-wiederholt das Kürzel das andere. Auf dem Mac braucht das Terminal die Freigabe „Bedienungshilfen“.
+Notes need a piano-roll script. The first time in each FL session you start it yourself: Piano roll > tools menu >
+Scripts > `FLLinkNotes`. After that FLLink presses the shortcut "repeat last script" (Ctrl+Alt+Y, Mac Cmd+Opt+Y). If you
+run another piano-roll script in between, run `FLLinkNotes` once afterwards, or the shortcut repeats the other one. On a
+Mac the terminal needs the "Accessibility" permission for the shortcut.
 
-## Messwerte
+## Measurements
 
-Jede Aufnahme kommt fertig gemessen, Astra muss nichts selbst erfassen:
+Every recording comes back measured; the model does not have to work anything out itself:
 
-| Wert | Quelle |
+| Value | Source |
 | --- | --- |
-| Spitzenpegel, typischer Pegel, Aktivität, Links-rechts-Abstand und lautester Takt je Mixer-Spur | Anzeigen aus FL, alle Spuren in einem Durchlauf |
-| LUFS, kurzzeitige LUFS, True Peak, sieben Frequenzbänder, Stereobreite | von FLLink aus der Aufnahme berechnet |
+| Peak level, typical level, activity, left-right balance and loudest bar per mixer track | FL's meters, all tracks in one pass |
+| LUFS, short-term LUFS, true peak, seven frequency bands, stereo width | computed by FLLink from the recording |
 
-FL gibt Skripten nur Spitzenpegel heraus, keine LUFS, kein Spektrum und keine Gain Reduction. FLLink liest die Anzeigen
-etwa siebenmal pro Sekunde, sehr kurze Spitzen können also fehlen. Für den Ausgang zählt deshalb der True Peak.
+FL gives scripts only peak levels: no LUFS, no spectrum and no gain reduction. FLLink reads the meters about seven times
+a second, so very short peaks can be missed. For the output, the true peak is what counts.
 
-## Master plus Einzelspuren
+## Master plus single tracks
 
 ```python
-m = fl.multitrack((17, 25))                              # Master und alle Instrumente, Astra hört alles
-m = fl.multitrack((17, 25), tracks=["Kick", "Bass"])     # nur diese Spuren aufnehmen
-m = fl.multitrack((17, 25), hear=["Kick", "Bass"])       # alles messen, nur diese senden
-m = fl.multitrack((17, 25), folder="C:/Export")          # Dateien aus FLs Export statt Abspielen
-print(m)                                                 # Pegel, Bänder, Stereo, Überlappungen
+m = fl.multitrack((17, 25))                              # master and every instrument, the model hears all of them
+m = fl.multitrack((17, 25), tracks=["Kick", "Bass"])     # record only these tracks
+m = fl.multitrack((17, 25), hear=["Kick", "Bass"])       # measure all, send only these
+m = fl.multitrack((17, 25), one_pass=True)               # everything in ONE playback
+m = fl.multitrack((17, 25), folder="C:/Export")          # files from FL's export instead of playback
+print(m)                                                 # levels, bands, stereo, overlaps
 ```
 
-- Mit `one_pass=True` nimmt FLLink Master und alle Spuren in **einem** Durchlauf auf. Dafür lädt es FLLink Tap einmal in
-  den letzten Slot jeder aufgenommenen Spur (bleibt dort, reicht den Ton durch). Die Einzelspuren kommen nach den
-  Effekten der Spur, mit ihrem Fader skaliert, ohne Panorama.
-- Ohne `folder` und ohne `one_pass` spielt FL den Bereich einmal für den Master und einmal je Spur ab. 16 Spuren mit 8 Takten bei 120 BPM
-  dauern gut 4 Minuten. Spuren, die im Bereich schweigen, werden übersprungen.
-- Mit `folder`: in FL als WAV exportieren und „Split mixer tracks“ einschalten, Master mit exportieren. Das geht schneller
-  als Echtzeit und taugt für den ganzen Song. Nach jeder Änderung ist ein neuer Export nötig.
-- Einzelspuren enthalten ihre eigenen Effekte und ihren Hall-Anteil, aber nicht die Effekte des Masters.
-- `overlaps` nennt Spurpaare, die in einer Oktave gleichzeitig je mindestens ein Viertel der Energie haben. Das ist ein
-  Hinweis, kein Fehler.
+- With `one_pass=True` FLLink records the master and all tracks in **one** playback. It puts FLLink Tap into the last
+  slot of every recorded track once (it stays there and passes audio through). Stems are taken after the track's
+  effects, scaled by its fader, without pan.
+- Without `folder` and `one_pass`, FL plays the range once for the master and once per track, and each track is
+  recorded at its own insert. 16 tracks of 8 bars at 120 BPM take a little over 4 minutes. Tracks that are silent in
+  the range are skipped.
+- With `folder`: export WAV from FL with "Split mixer tracks" on, including the master. That is faster than real time
+  and works for the whole song, but needs a new export after every change.
+- Stems contain their own effects and their reverb sends, but not the master's effects.
+- `overlaps` names pairs of tracks that each carry at least a quarter of the energy in the same octave at the same
+  time. It is a hint, not an error.
 
-## Noten für Astra
+## Notes for the model
 
-`fl.multitrack(...)` schickt die Noten des Bereichs als Text mit, nach Channel getrennt und mit Mixer-Spur. `fl.notes((17, 25))`
-liefert nur die Noten.
+`fl.multitrack(...)` sends the notes of the range as text, per channel and with their mixer track. `fl.notes((17, 25))`
+returns only the notes.
 
-- Quelle ist die gespeicherte Projektdatei. FLLink sucht sie im Ordner `FL Studio/Projects` nach dem Namen im Fenstertitel.
-  Liegt sie woanders, hilft `notes="C:/Songs/song.flp"` oder die Umgebungsvariable `FLLINK_PROJECT`.
-- Vorher speichern: Ungespeicherte Änderungen fehlen. FLLink weist dann darauf hin.
-- Auch ein MIDI-Export geht: `notes="song.mid"`.
-- Die Datei wird nur gelesen. Es zählt das erste Arrangement. Stummgeschaltete Clips erkennt FLLink nicht, sie stehen mit in der Liste.
-- Wird keine Datei gefunden, läuft alles ohne Noten weiter.
+- The source is the saved project file. FLLink looks for it in `FL Studio/Projects` by the project's title. If it is
+  elsewhere, use `notes="C:/Songs/song.flp"` or the environment variable `FLLINK_PROJECT`.
+- Save first: unsaved changes are missing. FLLink says so.
+- A MIDI export works too: `notes="song.mid"`.
+- The file is only read. The first arrangement counts. Muted clips are not detected and are listed too.
+- If no file is found, everything continues without notes.
 
-## Sicherheit
+## Change log
 
-- In FL laufen nur freigegebene API-Aufrufe, kein gesendeter Code.
-- Astras Python läuft mit deinen Benutzerrechten auf deinem Rechner, ohne Sandbox. Deshalb zeigt FLLink jeden
-  Codeblock und fragt nach. `--auto` schaltet das ab.
-- Aufnahmen gehen zu OpenAI und werden am Ende der Sitzung dort gelöscht. Lokal bleiben sie in `~/FLLink`.
+FLLink keeps a log of everything it changed in a project, so you can see afterwards what the AI did: one JSON line per
+step in `~/FLLink/log/<project id>.jsonl`, with time, source (`astra`, `mcp`, `cli` or `python`), the step's purpose,
+its code, every change (`mixer.setTrackVolume`, loaded plug-ins, names, routing, piano-roll writes, ...) and the mixer
+tracks touched. Reads, playback and FLLink's own recording steps are left out. The audio itself carries no mark.
 
-## Grenzen
+The project id is kept by FLLink Tap on the master inside the project file (its read-only parameter "Project"), so the
+log follows the project across renames and machines. Without a tap the id is the project title from FL's project info.
 
-- Plugins lassen sich per Skript nicht entfernen oder umsortieren. `restore` stellt neue Plugins auf Mix 0.
-- Pattern-Clips lassen sich per Skript nicht in die Playlist legen, verschieben oder löschen. Das machst du von Hand.
-- Die Kurve des WaveShapers und die Module des Distructors kommen nur über Presets.
-- `restore` stellt auch Namen und Farben zurück, aber keine Noten und keine Marker.
-- Den Sidechain-Eingang eines Kompressors wählst du im Plugin-Fenster.
-- Instrumente lassen sich nicht laden, nur Effekte.
-- `set("Name", "-18 dB")` braucht ein Plugin, das seine Werte anzeigt. Sonst Rohwerte 0..1 verwenden. Beim Suchen
-  springt der Regler kurz hin und her.
-- Ein Bereich wird mit dem aktuellen Tempo berechnet. Bei Tempowechseln im Song stimmt seine Länge nicht.
-- Aufgenommen wird in Echtzeit.
+- `fllink log` (or `--json`) shows the log of the open project.
+- In code: `fl.changes.entries()`, `fl.changes.path()`.
+- MCP resource `fllink://project/log`.
+
+## Security
+
+- Inside FL only allow-listed API calls run, never code that was sent.
+- The model's Python runs with your user rights on your computer, without a sandbox. That is why `fllink astra` shows
+  every code block and asks first; `--auto` turns that off. With MCP, the client asks for each call.
+- Astra sends recordings to OpenAI; they are deleted there at the end of the session. Locally they stay in `~/FLLink`.
+
+## Limits
+
+- Scripts cannot move plug-ins to another slot. `restore` sets plug-ins added since the snapshot to mix 0.
+- Scripts cannot place, move or delete pattern clips in the playlist. You do that by hand.
+- The WaveShaper's curve and Distructor's modules can only be set through presets.
+- `restore` also brings back names and colours, but not notes and not markers.
+- You choose a compressor's sidechain input in the plug-in window.
+- Only effects can be loaded, not instruments.
+- `set("Name", "-18 dB")` needs a plug-in that shows its values; otherwise use raw values 0..1. While searching, the
+  control jumps back and forth for a moment.
+- A range is computed with the current tempo. With tempo changes in the song, its length is off.
+- Recording runs in real time.
 
 ## MCP
 
-`fllink mcp` startet einen MCP-Server über stdio. Er bietet bewusst nur ein Tool, `run_python`, damit das Modell viele
-Schritte in einem Snippet erledigt, statt Dutzende Einzeltools aufzurufen. Dazu kommen:
+`fllink mcp` starts an MCP server over stdio. On purpose it offers one main tool, `run_python`, so the model does many
+steps in one snippet instead of calling dozens of single tools. In addition:
 
-- Ressourcen `fllink://docs/api` (alle Befehle und Arbeitsweise), `fllink://docs/effects`, live `fllink://project/mixer`
-  und `fllink://project/plugins`
-- Prompt `mix`
+- Tool `check_start`: the start check (FLLink Tap into the master's last slot).
+- Resources `fllink://docs/api` (every command and the recommended way to work), `fllink://docs/effects`, and live
+  `fllink://project/mixer`, `fllink://project/plugins` and `fllink://project/log`.
+- Prompt `mix`.
 
-Einbinden in Claude Code: `claude mcp add fllink -- <Pfad zur venv>/bin/fllink mcp`. Aufnahmen kommen als Messwerte und
-WAV-Pfad zurück; mit `FLLINK_MCP_AUDIO=1` hängt der Server das Audio zusätzlich an. Das Python läuft mit deinen
-Benutzerrechten; die Freigabe pro Aufruf übernimmt der MCP-Client.
+Add it to Claude Code: `claude mcp add fllink -- <path to the venv>/bin/fllink mcp`. Recordings come back as
+measurements and a WAV path; with `FLLINK_MCP_AUDIO=1` the server attaches the audio as well.
 
-## Umgebungsvariablen
+## Environment variables
 
-`FLLINK_CAPTURE` (`system` für Loopback statt Plugin), `FLLINK_MIDI_PORT`, `FLLINK_AUDIO_DEVICE`, `FLLINK_EXCHANGE`
-(Austauschordner, Standard: der Skriptordner, denn FLs Python öffnet nur dort Dateien), `FLLINK_VST3_DIR`, `FLLINK_USER_DATA` (Ordner Image-Line), `FLLINK_FL_DIR` (FLs
-Installationsordner), `FLLINK_SESSION` (Aufnahmen und Snapshots).
+`FLLINK_CAPTURE` (`system` for loopback instead of the plug-in), `FLLINK_MIDI_PORT`, `FLLINK_AUDIO_DEVICE`,
+`FLLINK_EXCHANGE` (exchange folder; default is the script folder, because FL's Python opens files only there),
+`FLLINK_VST3_DIR`, `FLLINK_USER_DATA` (the Image-Line folder), `FLLINK_FL_DIR` (FL's install folder), `FLLINK_SESSION`
+(recordings, snapshots and the change log), `FLLINK_SOURCE` (source name in the log for plain Python).
 
 ## Tests
 
-`pip install pytest` und dann `PYTHONPATH=.:tests pytest tests`, unter Windows `$env:PYTHONPATH=".;tests"; pytest tests`.
+`pip install pytest`, then `PYTHONPATH=.:tests pytest tests`; on Windows `$env:PYTHONPATH=".;tests"; pytest tests`.
 
-## Herkunft
+## Credits
 
-Eigener Code. Als Vorlage dienten [FLStudioMCP](https://github.com/geezoria/FLStudioMCP) und
-[fl-bridge-mcp](https://github.com/MadBlast0/Fl-Studio-MCP) (beide MIT): die Idee mit Datei plus MIDI-Signal, das Laden
-von Effekten über `ui.launchAudioEditor` und die gemessenen
-Kennlinien für Fader, Mixer-EQ, EQ 2 und Delay 3.
-Das Format der Projektdatei stammt aus FLStudioMCP, [flpkit](https://pypi.org/project/flpkit/) (MIT) und PyFLP. Noten, Clips und
-Namen stimmen bei sechs Beispielprojekten aus FL 20 bis 26.1 mit flpkit überein.
+Own code. [FLStudioMCP](https://github.com/geezoria/FLStudioMCP) and
+[fl-bridge-mcp](https://github.com/MadBlast0/Fl-Studio-MCP) (both MIT) served as references: the idea of a file plus a
+MIDI wake-up, loading effects through `ui.launchAudioEditor`, and the measured curves of the fader, mixer EQ, EQ 2 and
+Delay 3. The project file format comes from FLStudioMCP, [flpkit](https://pypi.org/project/flpkit/) (MIT) and PyFLP.
+Notes, clips and names match flpkit on six sample projects from FL 20 to 26.1.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

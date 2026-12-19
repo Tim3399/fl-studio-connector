@@ -1,7 +1,7 @@
 [project]
 name = "fllink"
 version = "0.4.0"
-description = "Astra (GPT-6.3) mixt und mastert in FL Studio"
+description = "Connects language models to FL Studio: control the open project, record inside FL, measure"
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = [
