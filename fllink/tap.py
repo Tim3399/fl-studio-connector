@@ -78,7 +78,14 @@ def vst3_dir() -> Path:
 
 
 def build() -> Path:
-    """Build the bundle with CMake. Needs the VST 3 SDK in third_party/vst3sdk."""
+    """Build the bundle with CMake from a checkout of the repository. Fetches the VST 3 SDK into third_party/vst3sdk."""
+    if not (ROOT / "plugin" / "CMakeLists.txt").is_file():
+        raise RuntimeError("The plug-in sources are missing: build from a checkout of the repository, installed with "
+                           "`pip install -e \".[plugin]\"`.")
+    cmake = shutil.which("cmake") or next((str(p) for p in [Path(sys.executable).parent / "cmake"] if p.exists()), None)
+    if cmake is None:
+        raise RuntimeError("CMake is missing: `pip install -e \".[plugin]\"` installs CMake and Ninja; a C++ compiler "
+                           "(Xcode command line tools, or Visual Studio Build Tools on Windows) is needed too.")
     sdk = ROOT / "third_party" / "vst3sdk"
     if (sdk / "pluginterfaces").is_dir() and not (sdk / "vstgui4" / "vstgui").is_dir():     # older checkout
         subprocess.run(["git", "-C", str(sdk), "submodule", "update", "--init", "--depth", "1", "vstgui4"], check=True)
@@ -88,7 +95,6 @@ def build() -> Path:
                         "https://github.com/steinbergmedia/vst3sdk.git", str(sdk)], check=True)
         subprocess.run(["git", "-C", str(sdk), "submodule", "update", "--init", "--depth", "1",
                         "base", "pluginterfaces", "public.sdk", "cmake", "vstgui4"], check=True)
-    cmake = shutil.which("cmake") or str(Path(sys.executable).parent / "cmake")
     out = ROOT / "build" / "plugin"
     ninja = shutil.which("ninja") or next((str(p) for p in [Path(sys.executable).parent / "ninja"] if p.exists()), None)
     if sys.platform == "win32" and not os.environ.get("VSCMD_VER"):
@@ -98,7 +104,7 @@ def build() -> Path:
     subprocess.run([cmake, "--build", str(out), "--config", "Release", "--target", "FLLinkTap"], check=True)
     found = list(out.rglob("FLLinkTap.vst3"))
     if not found:
-        raise RuntimeError("Build fertig, aber FLLinkTap.vst3 nicht gefunden.")
+        raise RuntimeError("Build finished, but FLLinkTap.vst3 was not found.")
     return found[0]
 
 
