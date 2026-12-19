@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -97,6 +98,47 @@ def open_window(fl, track: int = 0) -> int | None:
         return None
     fl.bridge.call("mixer.focusEditor", track, taps[-1])
     return taps[-1]
+
+
+# ---- "hands off": the window warns while FLLink presses keys or records ----
+
+UNKNOWN_LIMIT = 600             # a warning without a known end disappears after this many seconds (crash safety)
+
+
+@contextmanager
+def busy(fl, reason: str, seconds: float | None = None, keys: bool = False):
+    """While the block runs, FLLink Tap's window comes to the front and shows a large warning not to use mouse and
+    keyboard, with the reason and the time left. keys=True: FLLink presses shortcuts in FL (Alt+arrow in the mixer),
+    so any key the user presses lands in the same place. Yields update(reason=None, seconds=None) to change the text or
+    restart the countdown. Nested blocks show the inner one and restore the outer one afterwards."""
+    global _busy
+    outer = _busy
+
+    def show(text: str, secs: float | None) -> None:
+        global _busy
+        now = time.time()
+        _busy = {"reason": text, "since": round(now, 1), "keys": bool(keys or (outer or {}).get("keys")),
+                 "until": round(now + secs, 1) if secs else None}
+        status(busy=_busy)
+
+    show(reason, seconds)
+    if outer is None:
+        try:
+            open_window(fl)                      # front first: a following ui.setFocused gives FL back the keyboard
+        except Exception:                        # noqa: S110 - only a display, never fail the work for it
+            pass
+
+    def update(reason: str | None = None, seconds: float | None = None) -> None:
+        show(reason or _busy["reason"], seconds)
+
+    try:
+        yield update
+    finally:
+        _busy = outer
+        status(busy=outer)
+
+
+_busy: dict | None = None
 
 
 def report(clip, where: str) -> None:
