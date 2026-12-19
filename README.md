@@ -1,45 +1,57 @@
 # FLLink
 
-FLLink connects language models to the FL Studio project you have open. The model writes Python, FLLink runs it
-against FL, records the result inside FL and sends it back as audio with measurements. It runs on macOS and Windows.
+FLLink is the interface between a language model and the FL Studio project you have open. The model writes Python,
+FLLink runs it against FL, records the result inside FL and returns measurements and the WAV file. It runs on macOS and
+Windows. **FLLink needs no API key and no account:** the model runs in whatever app you already use.
 
-FLLink can be used three ways:
+**Recommended: let the model write code.** Any app that can run a shell command (the ChatGPT desktop app with Astra,
+Codex, Claude Code, Cursor, any coding agent) sends one script to `fllink exec`, and that script does as many steps as
+it needs: scan, change ten tracks, record, compare, undo. One call, one result, plain text the model can read, nothing
+to register. `fllink docs` gives the model the whole API. See [Connect your AI app](#connect-your-ai-app).
 
-- **Astra** (`fllink astra`), a built-in mixing assistant on the OpenAI API.
-- **MCP** (`fllink mcp`), a thin server for Claude and other MCP clients: one tool `run_python`, a start check, and the
-  documentation as resources.
-- **Python**: `from fllink import FL`, or `fllink run script.py`.
+**Optional: MCP**, for clients that cannot run commands, such as Claude Desktop: `fllink mcp`. It is a thin wrapper
+around the same runner (`run_python`), so nothing is lost, but it adds a server process and a client
+configuration. Prefer `fllink exec` wherever the app allows it.
 
-**Status:** version 0.4. The test suite runs against a simulated FL. On a Mac with FL Studio 2026 (26.1.7) the
+**In your own Python:** `from fllink import FL`.
+
+**Status:** version 0.5. The test suite runs against a simulated FL. On a Mac with FL Studio 2026 (26.1.7) the
 connection, recording, mixer, effects, snapshots, patterns and multitrack recording were tested live. The piano-roll
-notes, the MCP server against a live FL, Astra with the real API, and everything on Windows have not been tested live
-yet. Try it on a copy of your project first.
+notes, the MCP server against a live FL, and everything on Windows have not been tested live yet. `fllink exec` was
+tested live, also from inside Codex's sandbox through `fllink connect`. Try it on a copy of your project first.
 
 ## Setup
 
-Requirements: Python 3.11 or newer, FL Studio 2025 or newer (2026 recommended). Astra also needs an OpenAI API key.
+Ready-made packages for macOS (universal) and Windows (64-bit) are on the
+[Releases](https://github.com/Tim3399/fl-studio-connector/releases) page; [docs/INSTALL.md](docs/INSTALL.md) installs
+one in four commands. The steps below install from a checkout of this repository.
+
+Requirements: Python 3.11 or newer, FL Studio 2025 or newer (2026 recommended).
 
 1. Create the MIDI port `FLLink`. It only wakes the script inside FL and needs no system permissions.
    - Windows: with loopMIDI.
    - Mac: Audio MIDI Setup > Window > Show MIDI Studio > double-click IAC Driver, tick "Device is online", rename the
      port to `FLLink`, Apply.
-2. In this folder: `pip install .`
+2. In this folder: `pip install -e ".[plugin]"` (the extra brings CMake and Ninja to build the plug-in; a C++ compiler
+   is needed too: Xcode command line tools on the Mac, Visual Studio Build Tools on Windows).
 3. `fllink install` puts the controller script and the piano-roll script into FL's settings folder. If the program may
    not write there (macOS protects "Documents"), they go to `~/FLLink/install` to copy by hand.
-4. `fllink install-plugin` installs the recording plug-in **FLLink Tap** (VST3) into the user's plug-in folder, without
-   admin rights. `--rebuild` builds it from `plugin/` (CMake, a C++ compiler; fetches the VST 3 SDK 3.8.1, MIT).
+4. `fllink install-plugin` installs the recording plug-in **FLLink Tap** (VST3) into the VST3 folder (on macOS the
+   user's folder, without admin rights). `--rebuild` builds it from `plugin/` (CMake, a C++ compiler; fetches the VST 3 SDK 3.8.1, MIT).
+   - Windows: FL 2026 scans VST3 plug-ins only in `C:\Program Files\Common Files\VST3`; folders added under Plugin
+     search paths are scanned as VST2 only. The plug-in therefore goes there, and Windows asks once for admin rights.
 5. Restart FL.
    - Options > MIDI settings: select the input `FLLink` (Mac: "IAC Driver FLLink"), controller type `FLLink`, Enable.
    - Options > Manage plugins > Find plugins.
-6. `fllink check` puts **FLLink Tap** into the last slot of the master (slot 10 in FL 26.1). The plug-in passes audio
-   through unchanged and only records while FLLink arms it. The same check is `fl.ensure_tap()` in code and the MCP
-   tool `check_start`; `fl.listen` runs it on first use.
-   - Controller scripts in FL 26.1.7 can only load into the **next free slot**, so that is where the tap goes, and the
-     check names any plug-ins behind it, which the recording would miss. FLLink never moves your plug-ins: their
-     settings would be lost. Easiest: run the check on a project before adding master effects, or drag the tap to the
-     last slot by hand once; it stays there with the project.
+6. **FLLink Tap belongs on the master only, in its LAST slot (slot 10 in FL 26.1).** The plug-in passes audio through
+   unchanged and only records while FLLink arms it. `fllink check` (`fl.ensure_tap()` in code, MCP tool `check_start`)
+   checks this before every recording. If the tap is anywhere else, FLLink does not record and says what to do: a tap
+   before an effect would silently miss that effect.
+   - Controller scripts in FL 26.1.7 can only load into the **first free slot**, so FLLink loads the tap itself only
+     when that is the last slot. Otherwise load FLLink Tap into slot 10 of the master by hand once (click the slot,
+     pick FLLink Tap); it stays there with the project. FLLink never moves your plug-ins: their settings would be lost.
    - FL 2026's own assistant uses a module `ilmcp` that loads an effect into a given slot. If a future FL makes it
-     available to controller scripts, the check uses it automatically: slot 10 if free, else the highest free slot.
+     available to controller scripts, the check uses it automatically when slot 10 is free.
 7. `fllink doctor` checks plug-ins, the connection, the mixer and recording.
 
 ### Recording
@@ -51,7 +63,10 @@ the recording.
 
 The plug-in's window shows that everything works: a status light (red "Nimmt auf" while recording, green "Verbunden mit
 FLLink" when FLLink talked to FL within the last 30 s, grey "Bereit" otherwise), L/R meters with peak hold, and the
-latest recording with its range, length, LUFS, true peak and file. FLLink writes `~/FLLink/tap/status.json` for it.
+latest recording with its range, length, LUFS, true peak and file. FLLink writes `~/FLLink/tap/status.json` for it. The
+bottom row shows whether the connector runs ("Connector läuft"). When it does not, the button "Connector starten" opens
+`~/FLLink/connect.command` (macOS, in Terminal) or `%USERPROFILE%\FLLink\connect.cmd` (Windows), which `fllink install`
+and `fllink connect` write. So after starting FL you can start the connector from the plug-in.
 
 ![FLLink Tap](docs/fllink-tap.jpg)
 
@@ -59,24 +74,73 @@ Fallback with `FLLINK_CAPTURE=system`: Windows records the default output device
 "FL Studio ASIO" in FL), macOS records only FL with a Core Audio process tap (macOS 14.4+, needs the "System Audio
 Recording" permission). `FLLINK_AUDIO_DEVICE` picks an input device instead, such as BlackHole.
 
+## Connect your AI app
+
+**The recommended way is code.** Start FL Studio, then start the connector in a terminal and leave it open:
+
+```
+fllink connect
+```
+
+The model sends whole scripts to it with one shell command and knows the API from `fllink docs`. The connector keeps
+one session, so variables survive between scripts. One script does many steps:
+
+```
+fllink exec -m "Vocals forward, check the chorus" <<'PY'
+fl.snapshot("before")
+v = fl.track("Vocals"); v.volume(change=1.5); v.compressor(threshold=-20, ratio=3)
+c = fl.listen((33, 41), hear=False)
+c.stats["lufs"], c.stats["tracks"]["Vocals"]
+PY
+```
+
+**ChatGPT desktop app (Astra) and Codex.** In local mode the app runs shell commands on your computer
+([developer commands](https://learn.chatgpt.com/docs/developer-commands)), inside a sandbox
+([sandboxing](https://developers.openai.com/codex/concepts/sandboxing)) that cannot reach MIDI and may write only the
+project folder and the temp folder. That is why the connector exists: inside the sandbox the model drops its script
+into a mailbox in the user's temp folder and the connector, running outside, answers. Nothing to configure. The
+connector also writes two small launchers there, so the sandbox does not even need Python (Codex on Windows cannot
+start a user-installed Python):
+
+```
+sh "$TMPDIR/fllink/exec.sh" script.py          macOS
+& "$env:TEMP\fllink\exec.cmd" script.py        Windows (PowerShell)
+```
+
+Give the app a project folder and put the guide there: `fllink docs --write <folder>` writes `AGENTS.md`, which Codex
+and the ChatGPT app read by themselves, and a mailbox `<folder>/.fllink` that the connector serves from its next start.
+The model then uses `sh .fllink/exec.sh script.py` or `& .\.fllink\exec.cmd script.py`, relative to its folder. This is
+the reliable way: a sandbox may always write its own folder, while the ChatGPT app's sandbox on Windows gives every
+command its own temp folder.
+
+**Claude Code, Cursor and other coding agents** run commands directly: point them at `fllink docs` (or put the
+`AGENTS.md` into the folder they work in) and let them use `fllink exec`. No MCP needed.
+
+**Only if your app cannot run commands, use MCP** (see [MCP](#mcp-optional)). Claude Desktop runs local MCP servers
+([guide](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers)): add `fllink` with the
+command `<path to the venv>/bin/fllink` and the argument `mcp` to `claude_desktop_config.json`.
+
+The model gets measurements as text. Whether it can also listen to the WAV files depends on the app; with MCP,
+`FLLINK_MCP_AUDIO=1` attaches the audio to the answer for clients that accept it.
+
 ## Usage
 
 ```
 fllink scan                          show the mixer
-fllink check                         start check: FLLink Tap into the master's last slot
+fllink check                         start check: FLLink Tap must sit in the master's last slot
 fllink plugins limiter               search installed effects
 fllink listen 17-25 --solo Vocals    record a range and measure it
 fllink listen                        the whole song
 fllink multitrack 17-25              master and every track alone, with overlaps
-fllink notes 17-25 --file song.flp   notes of a range, without FL and without an API key
+fllink notes 17-25 --file song.flp   notes of a range, from the file, without FL
 fllink learn                         load every effect once and check it (empty project only!)
-fllink run my_script.py              your own script, `fl` is ready
+fllink connect                       start after FL and leave open: runs the scripts models send
+fllink exec script.py                a whole script, `fl` is ready; prints output, recordings and measurements
+fllink exec -m "purpose" <<'PY'      the same from stdin, the way a model sends it
 fllink log                           what FLLink changed in the open project
-fllink astra "The vocals sit too far back, target -14 LUFS"
-fllink restore start                 everything back to before Astra
+fllink restore start                 back to the snapshot "start"
+fllink docs                          the guide for models (--write DIR puts it into DIR/AGENTS.md)
 ```
-
-Astra reads the key from the environment variable `OPENAI_API_KEY`.
 
 ```python
 v = fl.track("Vocals")
@@ -92,6 +156,14 @@ fl.ab(before, fl.listen(bars=(17, 25))) # both at equal loudness, plus the measu
 
 Every argument is optional. A call sets up the last plug-in of that kind on the track, or loads one. `new=True` loads
 another, `mix=0..1` is the slot's mix, `preset="Name"` loads a preset (`fl.presets("Distructor")`).
+
+Plug-in classes: every plug-in is an `Effect` (slot, mix, bypass, `params`, `get`, `set` by name). Plug-ins FLLink
+knows well have their own class in [`fllink/fx/`](fllink/fx) with commands in real units, found through a registry by
+FL's plug-in name: `ParametricEQ2.band(3, freq=250, gain=-2, q=1.2)`, `Limiter.ceiling(-1)`,
+`Compressor.threshold(-18).ratio(4)`. A new one is a module there with a subclass decorated `@register`.
+
+For EQ, FLLink uses **Fruity Parametric EQ 2** as an insert effect (`t.parametric_eq`), not the mixer track's built-in
+3-band EQ. `t.eq()` still sets the built-in EQ, but the guide tells models to use it only when the user asks for it.
 
 ```python
 t.parametric_eq([{"type": "high pass", "freq": 80, "order": 4}, {"freq": 300, "gain": -3, "q": 1.4}])
@@ -116,6 +188,21 @@ Where the parameter names come from: for EQ 2, Compressor, Limiter, Reeverb 2, D
 Stereo Enhancer, FLStudioMCP lists names from a running FL 26.1. Single controls in them and all other plug-ins follow
 the FL manual and are unverified. `fllink learn` shows what matches on your system and writes `~/FLLink/effekte.json`.
 
+## Export
+
+`fl.export(path, bars="full", format=None, stems=False, preroll=0)` renders audio through FLLink Tap, without FL's
+export dialog and in real time: WAV (24 bit) or MP3 (320 kbit/s, via libsndfile, which `soundfile` ships). A file name
+exports the mixdown; with `stems=True` (or a list of tracks) a folder gets the master and every playing track as its own
+file, each track soloed and recorded at the master (one playback per track). `preroll=1` starts a bar early so reverb
+and delay tails from before the range are in it.
+
+Project files: at most two per song, the main project and one FLLink project `<name>_fllink.flp`. Work
+happens in the main project, with `fl.snapshot()`/`fl.restore()` as undo; `fl.save()` overwrites the open file and
+returns the path it checked on disk. FL's API cannot save to a chosen path (only `midi.FPT_Save` and `FPT_SaveNew`,
+which would create numbered copies such as `Song_2.flp`), so FLLink never creates project files:
+`fl.use_fllink_project()` checks whether the FLLink project is open and otherwise returns the sentence asking the user to
+save or open it by hand. `fl.save_new_version()` is refused. Snapshots do not bring back plug-ins.
+
 ## Names, colours, notes, playlist
 
 ```python
@@ -132,6 +219,13 @@ Notes need a piano-roll script. The first time in each FL session you start it y
 Scripts > `FLLinkNotes`. After that FLLink presses the shortcut "repeat last script" (Ctrl+Alt+Y, Mac Cmd+Opt+Y). If you
 run another piano-roll script in between, run `FLLinkNotes` once afterwards, or the shortcut repeats the other one. On a
 Mac the terminal needs the "Accessibility" permission for the shortcut.
+
+FL starts piano-roll scripts only from its menu; neither controller scripts nor the command line can start one, and its
+documentation names no other way ([piano roll scripting](https://www.image-line.com/fl-studio-learning-content/fl-studio-online-manual/html/pianoroll_scripting_api.htm)).
+FL 26.1 also lets a script open files only in its own folder, so the request and answer files live next to
+`FLLinkNotes.pyscript` in `Piano roll scripts`. `fl.piano_roll_status()` says whether notes can be written now and what
+the user has to do; `fl.ensure_piano_roll_ready()` waits for that one start. The script reports its problems in FL's
+script output and to FLLink instead of failing silently.
 
 ## Measurements
 
@@ -156,12 +250,16 @@ m = fl.multitrack((17, 25), folder="C:/Export")          # files from FL's expor
 print(m)                                                 # levels, bands, stereo, overlaps
 ```
 
-- With `one_pass=True` FLLink records the master and all tracks in **one** playback. It puts FLLink Tap into the last
-  slot of every recorded track once (it stays there and passes audio through). Stems are taken after the track's
-  effects, scaled by its fader, without pan.
-- Without `folder` and `one_pass`, FL plays the range once for the master and once per track, and each track is
-  recorded at its own insert. 16 tracks of 8 bars at 120 BPM take a little over 4 minutes. Tracks that are silent in
-  the range are skipped.
+- By default FL plays the range once for the master and once per track with that track soloed; FLLink Tap on the
+  master records each. A stem holds the track's effects, fader, pan, sends and buses; the master's own effects are set
+  to mix 0 for the single tracks (a compressor there would react to each track alone) and restored afterwards.
+  16 tracks of 8 bars at 120 BPM take a little over 4 minutes. Tracks that are silent in the range are skipped.
+- `one_pass=True` is an option for one playback: it needs FLLink Tap in the **last** slot of every recorded track.
+  Tracks without it are left out and `m.skipped` says why; their stems have no pan and no bus effects.
+- Prototype, to be tested live: `fl.stems_sidechain((17, 25))` records the master and up to 16 stems in **one**
+  playback. Put **FLLink Stems** (built with FLLink Tap, 16 extra stereo inputs) into the master's last slot instead of
+  FLLink Tap, route or sidechain the tracks to the master, and in its wrapper choose Processing > Auto map inputs.
+  Input n is then the n-th lowest track routed into the master; FLLink labels each input with that guess.
 - With `folder`: export WAV from FL with "Split mixer tracks" on, including the master. That is faster than real time
   and works for the whole song, but needs a new export after every change.
 - Stems contain their own effects and their reverb sends, but not the master's effects.
@@ -183,7 +281,7 @@ returns only the notes.
 ## Change log
 
 FLLink keeps a log of everything it changed in a project, so you can see afterwards what the AI did: one JSON line per
-step in `~/FLLink/log/<project id>.jsonl`, with time, source (`astra`, `mcp`, `cli` or `python`), the step's purpose,
+step in `~/FLLink/log/<project id>.jsonl`, with time, source (`exec`, `mcp`, `cli` or `python`), the step's purpose,
 its code, every change (`mixer.setTrackVolume`, loaded plug-ins, names, routing, piano-roll writes, ...) and the mixer
 tracks touched. Reads, playback and FLLink's own recording steps are left out. The audio itself carries no mark.
 
@@ -197,9 +295,9 @@ log follows the project across renames and machines. Without a tap the id is the
 ## Security
 
 - Inside FL only allow-listed API calls run, never code that was sent.
-- The model's Python runs with your user rights on your computer, without a sandbox. That is why `fllink astra` shows
-  every code block and asks first; `--auto` turns that off. With MCP, the client asks for each call.
-- Astra sends recordings to OpenAI; they are deleted there at the end of the session. Locally they stay in `~/FLLink`.
+- The model's Python runs with your user rights, or inside the sandbox of the app that runs it. Approving each
+  command is the app's job (ChatGPT/Codex, Claude). FLLink itself sends nothing anywhere; recordings stay in `~/FLLink`.
+- The change log shows afterwards what was changed, by which source and with which code.
 
 ## Limits
 
@@ -214,29 +312,36 @@ log follows the project across renames and machines. Without a tap the id is the
 - A range is computed with the current tempo. With tempo changes in the song, its length is off.
 - Recording runs in real time.
 
-## MCP
+## MCP (optional)
 
-`fllink mcp` starts an MCP server over stdio. On purpose it offers one main tool, `run_python`, so the model does many
-steps in one snippet instead of calling dozens of single tools. In addition:
+Use MCP only for apps that cannot run shell commands. `fllink exec` is simpler and cleaner: no server process, no client
+configuration, and the same runner. `fllink mcp` starts an MCP server over stdio. On purpose it offers one main tool,
+`run_python`, which also takes a whole script, instead of dozens of single tools. In addition:
 
-- Tool `check_start`: the start check (FLLink Tap into the master's last slot).
+- Tool `search_knowledge` works offline with FL closed. Pass an empty query to list topics, search for
+  `Kick und Bass` or `true peak`, then pass a result's slug or URI to read the full article. Search accepts
+  English and German keywords. Articles are written in English.
+- Resource `fllink://knowledge/index` links to the bundled mixing and mastering articles under
+  `fllink://knowledge/<slug>`. To extend the library, add a topic and search terms in `fllink/knowledge.py`.
+  Include a symptom, a listening test, a reversible intervention and a way to check the result.
+- Tool `check_start`: the start check (FLLink Tap must sit in the master's last slot).
 - Resources `fllink://docs/api` (every command and the recommended way to work), `fllink://docs/effects`, and live
   `fllink://project/mixer`, `fllink://project/plugins` and `fllink://project/log`.
 - Prompt `mix`.
 
-Add it to Claude Code: `claude mcp add fllink -- <path to the venv>/bin/fllink mcp`. Recordings come back as
-measurements and a WAV path; with `FLLINK_MCP_AUDIO=1` the server attaches the audio as well.
+Recordings come back as measurements and a WAV path; with `FLLINK_MCP_AUDIO=1` the server attaches the audio as well.
 
 ## Environment variables
 
 `FLLINK_CAPTURE` (`system` for loopback instead of the plug-in), `FLLINK_MIDI_PORT`, `FLLINK_AUDIO_DEVICE`,
 `FLLINK_EXCHANGE` (exchange folder; default is the script folder, because FL's Python opens files only there),
 `FLLINK_VST3_DIR`, `FLLINK_USER_DATA` (the Image-Line folder), `FLLINK_FL_DIR` (FL's install folder), `FLLINK_SESSION`
-(recordings, snapshots and the change log), `FLLINK_SOURCE` (source name in the log for plain Python).
+(recordings, snapshots and the change log), `FLLINK_SOURCE` (source name in the log), `FLLINK_MAILBOX` (the connector's
+mailbox; default `fllink` in the user's temp folder).
 
 ## Tests
 
-`pip install pytest`, then `PYTHONPATH=.:tests pytest tests`; on Windows `$env:PYTHONPATH=".;tests"; pytest tests`.
+`pip install -e ".[test]"`, then `PYTHONPATH=.:tests pytest tests`; on Windows `$env:PYTHONPATH=".;tests"; pytest tests`.
 
 ## Credits
 
@@ -249,3 +354,29 @@ Notes, clips and names match flpkit on six sample projects from FL 20 to 26.1.
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+## Versions, branches and releases
+
+- The version is written once, in `fllink/__init__.py`. The Python package (`pyproject.toml`) and the plug-in
+  (`plugin/CMakeLists.txt`) read it from there.
+- Nobody pushes to `main`. Work goes to the integration branch `int-<version>` (for example `int-0.5.0`), whose name
+  must match the version, and reaches `main` only through a pull request.
+- GitHub Actions ([ci.yml](.github/workflows/ci.yml)) runs on every push to `int-*`, on pull requests into `main` and on
+  `main`: the tests on macOS and Windows, the Python package, FLLink Tap for macOS (universal, ad-hoc signed) and
+  Windows (x64), and an install of each package into a clean environment.
+- A pull request into `main` fails if its version is already released. Each merge into `main` publishes the GitHub
+  Release `v<version>` with `FLLink-<version>-macOS.zip` and `FLLink-<version>-Windows.zip`, so every state of `main`
+  is tested and ready to install.
+- Next version: create `int-<next>` from `main` and raise `__version__` in its first commit.
+
+## Contributors
+
+- **Tim** ([@Tim3399](https://github.com/Tim3399)): creator and maintainer; product direction, design decisions and
+  live testing in FL Studio on macOS and Windows.
+
+FLLink is released under the [MIT License](LICENSE).
+
+## Contact
+
+- Questions, requests and contributions: [git@timratermann.de](mailto:git@timratermann.de), or an issue on GitHub.
+- Licensing: [licensing@timratermann.de](mailto:licensing@timratermann.de).

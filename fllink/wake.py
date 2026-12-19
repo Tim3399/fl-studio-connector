@@ -54,5 +54,13 @@ class _MidoPort:
         self.port.send(self.mido.Message("control_change", channel=15, control=CC, value=127))
 
 
+def sandboxed() -> bool:
+    """Inside the sandbox of Codex or the ChatGPT desktop app (they set CODEX_SANDBOX). There is no MIDI there, and on
+    macOS even trying to open CoreMIDI aborts the process, so commands go to `fllink connect` instead."""
+    return bool(os.environ.get("CODEX_SANDBOX"))
+
+
 def open_port():
+    if sandboxed():
+        raise RuntimeError("In dieser Sandbox gibt es kein MIDI. FLLink-Befehle laufen hier über `fllink connect`.")
     return _WinPort() if sys.platform == "win32" else _MidoPort()

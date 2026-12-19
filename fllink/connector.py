@@ -1,0 +1,369 @@
+"""`fllink connect`: the connector process you start after FL.
+
+Apps that run commands in a sandbox (the ChatGPT desktop app, Codex) cannot reach MIDI there, and may write only
+their workspace and the user's temp folder. So `fllink exec` inside such a sandbox drops the script into a mailbox in
+the temp folder; the connector, started by the user outside the sandbox, runs it against FL and puts the answer back.
+No configuration, no paths to enter, no network. The connector keeps one session, so variables survive between
+scripts. Outside a sandbox `fllink exec` uses the connector too when it runs, else it runs the script itself.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+from .wake import sandboxed
+
+BEAT = 1.0                  # the connector writes its heartbeat this often
+STALE = 5.0                 # without a heartbeat for this long it counts as gone
+
+
+WORKSPACE_BOX = ".fllink"     # a mailbox inside an agent's working folder, made by `fllink docs --write DIR`
+
+
+def _ensure(d: Path) -> Path:
+    (d / "jobs").mkdir(parents=True, exist_ok=True)
+    (d / "done").mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def temp_mailbox() -> Path:
+    """Per user: macOS's TMPDIR and Windows' %TEMP% belong to the user alone, and sandboxes may write there."""
+    return _ensure(Path(os.environ.get("FLLINK_MAILBOX") or Path(tempfile.gettempdir()) / "fllink"))
+
+
+def _registry() -> Path:
+    from . import paths
+    return paths.session_dir() / "workspaces.json"
+
+
+def workspaces() -> list[Path]:
+    """Agent folders registered by `fllink docs --write`; the connector serves a mailbox in each."""
+    try:
+        found = [Path(p) for p in json.loads(_registry().read_text(encoding="utf-8"))]
+    except (OSError, ValueError, TypeError):
+        return []
+    return [p for p in found if p.is_dir()]
+
+
+def add_workspace(folder: Path) -> Path:
+    """Give an agent's working folder its own mailbox, DIR/.fllink. A sandbox may always write its working folder,
+    while its temp folder can differ per command (seen in the ChatGPT app's sandbox on Windows)."""
+    folder = folder.expanduser().resolve()
+    box = _ensure(folder / WORKSPACE_BOX)
+    write_shims(box)
+    known = [str(p) for p in workspaces()]
+    if str(folder) not in known:
+        _registry().write_text(json.dumps(known + [str(folder)], ensure_ascii=False), encoding="utf-8")
+    return box
+
+
+def mailbox() -> Path:
+    """The mailbox a client should use: the nearest DIR/.fllink above the current folder whose connector is alive,
+    else the temp one."""
+    if not os.environ.get("FLLINK_MAILBOX"):
+        here = Path.cwd()
+        for d in (here, *here.parents):
+            box = d / WORKSPACE_BOX
+            if _alive(box):
+                return box
+    return temp_mailbox()
+
+
+def boxes() -> list[Path]:
+    """Every mailbox the connector serves."""
+    found = [temp_mailbox()]
+    for folder in workspaces():
+        try:
+            found.append(_ensure(folder / WORKSPACE_BOX))
+        except OSError:
+            pass
+    return found
+
+
+def _write(path: Path, data: dict) -> None:
+    """Atomic: readers see the old or the new file, never half of one. On Windows the rename fails while another
+    process has the file open (sharing violation), so it is retried briefly."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    for attempt in range(20):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.01)
+
+
+def _read(path: Path) -> dict | None:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _beat(box: Path) -> float | None:
+    """Time of the connector's last heartbeat, or None if the file is missing or cannot be read right now."""
+    state = _read(box / "connector.json")
+    try:
+        return float(state["time"]) if state else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _alive(box: Path) -> bool:
+    beat = _beat(box)
+    return beat is not None and time.time() - beat < STALE
+
+
+def running() -> bool:
+    return _alive(mailbox())
+
+
+def needed() -> bool:
+    return sandboxed()
+
+
+NOT_RUNNING = ("FLLink is not connected. Start FL Studio, then run `fllink connect` in a terminal outside this app "
+               "and leave it open. (Inside this sandbox FLLink cannot reach FL by itself.)")
+
+# The mailbox protocol is plain files, so a sandbox without Python (Codex on Windows) can use it with the shell:
+#   jobs/<id>.py     the script; written as <id>.tmp and renamed. Optional first lines "# purpose: ..." and "# source: ..."
+#   done/<id>.txt    the answer, then an empty done/<id>.ok or done/<id>.err once it is complete
+#   connector.json   heartbeat, rewritten every second while the connector runs
+# exec.sh, exec.ps1 and exec.cmd, written by the connector into the mailbox, do exactly this.
+
+SH = r"""#!/bin/sh
+# FLLink: send a script to `fllink connect`. Usage: sh exec.sh script.py   or   sh exec.sh < script.py
+box=$(cd "$(dirname "$0")" && pwd)
+id=$(date +%s)$$
+if [ "${1:--}" = "-" ]; then cat > "$box/jobs/$id.tmp"; else cat "$1" > "$box/jobs/$id.tmp" || exit 1; fi
+mv "$box/jobs/$id.tmp" "$box/jobs/$id.py"
+last=$(cat "$box/connector.json" 2>/dev/null); n=0; miss=0
+while :; do
+  for k in ok err; do
+    if [ -f "$box/done/$id.$k" ]; then
+      cat "$box/done/$id.txt"; rm -f "$box/done/$id.txt" "$box/done/$id.$k"
+      [ $k = ok ] && exit 0 || exit 1
+    fi
+  done
+  n=$((n + 1))
+  if [ $n -ge 100 ]; then
+    n=0; now=$(cat "$box/connector.json" 2>/dev/null)
+    if [ -z "$now" ] || [ "$now" = "$last" ]; then miss=$((miss + 1)); else miss=0; last=$now; fi
+    if [ $miss -ge 2 ]; then rm -f "$box/jobs/$id.py"; printf '%s\n' '@@NOT_RUNNING@@'; exit 2; fi
+  fi
+  sleep 0.025
+done
+"""
+
+PS1 = r"""# FLLink: send a script to `fllink connect`. Usage: & ".fllink\exec.cmd" script.py (or the one in %TEMP%\fllink)
+param([string]$File = "-")
+$box = Split-Path -Parent $MyInvocation.MyCommand.Path
+$code = if ($File -eq "-") { [Console]::In.ReadToEnd() } else { [IO.File]::ReadAllText((Resolve-Path $File)) }
+$id = [guid]::NewGuid().ToString("N")
+$tmp = Join-Path $box "jobs\$id.tmp"
+[IO.File]::WriteAllText($tmp, $code, (New-Object Text.UTF8Encoding $false))
+Move-Item -LiteralPath $tmp -Destination (Join-Path $box "jobs\$id.py")
+$hb = Join-Path $box "connector.json"
+function Beat { if (Test-Path $hb) { try { [IO.File]::ReadAllText($hb) } catch { "busy" + [guid]::NewGuid() } } else { "" } }
+$last = Beat; $miss = 0; $next = (Get-Date).AddSeconds(2.5)
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+while ($true) {
+  foreach ($k in "ok", "err") {
+    $mark = Join-Path $box "done\$id.$k"
+    if (Test-Path $mark) {
+      $txt = Join-Path $box "done\$id.txt"
+      [Console]::Out.Write([IO.File]::ReadAllText($txt))
+      Remove-Item -LiteralPath $txt, $mark
+      if ($k -eq "ok") { exit 0 } else { exit 1 }
+    }
+  }
+  if ((Get-Date) -ge $next) {
+    $now = Beat
+    if (-not $now -or $now -eq $last) { $miss++ } else { $miss = 0; $last = $now }
+    if ($miss -ge 2) {
+      Remove-Item -LiteralPath (Join-Path $box "jobs\$id.py") -ErrorAction SilentlyContinue
+      Write-Output '@@NOT_RUNNING@@'; exit 2
+    }
+    $next = (Get-Date).AddSeconds(2.5)
+  }
+  Start-Sleep -Milliseconds 25
+}
+"""
+
+CMD = '@powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0exec.ps1" %*\r\n'
+
+
+def write_shims(box: Path | None = None) -> None:
+    box = box or mailbox()
+    for name, text in (("exec.sh", SH), ("exec.ps1", PS1)):
+        (box / name).write_text(text.replace("@@NOT_RUNNING@@", NOT_RUNNING), encoding="utf-8", newline="\n")
+    (box / "exec.cmd").write_text(CMD, encoding="ascii", newline="")
+    os.chmod(box / "exec.sh", 0o755)
+
+
+def launcher() -> Path:
+    """~/FLLink/connect.command (macOS: opens in Terminal) or connect.cmd (Windows): starts the connector in its own
+    window. FLLink Tap's button opens this file, so the plug-in needs to know no program paths."""
+    from . import paths
+    py = Path(sys.executable)
+    if sys.platform == "win32":
+        console = py.with_name("python.exe") if py.name.lower() == "pythonw.exe" else py
+        path = paths.session_dir() / "connect.cmd"
+        path.write_text(f'@title FLLink connector\r\n@"{console}" -m fllink connect\r\n'
+                        f'@if errorlevel 1 pause\r\n', encoding="utf-8")
+    else:
+        path = paths.session_dir() / ("connect.command" if sys.platform == "darwin" else "connect.sh")
+        path.write_text(f'#!/bin/sh\n# FLLink connector: leave this window open while you work with FL Studio.\n'
+                        f'exec "{py}" -m fllink connect\n', encoding="utf-8")
+        os.chmod(path, 0o755)
+    return path
+
+
+def _header(code: str) -> dict:
+    found = {}
+    for line in code.splitlines()[:3]:
+        if line.startswith("# ") and ":" in line:
+            key, value = line[2:].split(":", 1)
+            if key.strip() in ("purpose", "source"):
+                found[key.strip()] = value.strip()
+    return found
+
+
+def submit(code: str, purpose: str = "", source: str = "exec", timeout: float | None = None) -> tuple[str, bool]:
+    """Hand a script to the connector and wait for its answer, the same way the shell shims do. Waits as long as the
+    connector is alive, because a recording of the whole song takes as long as the song."""
+    box = mailbox()
+    if not running():
+        return NOT_RUNNING, False
+    job = uuid.uuid4().hex
+    head = (f"# purpose: {purpose}\n" if purpose else "") + f"# source: {source}\n"
+    tmp = box / "jobs" / f"{job}.tmp"
+    tmp.write_text(head + code, encoding="utf-8")
+    os.replace(tmp, box / "jobs" / f"{job}.py")
+    start = last_ok = time.monotonic()                      # when the connector last looked alive
+    while True:
+        for mark, ok in (("ok", True), ("err", False)):
+            if (box / "done" / f"{job}.{mark}").exists():
+                text = (box / "done" / f"{job}.txt").read_text(encoding="utf-8")
+                (box / "done" / f"{job}.txt").unlink(missing_ok=True)
+                (box / "done" / f"{job}.{mark}").unlink(missing_ok=True)
+                return text, ok
+        if _alive(box):
+            last_ok = time.monotonic()
+        elif time.monotonic() - last_ok >= STALE:           # one unreadable heartbeat (Windows: file being replaced)
+            (box / "jobs" / f"{job}.py").unlink(missing_ok=True)   # is no reason; only STALE seconds without one
+            return "The FLLink connector stopped before the script finished. " + NOT_RUNNING, False
+        if timeout is not None and time.monotonic() - start > timeout:
+            return "No answer from the FLLink connector in time.", False
+        time.sleep(0.02)
+
+
+def _project_line(fl) -> str:
+    try:
+        return fl.project_header()
+    except Exception as e:                                    # FL gone: say so, never hide the script's output
+        return f"[FL project: unknown, FL did not answer: {e}]"
+
+
+def run(fl, env: dict, code: str, purpose: str = "", source: str = "exec") -> tuple[str, bool]:
+    """Run one script against FL. Returns the text for the model and whether it ran without an error."""
+    import numpy as np
+    from . import audio, guide
+    if "fl" not in env:
+        from .knowledge import ask
+        env.update(fl=fl, measure=audio.measure, difference=audio.difference, np=np, knowledge=ask)
+    with fl.changes.action(source, purpose, code):
+        out = guide.run_code(code, env)
+    parts = [_project_line(fl), out] + [guide.describe(item) for item in guide.drain(fl)]
+    # run_code prints the traceback after whatever the script printed before it failed
+    return "\n".join(p.rstrip("\n") for p in parts), "Traceback (most recent call last):" not in out
+
+
+def serve(fl=None, once: bool = False) -> None:
+    """The connector loop. Jobs run one after another, oldest first."""
+    from .sdk import FL
+    served = boxes()
+    states = [b / "connector.json" for b in served]
+    other = _read(states[0])
+    if _alive(served[0]) and other and other.get("pid") != os.getpid():
+        raise SystemExit(f"FLLink connector already runs (process {other.get('pid')}).")
+    fl = fl or FL()
+    for b in served:
+        write_shims(b)
+    launcher()
+    env: dict = {}
+    try:
+        info = fl.info()
+        print(f"FLLink connector: connected to FL (script v{info.get('script', '?')}).", flush=True)
+    except Exception as e:                                    # FL not started yet: serve anyway, each job tries again
+        print(f"FLLink connector: FL does not answer yet ({e}). Scripts will try again when they come.", flush=True)
+    for b in served[1:]:
+        print(f"Also serving {b}", flush=True)
+    print("Leave this window open; Ctrl+C ends it.", flush=True)
+    import signal
+    import threading
+    stop = threading.Event()
+
+    def _end(*_):
+        raise KeyboardInterrupt                               # closing the terminal or kill: still clean up
+
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, _end)
+
+    from . import paths
+    seen = paths.session_dir() / "tap" / "connector.json"            # FLLink Tap shows whether the connector runs
+    seen.parent.mkdir(parents=True, exist_ok=True)
+
+    def heartbeat():                                         # also during a long recording
+        while not stop.is_set():
+            beat = {"pid": os.getpid(), "time": time.time(), "jobs": str(served[0] / "jobs")}
+            for state in (*states, seen):
+                try:
+                    _write(state, beat)
+                except Exception:                            # a workspace that went away, a file held open:
+                    pass                                     # never let the heartbeat thread die
+            stop.wait(BEAT)
+
+    threading.Thread(target=heartbeat, daemon=True).start()
+    try:
+        while True:
+            jobs = []
+            for b in served:
+                try:
+                    jobs += [(p.stat().st_mtime, p) for p in (b / "jobs").glob("*.py")]
+                except OSError:
+                    pass
+            for _, path in sorted(jobs):
+                box = path.parent.parent
+                try:
+                    code = path.read_text(encoding="utf-8-sig")
+                except OSError:                              # still being written or already gone
+                    continue
+                path.unlink(missing_ok=True)
+                head = _header(code)
+                purpose, source = head.get("purpose", ""), head.get("source", "exec")
+                print(f"{time.strftime('%H:%M:%S')}  {source}: {purpose or '(script)'}", flush=True)
+                try:
+                    text, ok = run(fl, env, code, purpose, source)
+                except Exception as e:                      # FL gone, port lost: report, keep serving
+                    text, ok = f"{type(e).__name__}: {e}", False
+                (box / "done" / f"{path.stem}.txt").write_text(text + "\n", encoding="utf-8")
+                (box / "done" / f"{path.stem}.{'ok' if ok else 'err'}").touch()
+            if once:
+                return
+            time.sleep(0.02)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop.set()
+        for f in (*states, seen):
+            if (_read(f) or {}).get("pid") == os.getpid():
+                f.unlink(missing_ok=True)
+        print("FLLink connector stopped.", flush=True)

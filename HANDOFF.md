@@ -1,22 +1,23 @@
 # Handoff: FLLink
 
-As of 19 Dec 2026, version 0.4.0. For coding agents that continue the work locally. How to use FLLink is in
+As of 19 Dec 2026, version 0.5.0. For coding agents that continue the work locally. How to use FLLink is in
 `README.md`. This file holds the goal, the state, the structure, the pitfalls and the next steps.
 
 ## 1. Summary
 
 FLLink lets a language model mix and master in an open FL Studio project. The model writes Python, FLLink runs it,
-controls FL, records the result inside FL and returns audio, measurements and notes. Three front ends share one Python
-API: Astra (OpenAI Responses API, `agent.py`), a thin MCP server (`mcp_server.py`) and plain Python / the CLI.
+controls FL, records the result inside FL and returns measurements, notes and the WAV path. FLLink is only the
+interface and never needs an LLM API key: the model runs in the user's own app. Front ends sharing one Python API:
+`fllink exec` (a whole script from the shell, for ChatGPT/Astra desktop, Codex, Claude Code), a thin MCP server
+(`mcp_server.py`) and plain Python. `guide.py` holds the model's guide and the script runner for both.
 
 **What is proven:** on macOS 27.2 with FL Studio 2026 (26.1.7.5419) the bridge, recording with FLLink Tap, the mixer,
-effects, snapshot/restore, patterns, both multitrack modes and `doctor` were tested live (section 6a). 72 tests pass
+effects, snapshot/restore, patterns, both multitrack modes and `doctor` were tested live (section 6a). 69 tests pass
 against a simulated FL (`tests/fake_fl.py`). The simulation encodes our assumptions about FL; green tests do not prove
 that FL behaves that way.
 
-**Not proven yet:** Windows, writing notes in the piano roll, the MCP server against a live FL, Astra against the real
-OpenAI API, the start check and the change log in a live FL (they need the device script v4 and the new plug-in, which
-FL loads after a restart).
+**Not proven yet:** Windows, writing notes in the piano roll, the MCP server against a live FL, a full session driven
+by the ChatGPT desktop app. `fllink exec` ran live, also from inside Codex's seatbelt sandbox through `fllink connect`.
 
 The project file reader (`score.py`) was compared with flpkit 0.9.0 on six real `.flp` files from FL 20.5, 20.8, 25.1
 and 26.1. Notes, clips and channel names matched. Only three of them contain notes and clips together.
@@ -25,8 +26,10 @@ and 26.1. Notes, clips and channel names matched. Only three of them contain not
 
 | Requirement | Implementation |
 | --- | --- |
-| Send code and do a lot at once rather than many MCP tools | One tool `run_python` (Astra and MCP) |
-| Offer MCP anyway, because models find tools through it | `fllink mcp`: `run_python`, `check_start`, docs as resources |
+| Send code and do a lot at once rather than many MCP tools | `fllink exec` runs a whole script; MCP has one tool `run_python` |
+| Never need an LLM API key; the model runs in the user's desktop app | No model client in FLLink; `fllink docs` / `AGENTS.md` teach the API |
+| Work from sandboxed agents (Codex, ChatGPT desktop), no config, no absolute paths | `fllink connect` after FL; mailbox in the user's temp folder; `exec.sh` / `exec.cmd` need no Python |
+| Code first: `fllink exec` is the promoted path; MCP stays optional for apps without a shell | `fllink mcp`: `run_python`, `check_start`, docs as resources |
 | Support macOS and Windows | Wake-up: IAC (Mac) / loopMIDI (Windows); plug-in built from one source |
 | No OS-level audio capture or device permissions | Own VST3 plug-in FLLink Tap records inside FL |
 | Own code, other projects only as reference | See section 8 on licences |
@@ -57,9 +60,9 @@ watermark was discussed as a later idea; nothing is built.
 ## 4. Structure
 
 ```
-Astra (Responses API) / MCP client / your Python
-  │ run_python(purpose, code)              answer: text, audio, measurements, notes
-agent.py, mcp_server.py ── sdk.py (FL, Track, Effect) ── effects.py, arrange.py, score.py, changelog.py
+desktop app or agent (shell) / MCP client / your Python
+  │ fllink exec <script> · run_python(purpose, code)      answer: text, measurements, notes, WAV paths
+guide.py, cli.py, mcp_server.py ── sdk.py (FL, Track, Effect) ── effects.py, arrange.py, score.py, changelog.py
   │
 bridge.py ── command.json + MIDI CC ──► device_FLLink.py (inside FL) ── response.json
 tap.py ◄── ~/FLLink/tap/take*.f32 ◄── FLLink Tap (VST3 in FL's mixer)
@@ -78,9 +81,11 @@ tap.py ◄── ~/FLLink/tap/take*.f32 ◄── FLLink Tap (VST3 in FL's mixer
 | `fllink/audio.py`, `meters.py` | LUFS, true peak, bands, overlaps; system-capture fallback; FL's meters |
 | `fllink/score.py` | Reads `.flp` and `.mid`, never writes |
 | `fllink/plugindb.py`, `paths.py` | Plug-in database (user's and FL's built-in), presets, FL folders |
-| `fllink/agent.py` | Astra loop, instructions for the model, audio budget, cost |
+| `fllink/guide.py` | The model's guide (`INSTRUCTIONS`), `run_code` for whole scripts, reporting recordings |
+| `fllink/wake.py` | MIDI wake-up; sandbox detection (`CODEX_SANDBOX`, macOS only; Windows does not set it) |
+| `fllink/connector.py` | `fllink connect`: mailbox protocol, shims `exec.sh` / `exec.ps1` / `exec.cmd`, one session for all scripts; heartbeat `~/FLLink/tap/connector.json` and launcher `~/FLLink/connect.command` / `connect.cmd` for FLLink Tap's start button |
 | `fllink/mcp_server.py` | MCP server: `run_python`, `check_start`, resources, prompt |
-| `fllink/cli.py` | `install`, `install-plugin`, `check`, `doctor`, `learn`, `scan`, `listen`, `multitrack`, `notes`, `run`, `log`, `astra`, `restore`, `mcp` |
+| `fllink/cli.py` | `install`, `install-plugin`, `check`, `doctor`, `learn`, `scan`, `listen`, `multitrack`, `notes`, `run`, `exec`, `connect`, `docs`, `log`, `restore`, `mcp` |
 | `fllink/mac/fltap.swift` | Core Audio process tap, only for `FLLINK_CAPTURE=system` on macOS |
 | `plugin/` | FLLink Tap: `fllinktap.cpp` (recorder), `tapeditor.cpp` (window, VSTGUI), CMake |
 
@@ -105,8 +110,7 @@ plug-in keeps in the project, used to name the change log).
 6. **Project files are only read.**
 7. **Press the shortcut Ctrl+Alt+Y only if our script ran last in this FL session** and FL is in front. The shortcut
    repeats the last script; otherwise someone else's would run.
-8. **Ask before every Astra code block.** Its Python runs without a sandbox with the user's rights. `--auto` turns the
-   question off and is the user's call.
+8. **No LLM client and no API key inside FLLink.** Approving code is the job of the app the model runs in.
 9. **Never move or remove the user's plug-ins.** The start check only places the tap and only removes older taps.
    `link.clear` refuses any slot that does not hold the named plug-in.
 10. **Record inside FL, not from the OS.** System capture stays a fallback.
@@ -126,13 +130,17 @@ commit `49266ad`). Section 6a lists what we checked ourselves.
 - Command-line rendering only works with FL closed and without split tracks.
 - Meters are read every 0.15 s with one call for all tracks, as in fl-studio-agent. Do not poll faster.
 
-OpenAI ([audio guide](https://developers.openai.com/api/docs/guides/audio-understanding),
-[pricing](https://developers.openai.com/api/docs/pricing), December 2026):
+Codex / ChatGPT desktop (checked 19 Dec 2026, codex-cli 0.146.0 on macOS):
 
-- At most 20 minutes per recording and 64 MiB of decoded audio per request, earlier turns included. FLLink plans with
-  56 MiB. How OpenAI counts "decoded" is not stated; we assume 16 bit.
-- 1,200 billed input tokens per audio minute. Prices are fixed in `agent.PRICE` and need upkeep.
-- The guide gives no guarantees on stereo or accuracy for music, so measurements always go along.
+- Local commands run in a seatbelt sandbox (`CODEX_SANDBOX=seatbelt`). CoreMIDI fails there with -10833 and the
+  RtMidi exception aborts the process, so FLLink never opens MIDI when it sees `CODEX_SANDBOX`.
+- Inside the sandbox `$TMPDIR` and `/tmp` are writable, localhost TCP is refused, `~/FLLink` and FL's folders are
+  read-only. Hence the connector with a file mailbox in the temp folder; no `writable_roots`, no absolute paths.
+- Windows (codex 0.167.0-alpha, found by the Windows thread): `CODEX_SANDBOX` is not set, `%TEMP%` and the working
+  folder are writable, and the sandbox cannot start a Python installed under AppData. So the sandbox side uses
+  `exec.cmd` / `exec.ps1` without Python, and `fllink exec` uses the connector whenever its heartbeat is fresh.
+- Tested on macOS: `sh "$TMPDIR/fllink/exec.sh"` and `fllink exec` inside `codex sandbox -c sandbox_mode="workspace-write"`
+  reached FL through the connector; without a connector the shim exits with code 2 and says so.
 
 ## 6a. Checked in a real FL (19 Dec 2026, macOS 27.2, FL 26.1.7.5419)
 
@@ -159,6 +167,20 @@ OpenAI ([audio guide](https://developers.openai.com/api/docs/guides/audio-unders
   "Project" returns the project id through `link.param` (display text, with a trailing space).
 - Background clicks from automation tools do not reach FL's canvas UI (for example "Reload script").
 
+## 6b. Checked in a real FL on Windows (19 Dec 2026, Windows 11, FL 26.1.6.5639)
+
+- 72 tests pass. FLLink Tap builds with Visual Studio 2022 and CMake 4.4 on the first try.
+- loopMIDI port `FLLink` (winmm wake-up) works; `scan`, `check`, `doctor`, `listen`, `multitrack`, `notes`, `log`,
+  `exec` and the MCP server (`run_python`, `check_start`, resources) ran live.
+- **FL scans VST3 only in `C:\Program Files\Common Files\VST3`.** Folders added under Plugin search paths are scanned
+  as VST2 only (see `Support\Logs\PluginManager*.log`), so the per-user VST3 folder is never found. `install-plugin`
+  now installs to the system folder and asks for admin rights through UAC when needed.
+- `ui.getProgTitle` returns "FL Studio 2026" here too, but FL's main window title names the project
+  ("Song.flp - FL Studio 2026"). `notes` reads it, and also looks up the file in FL's recent-files list
+  (`Settings\Browser\Recent files.scr`), so projects outside `FL Studio\Projects` are found.
+- `fllink check` while FL is still loading a project lands in a state FL discards; run it after loading finishes.
+- `ilmcp` is missing for controller scripts here as well (`place: false`).
+
 ## 7. Next steps
 
 ### Rules for tests in a real FL
@@ -166,8 +188,6 @@ OpenAI ([audio guide](https://developers.openai.com/api/docs/guides/audio-unders
 - Work only in a **copy** of a project or in an empty project.
 - `fllink learn` only in an empty project: it loads 14 effects.
 - `doctor`, `listen` and `multitrack` play audio audibly. Tell the user first.
-- `fllink astra` costs money and uploads recordings to OpenAI. Get the user's consent first.
-- Use the API key only through `OPENAI_API_KEY`, never in files, logs or commits.
 
 ### Open checks, in this order
 
@@ -179,8 +199,10 @@ OpenAI ([audio guide](https://developers.openai.com/api/docs/guides/audio-unders
 | 4 | `fllink log` after a few changes | Entries under the tap's project id, no recording noise |
 | 5 | Write and read back notes, including the shortcut | Notes match, `before` restores the old state |
 | 6 | MCP: `run_python` and `check_start` from a client against FL | Same results as the CLI |
-| 7 | With consent: `fllink astra` with a small task on 4 bars | Astra hears the recording, cost plausible, uploads deleted |
-| 8 | Windows: tests, loopMIDI, `install-plugin --rebuild`, steps 1 to 7 | Same results as on the Mac |
+| 7 | ChatGPT desktop (local mode) with `AGENTS.md` and `fllink connect`: a small task on 4 bars | One script does several steps, the log shows source `exec` |
+| 10 | FLLink Tap (rebuilt): bottom row shows the connector; "Connector starten" opens a terminal with `fllink connect` (Mac and Windows) | Row turns green within 2 s |
+| 9 | Windows: `exec.cmd` from the Codex sandbox reaches the connector (same `%TEMP%` inside and outside?) | Answer and exit codes as on the Mac |
+| 8 | Windows: tests, loopMIDI, `install-plugin --rebuild`, steps 1 to 7 | Done 19 Dec 2026 except 3, 5 and 7 (section 6b) |
 
 ### Where it is most likely to break
 
@@ -197,8 +219,6 @@ OpenAI ([audio guide](https://developers.openai.com/api/docs/guides/audio-unders
 
 ### Known weaknesses in the code
 
-- `fllink astra` overwrites the snapshot `start` on every launch. Suggestion: a timestamp in the name.
-- In the question before running code, an empty answer counts as yes.
 - With tempo changes, the length of a range is off, because one tempo is used.
 - `score.py` reads only the first arrangement and does not detect muted clips.
 - `restore` does not bring back notes, markers or pattern lengths.
@@ -209,7 +229,7 @@ OpenAI ([audio guide](https://developers.openai.com/api/docs/guides/audio-unders
 
 1. Place pattern clips in the playlist. Impossible live; writing a **new** `.flp` copy the user opens would contradict
    decision 6 and needs the maintainer's consent.
-2. A blind test whether Astra hears mix faults: the same mix unchanged, with +4 dB at 300 Hz, and overcompressed.
+2. A blind test whether a model that can listen hears mix faults: the same mix unchanged, with +4 dB at 300 Hz, and overcompressed.
 3. Optional inaudible watermark from FLLink Tap on the master (idea only).
 
 ## 8. References and licences

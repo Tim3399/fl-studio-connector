@@ -144,7 +144,7 @@ def read(path: str | Path) -> Song:
 
 @dataclass
 class Notes:
-    """What plays in a range. Printing it gives the text Astra gets."""
+    """What plays in a range. Printing it gives the text the model gets."""
     file: Path
     parts: list[dict]
     beats_per_bar: float
@@ -166,9 +166,15 @@ def load(path: "str | Path", bars="full") -> Notes:
     return Notes(Path(path), notes_between(song, first, last), song.beats_per_bar, warnings)
 
 
-def find_project(title: str, folders: list[Path]) -> Path | None:
-    """The saved file of the project whose name FL shows in its window title."""
+def find_project(title: str, folders: list[Path], files: "list[Path] | None" = None) -> Path | None:
+    """The saved file of the project whose name FL shows in its window title, from `files` (such as FL's recent
+    files) or the .flp files below `folders`."""
     best = None
+    for f in files or ():
+        if re.search(rf"(?<!\w){re.escape(f.stem)}(?!\w)", title, re.I) and (best is None or len(f.stem) > len(best.stem)):
+            best = f
+    if best is not None:
+        return best
     for folder in folders:
         for f in folder.rglob("*.flp") if folder.is_dir() else ():
             if "Backup" in f.parts or not re.search(rf"(?<!\w){re.escape(f.stem)}(?!\w)", title, re.I):
