@@ -163,6 +163,20 @@ Codex / ChatGPT desktop (checked 19 Dec 2026, codex-cli 0.146.0 on macOS):
   "Project" returns the project id through `link.param` (display text, with a trailing space).
 - Background clicks from automation tools do not reach FL's canvas UI (for example "Reload script").
 
+## 6b. Checked in a real FL on Windows (19 Dec 2026, Windows 11, FL 26.1.6.5639)
+
+- 72 tests pass. FLLink Tap builds with Visual Studio 2022 and CMake 4.4 on the first try.
+- loopMIDI port `FLLink` (winmm wake-up) works; `scan`, `check`, `doctor`, `listen`, `multitrack`, `notes`, `log`,
+  `exec` and the MCP server (`run_python`, `check_start`, resources) ran live.
+- **FL scans VST3 only in `C:\Program Files\Common Files\VST3`.** Folders added under Plugin search paths are scanned
+  as VST2 only (see `Support\Logs\PluginManager*.log`), so the per-user VST3 folder is never found. `install-plugin`
+  now installs to the system folder and asks for admin rights through UAC when needed.
+- `ui.getProgTitle` returns "FL Studio 2026" here too, but FL's main window title names the project
+  ("Song.flp - FL Studio 2026"). `notes` reads it, and also looks up the file in FL's recent-files list
+  (`Settings\Browser\Recent files.scr`), so projects outside `FL Studio\Projects` are found.
+- `fllink check` while FL is still loading a project lands in a state FL discards; run it after loading finishes.
+- `ilmcp` is missing for controller scripts here as well (`place: false`).
+
 ## 7. Next steps
 
 ### Rules for tests in a real FL
@@ -182,7 +196,7 @@ Codex / ChatGPT desktop (checked 19 Dec 2026, codex-cli 0.146.0 on macOS):
 | 5 | Write and read back notes, including the shortcut | Notes match, `before` restores the old state |
 | 6 | MCP: `run_python` and `check_start` from a client against FL | Same results as the CLI |
 | 7 | ChatGPT desktop (local mode) with `AGENTS.md`, waker and `codex-config`: a small task on 4 bars | One `fllink exec` does several steps, the log shows source `exec` |
-| 8 | Windows: tests, loopMIDI, `install-plugin --rebuild`, steps 1 to 7 | Same results as on the Mac |
+| 8 | Windows: tests, loopMIDI, `install-plugin --rebuild`, steps 1 to 7 | Done 19 Dec 2026 except 3, 5 and 7 (section 6b) |
 
 ### Where it is most likely to break
 

@@ -72,8 +72,10 @@ def vst3_dir() -> Path:
         return Path(os.environ["FLLINK_VST3_DIR"]).expanduser()
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Audio" / "Plug-Ins" / "VST3"
-    if sys.platform == "win32":                     # per-user folder, no admin rights needed
-        return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Programs" / "Common" / "VST3"
+    if sys.platform == "win32":
+        # FL 2026 (26.1.6) scans VST3 only in the system folder; extra search paths are scanned as VST2 only, so the
+        # per-user folder %LOCALAPPDATA%\Programs\Common\VST3 is never found. Writing here needs admin rights.
+        return Path(os.environ.get("COMMONPROGRAMFILES", r"C:\Program Files\Common Files")) / "VST3"
     return Path.home() / ".vst3"
 
 
@@ -111,11 +113,27 @@ def build() -> Path:
 def install(bundle: Path | None = None) -> Path:
     bundle = bundle or next(iter((ROOT / "build" / "plugin").rglob("FLLinkTap.vst3")), None) or build()
     target = vst3_dir() / "FLLinkTap.vst3"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if target.exists():
-        shutil.rmtree(target)
-    shutil.copytree(bundle, target, symlinks=True)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(bundle, target, symlinks=True)
+    except PermissionError:
+        if sys.platform != "win32":
+            raise
+        _copy_elevated(Path(bundle), target)
     return target
+
+
+def _copy_elevated(source: Path, target: Path) -> None:
+    """Copy the bundle with admin rights; Windows shows its UAC prompt. robocopy /MIR replaces an older copy."""
+    args = f'"{source}" "{target}" /MIR /NFL /NDL /NJH /NJS'
+    ps = (f"$p = Start-Process robocopy.exe -ArgumentList '{args}' -Verb RunAs -Wait -PassThru; "
+          "exit $p.ExitCode")
+    code = subprocess.run(["powershell", "-NoProfile", "-Command", ps]).returncode
+    if code >= 8 or not (target / "Contents").is_dir():    # robocopy: 0-7 is success
+        raise PermissionError(f"Kopieren nach {target} fehlgeschlagen (robocopy {code}). Als Administrator "
+                              "ausführen oder FLLINK_VST3_DIR auf einen Ordner setzen, den FL als VST3 durchsucht.")
 
 
 # ---- start check ----

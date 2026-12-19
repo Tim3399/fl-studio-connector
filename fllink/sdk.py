@@ -279,6 +279,32 @@ class Multitrack:
         return json.dumps(self.summary(), ensure_ascii=False)
 
 
+def _fl_window_title() -> str:
+    """Windows only: FL's main window title, such as "Song.flp - FL Studio 2026", which names the project."""
+    import sys
+    if sys.platform != "win32":
+        return ""
+    import ctypes
+    from ctypes import wintypes
+    user32, found = ctypes.windll.user32, []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(hwnd, _):
+        n = user32.GetWindowTextLengthW(hwnd)
+        if n and user32.IsWindowVisible(hwnd):
+            buf = ctypes.create_unicode_buffer(n + 1)
+            user32.GetWindowTextW(hwnd, buf, n + 1)
+            if re.search(r"\.flp - FL Studio", buf.value):
+                found.append(buf.value)
+        return True
+
+    try:
+        user32.EnumWindows(visit, 0)
+    except OSError:
+        return ""
+    return found[0] if found else ""
+
+
 def _where(bars) -> str:
     return "ganzer Song" if bars == "full" else f"Takt {bars[0]:g}-{bars[1]:g}"
 
@@ -547,7 +573,13 @@ class FL(ProjectCommands):
             file = os.environ["FLLINK_PROJECT"]
         if file is None:
             i = self.info()
-            file, stale = score.find_project(i["title"], [paths.user_data() / "FL Studio" / "Projects"]), i["unsaved"]
+            title = i["title"]                              # FL 26.1's API gives "FL Studio 2026", not the project:
+            if ".flp" not in title.lower():                 # on Windows the main window's title names it
+                title = _fl_window_title() or title
+            file, stale = score.find_project(title, [paths.user_data() / "FL Studio" / "Projects"],
+                                             paths.recent_projects()), i["unsaved"]
+            if file is None:
+                i["title"] = title
             if file is None:
                 raise ValueError(f"Projektdatei zu {i['title']!r} nicht gefunden. Projekt speichern oder file='...' angeben.")
         found = score.load(file, bars)

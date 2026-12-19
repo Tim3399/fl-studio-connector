@@ -36,8 +36,10 @@ Requirements: Python 3.11 or newer, FL Studio 2025 or newer (2026 recommended).
    is needed too: Xcode command line tools on the Mac, Visual Studio Build Tools on Windows).
 3. `fllink install` puts the controller script and the piano-roll script into FL's settings folder. If the program may
    not write there (macOS protects "Documents"), they go to `~/FLLink/install` to copy by hand.
-4. `fllink install-plugin` installs the recording plug-in **FLLink Tap** (VST3) into the user's plug-in folder, without
-   admin rights. `--rebuild` builds it from `plugin/` (CMake, a C++ compiler; fetches the VST 3 SDK 3.8.1, MIT).
+4. `fllink install-plugin` installs the recording plug-in **FLLink Tap** (VST3) into the VST3 folder (on macOS the
+   user's folder, without admin rights). `--rebuild` builds it from `plugin/` (CMake, a C++ compiler; fetches the VST 3 SDK 3.8.1, MIT).
+   - Windows: FL 2026 scans VST3 plug-ins only in `C:\Program Files\Common Files\VST3`; folders added under Plugin
+     search paths are scanned as VST2 only. The plug-in therefore goes there, and Windows asks once for admin rights.
 5. Restart FL.
    - Options > MIDI settings: select the input `FLLink` (Mac: "IAC Driver FLLink"), controller type `FLLink`, Enable.
    - Options > Manage plugins > Find plugins.
