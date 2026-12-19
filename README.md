@@ -70,10 +70,6 @@ and `fllink connect` write. So after starting FL you can start the connector fro
 
 ![FLLink Tap](docs/fllink-tap.jpg)
 
-Fallback with `FLLINK_CAPTURE=system`: Windows records the default output device by WASAPI loopback (then choose
-"FL Studio ASIO" in FL), macOS records only FL with a Core Audio process tap (macOS 14.4+, needs the "System Audio
-Recording" permission). `FLLINK_AUDIO_DEVICE` picks an input device instead, such as BlackHole.
-
 ## Connect your AI app
 
 **The recommended way is code.** Start FL Studio, then start the connector in a terminal and leave it open:
@@ -352,7 +348,7 @@ Recordings come back as measurements and a WAV path; with `FLLINK_MCP_AUDIO=1` t
 
 ## Environment variables
 
-`FLLINK_CAPTURE` (`system` for loopback instead of the plug-in), `FLLINK_MIDI_PORT`, `FLLINK_AUDIO_DEVICE`,
+`FLLINK_MIDI_PORT`,
 `FLLINK_EXCHANGE` (exchange folder; default is the script folder, because FL's Python opens files only there),
 `FLLINK_VST3_DIR`, `FLLINK_USER_DATA` (the Image-Line folder), `FLLINK_FL_DIR` (FL's install folder), `FLLINK_SESSION`
 (recordings, snapshots and the change log), `FLLINK_SOURCE` (source name in the log), `FLLINK_MAILBOX` (the connector's

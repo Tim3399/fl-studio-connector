@@ -217,7 +217,7 @@ def _ensure(fl, track: int = 0, info: dict | None = None, slots: list | None = N
 # ---- recording ----
 
 class PluginTap:
-    """A recorder for FL.listen: same interface as audio.LoopbackRecorder, but exact.
+    """The recorder for FL.listen: record(seconds, start) returns the audio of FLLink Tap's take.
     aligned=True tells the caller that the audio already starts at the song position."""
     aligned = True
 

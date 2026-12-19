@@ -365,8 +365,8 @@ class FL(ProjectCommands, StyleCommands):
     def __init__(self, bridge: Bridge | None = None, recorder=None):
         self.bridge = bridge or Bridge()
         if recorder is None:
-            from .tap import PluginTap                       # default: our plug-in inside FL, no OS recording
-            recorder = audio.LoopbackRecorder() if os.environ.get("FLLINK_CAPTURE") == "system" else PluginTap(self)
+            from .tap import PluginTap                       # our plug-in inside FL; FLLink never records from the OS
+            recorder = PluginTap(self)
         self.recorder = recorder
         from .changelog import ChangeLog
         self.changes = ChangeLog(self)                       # what the AI changed in this project
@@ -518,8 +518,8 @@ class FL(ProjectCommands, StyleCommands):
     @staticmethod
     def _check(x):
         if len(x) == 0 or abs(x).max() < 1e-4:
-            raise FLError("Die Aufnahme ist stumm. In FL 'FL Studio ASIO' als Gerät wählen (andere ASIO-Treiber "
-                          "umgehen die Aufnahme) oder FLLINK_AUDIO_DEVICE auf FLs Ausgabegerät setzen.")
+            raise FLError("Die Aufnahme ist stumm. Prüfen, ob in diesem Bereich etwas spielt und ob FLLink Tap im "
+                          "letzten Slot des Masters aktiv ist (`fllink doctor`).")
 
     def listen(self, bars: tuple[float, float] | str = "full", solo: str | int | None = None,
                label: str | None = None, hear: bool = True, preroll: float = 0) -> audio.Clip:
@@ -665,7 +665,7 @@ class FL(ProjectCommands, StyleCommands):
         FLLink Stems' wrapper Processing > Auto map inputs. Input n is the n-th lowest track routed into the master;
         the labels say which track that probably is. Check them by ear before trusting them."""
         if not hasattr(self.recorder, "record_stems"):
-            raise FLError("Needs FLLink Tap's recorder (not system capture).")
+            raise FLError("Needs FLLink Tap's recorder.")
         with self._section(bars, preroll) as (record, _seconds, rows, _i):
             found, meters, _ = record(inputs=True)
         x = found.pop(0)

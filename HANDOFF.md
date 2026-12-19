@@ -80,7 +80,7 @@ tap.py ◄── ~/FLLink/tap/take*.f32 ◄── FLLink Tap (VST3 in FL's mixer
 | `fllink/effects.py` | Effect commands in real units, table `SPECS` |
 | `fllink/arrange.py`, `hotkey.py` | Names, colours, patterns, notes, markers; shortcuts for the piano-roll script and moving mixer tracks |
 | `fllink/style.py` | Instrument groups, the HIG "system" theme, `fl.style()`, sorting the mixer with Alt+arrow |
-| `fllink/audio.py`, `meters.py` | LUFS, true peak, bands, overlaps; system-capture fallback; FL's meters |
+| `fllink/audio.py`, `meters.py` | LUFS, true peak, bands, overlaps; FL's meters |
 | `fllink/score.py` | Reads `.flp` and `.mid`, never writes |
 | `fllink/plugindb.py`, `paths.py` | Plug-in database (user's and FL's built-in), presets, FL folders |
 | `fllink/guide.py` | The model's guide (`INSTRUCTIONS`), `run_code` for whole scripts, reporting recordings |
@@ -88,7 +88,6 @@ tap.py ◄── ~/FLLink/tap/take*.f32 ◄── FLLink Tap (VST3 in FL's mixer
 | `fllink/connector.py` | `fllink connect`: mailbox protocol, shims `exec.sh` / `exec.ps1` / `exec.cmd`, one session for all scripts; heartbeat `~/FLLink/tap/connector.json` and launcher `~/FLLink/connect.command` / `connect.cmd` for FLLink Tap's start button |
 | `fllink/mcp_server.py` | MCP server: `run_python`, `check_start`, resources, prompt |
 | `fllink/cli.py` | `install`, `install-plugin`, `check`, `doctor`, `learn`, `scan`, `listen`, `multitrack`, `notes`, `run`, `exec`, `connect`, `docs`, `log`, `restore`, `mcp` |
-| `fllink/mac/fltap.swift` | Core Audio process tap, only for `FLLINK_CAPTURE=system` on macOS |
 | `plugin/` | FLLink Tap: `fllinktap.cpp` (recorder), `tapeditor.cpp` (window, VSTGUI), CMake |
 
 How a call runs: the host writes `command.json` with an id and sends CC 119 on MIDI channel 16. FL calls `OnMidiMsg`,
@@ -115,7 +114,7 @@ plug-in keeps in the project, used to name the change log).
 8. **No LLM client and no API key inside FLLink.** Approving code is the job of the app the model runs in.
 9. **Never move or remove the user's plug-ins.** The start check only places the tap and only removes older taps.
    `link.clear` refuses any slot that does not hold the named plug-in.
-10. **Record inside FL, not from the OS.** System capture stays a fallback.
+10. **Record inside FL, never from the OS.** FLLink Tap is the only recorder; the system-capture fallback was removed in 0.6.0.
 
 ## 6. What to know about FL and the API
 

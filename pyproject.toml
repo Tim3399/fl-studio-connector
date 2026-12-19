@@ -8,7 +8,6 @@ authors = [{ name = "Tim (Tim3399)", email = "51849321+Tim3399@users.noreply.git
 maintainers = [{ name = "Tim (Tim3399)", email = "git@timratermann.de" }]
 dependencies = [
   "numpy", "scipy", "soundfile", "pyloudnorm",
-  "soundcard>=0.4.6",
   "mido", "python-rtmidi; sys_platform != 'win32'",
   "mcp>=2.4",
 ]
@@ -42,7 +41,7 @@ select = ["E", "F", "W", "B", "UP", "S", "C4", "SIM", "RUF", "PLE"]
 ignore = [
   "E501",            # long lines: prompts and docstrings stay on one line
   "E701", "E702",    # several statements on one line
-  "S603", "S607",    # subprocess with argument lists (cmake, git, swiftc), never a shell
+  "S603", "S607",    # subprocess with argument lists (cmake, git, osascript), never a shell
   "B905",            # zip() of differently long sequences is intended where it occurs
   "SIM105",          # try/except/pass is as clear as contextlib.suppress
 ]
