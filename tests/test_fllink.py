@@ -475,3 +475,17 @@ def test_notes_reach_astra_with_the_stems(fake):
     assert [q["type"] for q in parts].count("input_audio") == 2 and "3.1: x 1 v0.5" in parts[0]["text"] and "unsaved changes" in parts[0]["text"]
     assert "1 aus Mein Song.flp" in ai.requests[1]["input"][-2]["output"]
     with pytest.raises(FileNotFoundError): fake.fl.multitrack((3, 5), tracks=["Kick"], notes="fehlt.mid")
+
+
+def test_plugin_tap_cuts_at_playback(tmp_path):
+    from fllink.tap import PluginTap
+    base = tmp_path / "take7-track0"
+    blocks = [(-1, 512, 0), (-1, 512, 0), (0, 512, 1), (512, 512, 1), (1024, 512, 1)]
+    x = np.zeros((512 * len(blocks), 2), dtype="<f4")
+    x[1024:] = 0.5                                       # sound starts with playback
+    x.tofile(base.with_suffix(".f32"))
+    np.array(blocks, dtype=[("time", "<i8"), ("frames", "<i4"), ("flags", "<i4")]).tofile(base.with_suffix(".idx"))
+    base.with_suffix(".json").write_text(json.dumps({"rate": audio.RATE, "frames": len(x), "overflow": False, "done": True}))
+    y = PluginTap._read(base, seconds=1000 / audio.RATE)
+    assert y.shape == (1000, 2) and (y == 0.5).all()
+    assert not base.with_suffix(".f32").exists()           # cleaned up after reading
