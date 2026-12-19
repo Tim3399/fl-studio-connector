@@ -193,7 +193,7 @@ Benutzerrechten; die Freigabe pro Aufruf übernimmt der MCP-Client.
 ## Umgebungsvariablen
 
 `FLLINK_CAPTURE` (`system` für Loopback statt Plugin), `FLLINK_MIDI_PORT`, `FLLINK_AUDIO_DEVICE`, `FLLINK_EXCHANGE`
-(Austauschordner, Standard `~/FLLink/bridge`), `FLLINK_VST3_DIR`, `FLLINK_USER_DATA` (Ordner Image-Line), `FLLINK_FL_DIR` (FLs
+(Austauschordner, Standard: der Skriptordner, denn FLs Python öffnet nur dort Dateien), `FLLINK_VST3_DIR`, `FLLINK_USER_DATA` (Ordner Image-Line), `FLLINK_FL_DIR` (FLs
 Installationsordner), `FLLINK_SESSION` (Aufnahmen und Snapshots).
 
 ## Tests
