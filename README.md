@@ -215,6 +215,25 @@ p.write("Piano", old["before"])                               # undo
 fl.marker(17, "Drop"); fl.select((17, 25)); fl.play(17); fl.stop()
 ```
 
+### Colour, name and sort by instrument group
+
+```python
+plan = fl.style()                       # nothing changes: group, new name, colour and mixer order per track
+r = fl.style(apply=True)                # colour + tag ("DR Kick", "VX Lead"), sort the mixer by group
+fl.style(apply=True, groups={"Lead": "synth", "Odd one": None}, sort=False)   # decide yourself, keep the order
+fl.restore(r["snapshot"]); fl.unsort_mixer(r["moves"])                       # undo: names and colours, then order
+fl.theme()                              # the groups, tags and colours
+```
+
+One theme, the dark-appearance system colours of Apple's
+[Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/color):
+Drums red, Bass purple, Keys blue, Synth/Lead yellow, Pads mint, Guitar brown, Vocals pink, FX green, Returns/Bus gray.
+Colour is never the only cue: every styled name starts with a two-letter tag and the mixer is sorted by group.
+Channels take the colour of their mixer track; named playlist tracks get colour and tag. FL's script API cannot move
+tracks, so the mixer is sorted with FL's own shortcut Alt+Left/Right (Mac Opt), pressed only while FL has the keyboard
+(Mac: the same Accessibility permission as below). Plug-ins, sends and channel links move with the track. Playlist
+tracks keep their order (FL offers only Shift+mouse wheel for that).
+
 Notes need a piano-roll script. The first time in each FL session you start it yourself: Piano roll > tools menu >
 Scripts > `FLLinkNotes`. After that FLLink presses the shortcut "repeat last script" (Ctrl+Alt+Y, Mac Cmd+Opt+Y). If you
 run another piano-roll script in between, run `FLLinkNotes` once afterwards, or the shortcut repeats the other one. On a

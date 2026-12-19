@@ -31,6 +31,7 @@ def fake(request, tmp_path, monkeypatch):
     f.load()
     f.fl = FL(Bridge(f.wake), recorder=f)
     f.fl.run_last_script, f.fl.notes_timeout, f.fl.pause = f.hotkey, 0.1, 0
+    f.fl.move_mixer_keys, f.fl.move_wait = f.move_keys, 0.2
     return f
 
 
