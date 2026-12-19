@@ -242,7 +242,13 @@ class Fake:
         src = (self.tmp / "user/FL Studio/Settings/Piano roll scripts/FLLinkNotes.pyscript").read_text(encoding="utf-8")
         sys.modules["flpianoroll"] = m
         try:
-            ns = {}
+            own = (self.tmp / "user/FL Studio/Settings/Piano roll scripts").resolve()
+
+            def sandboxed_open(path, *args, **kw):          # FL 26.1: a script may open files in its own folder only
+                if Path(path).resolve().parent != own:
+                    raise PermissionError(13, "Permission denied", str(path))
+                return open(path, *args, **kw)
+            ns = {"open": sandboxed_open, "print": lambda *a: self.log.append(("pr", " ".join(map(str, a))))}
             exec(compile(src, "<string>", "exec"), ns); ns["apply"]()
         finally:
             del sys.modules["flpianoroll"]

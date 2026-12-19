@@ -17,7 +17,7 @@ def install() -> Path:
     files = []
     for name, target in (("FLLinkNotes.pyscript", paths.piano_roll_dir()), ("device_FLLink.py", paths.script_dir())):
         source = (Path(__file__).parent / "fl_script" / name).read_text(encoding="utf-8")
-        files.append((target, name, source.replace("@@BASE@@", base)))
+        files.append((target, name, source.replace("@@BASE@@", base).replace("@@OWN@@", target.as_posix())))
     try:
         if not paths.user_data().is_dir():
             raise SystemExit(f"FLs Datenordner fehlt: {paths.user_data()}. FL einmal starten oder FLLINK_USER_DATA setzen.")

@@ -1,15 +1,29 @@
 """FLLink Notes: applies the notes FLLink has prepared to the open piano roll.
 
-Controller scripts cannot reach the piano roll, so this runs as a piano roll script.
+Controller scripts cannot reach the piano roll, so this runs as a piano roll script. FL 26.1's Python lets a script
+open files only in its own folder, so the exchange files live next to this script (OWN). BASE, the controller
+script's folder, is a fallback for FL versions that allow it. Problems go to FL's script output and debug log, and
+into notes_state.json, never silently.
 """
 import json
 
 import flpianoroll as flp
 
-BASE = r"@@BASE@@"          # filled in by `fllink install`
+VERSION = 2
+OWN = r"@@OWN@@"            # this script's folder, filled in by `fllink install`
+BASE = r"@@BASE@@"          # the controller script's folder
 FLOATS = ("velocity", "pan", "release", "fcut", "fres")
 INTS = ("color", "pitchofs")
 FLAGS = ("slide", "porta", "muted")
+
+
+def say(text):
+    text = "FLLink Notes: " + text
+    print(text)
+    try:
+        flp.Utils.log(text)
+    except Exception:
+        pass
 
 
 def read_notes():
@@ -38,18 +52,52 @@ def build(row):
     return n
 
 
-def apply(form=None):
+def find_request():
+    """(folder, request) from the first folder this FL lets us read, with the reasons for the others."""
+    problems = []
+    for folder in (OWN, BASE):
+        if folder.startswith("@@"):
+            continue
+        try:
+            with open(folder + "/notes_request.json", "r", encoding="utf-8") as f:
+                return folder, json.load(f), problems
+        except Exception as e:
+            problems.append("%s: %s: %s" % (folder, type(e).__name__, e))
+    return None, None, problems
+
+
+def write_state(folder, state):
     try:
-        with open(BASE + "/notes_request.json", "r", encoding="utf-8") as f:
-            request = json.load(f)
-    except Exception:
+        with open(folder + "/notes_state.json", "w", encoding="utf-8") as f:
+            json.dump(state, f)
+        return True
+    except Exception as e:
+        say("cannot write %s/notes_state.json: %s: %s" % (folder, type(e).__name__, e))
+        return False
+
+
+def apply(form=None):
+    folder, request, problems = find_request()
+    if folder is None:
+        say("no request readable. " + " | ".join(problems))
+        for d in (OWN, BASE):                       # tell FLLink why, wherever FL lets us write
+            if not d.startswith("@@") and write_state(d, {"id": "", "error": "cannot read the request: " + " | ".join(problems)}):
+                break
         return
     if not request.get("id"):
-        return                                   # nothing prepared: leave the piano roll alone
-    with open(BASE + "/notes_request.json", "w", encoding="utf-8") as f:
-        f.write("{}")                            # never apply a request twice
-    state = {"id": request["id"], "before": read_notes()}
+        say("nothing to do (no request from FLLink). Run FLLink's command first, or this script once to arm it.")
+        write_state(folder, {"id": "", "ready": True, "version": VERSION})
+        return
     try:
+        with open(folder + "/notes_request.json", "w", encoding="utf-8") as f:
+            f.write("{}")                            # never apply a request twice
+    except Exception as e:
+        say("cannot clear the request: %s: %s" % (type(e).__name__, e))
+        write_state(folder, {"id": request["id"], "error": "cannot clear the request: %s" % e})
+        return
+    state = {"id": request["id"], "version": VERSION}
+    try:
+        state["before"] = read_notes()
         if "notes" in request:
             new = [build(row) for row in request["notes"]]      # fails before anything is deleted
             if request.get("replace"):
@@ -60,5 +108,5 @@ def apply(form=None):
         state["notes"] = read_notes()
     except Exception as e:
         state["error"] = "%s: %s" % (type(e).__name__, e)
-    with open(BASE + "/notes_state.json", "w", encoding="utf-8") as f:
-        json.dump(state, f)
+        say(state["error"])
+    write_state(folder, state)

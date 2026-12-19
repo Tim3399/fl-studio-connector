@@ -72,6 +72,10 @@ p.steps("Kick", "x...x...x...x...")            step sequencer, 16 steps a bar; b
 p.write("Piano", [("C5", 0, 1), ("E5", 0, 1, 0.7)])   (pitch, start, length, velocity) in beats, C5 = MIDI 60;
                                                replaces the channel's notes in this pattern, replace=False adds
 p.read("Piano")                                notes as dicts; change them and write them back
+fl.piano_roll_status()                         before writing notes: installed, armed, todo. Notes go through FL's
+fl.ensure_piano_roll_ready()                   piano-roll script FLLinkNotes; FL lets only the user start it, once per
+                                               FL session (Piano roll > tools menu > Scripts > FLLinkNotes). This waits
+                                               for that; afterwards FLLink repeats it by itself. Ask the user early.
 fl.playlist_track(1).mute(); fl.marker(17, "Drop"); fl.select((17, 25)); fl.play(17); fl.stop()
 fl.ensure_tap()                   start check: FLLink Tap (records inside FL) must sit in the master's LAST slot.
                                   If it is not ok, recording refuses: tell the user its note (load or drag it there).

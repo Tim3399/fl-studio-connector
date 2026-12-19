@@ -218,6 +218,13 @@ Scripts > `FLLinkNotes`. After that FLLink presses the shortcut "repeat last scr
 run another piano-roll script in between, run `FLLinkNotes` once afterwards, or the shortcut repeats the other one. On a
 Mac the terminal needs the "Accessibility" permission for the shortcut.
 
+FL starts piano-roll scripts only from its menu; neither controller scripts nor the command line can start one, and its
+documentation names no other way ([piano roll scripting](https://www.image-line.com/fl-studio-learning-content/fl-studio-online-manual/html/pianoroll_scripting_api.htm)).
+FL 26.1 also lets a script open files only in its own folder, so the request and answer files live next to
+`FLLinkNotes.pyscript` in `Piano roll scripts`. `fl.piano_roll_status()` says whether notes can be written now and what
+the user has to do; `fl.ensure_piano_roll_ready()` waits for that one start. The script reports its problems in FL's
+script output and to FLLink instead of failing silently.
+
 ## Measurements
 
 Every recording comes back measured; the model does not have to work anything out itself:
