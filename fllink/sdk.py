@@ -758,46 +758,46 @@ class FL(ProjectCommands):
         return "[FL project: " + " · ".join(parts) + "]"
 
     # ---- saving ----
-    # At most two project files per song: the main project and ONE integration project "<main>_int.flp" (Tim's
-    # rule). Work happens in the main project (snapshot/restore as safety net); the int project only if the user
+    # At most two project files per song: the main project and ONE FLLink project "<main>_fllink.flp" (Tim's
+    # rule). Work happens in the main project (snapshot/restore as safety net); the FLLink project only if the user
     # wants changes kept apart. FL's API saves only to the open file (FPT_Save) or to a new numbered one
-    # (FPT_SaveNew, "Song_2.flp"), never to a chosen path, so FLLink never creates files: the user saves the int
-    # project once by hand, FLLink then only overwrites the file that is open.
+    # (FPT_SaveNew, "Song_2.flp"), never to a chosen path, so FLLink never creates files: the user saves the
+    # FLLink project once by hand, FLLink then only overwrites the file that is open.
     def project_files(self) -> dict:
-        """{"main": path, "int": path, "open": "main" or "int", "int_exists": bool} for the open project."""
+        """{"main": path, "fllink": path, "open": "main" or "fllink", "fllink_exists": bool} for the open project."""
         try:
             file, unsaved = self._project_file()
         except ValueError:
             raise FLError("The project has no file FLLink can find. Ask the user to save it once (Ctrl+S).") from None
-        is_int = file.stem.lower().endswith("_int")
-        main = file.with_name(file.stem[:-4] + file.suffix) if is_int else file
-        integ = main.with_name(main.stem + "_int" + main.suffix)
-        return {"main": str(main), "int": str(integ), "open": "int" if is_int else "main",
-                "int_exists": integ.is_file(), "unsaved": unsaved}
+        is_fllink = file.stem.lower().endswith("_fllink")
+        main = file.with_name(file.stem[:-7] + file.suffix) if is_fllink else file
+        own = main.with_name(main.stem + "_fllink" + main.suffix)
+        return {"main": str(main), "fllink": str(own), "open": "fllink" if is_fllink else "main",
+                "fllink_exists": own.is_file(), "unsaved": unsaved}
 
-    def use_int_project(self) -> dict:
-        """Check that the integration project is open. FLLink cannot create or open it, so when it is not open the
+    def use_fllink_project(self) -> dict:
+        """Check that the FLLink project is open. FLLink cannot create or open it, so when it is not open the
         answer carries "ask_user": the exact sentence to pass to the user. Check again afterwards."""
         p = self.project_files()
-        if p["open"] == "int":
+        if p["open"] == "fllink":
             return {**p, "ok": True}
-        name = Path(p["int"]).name
-        ask = (f"Please open {p['int']} in FL (File > Open)." if p["int_exists"] else
+        name = Path(p["fllink"]).name
+        ask = (f"Please open {p['fllink']} in FL (File > Open)." if p["fllink_exists"] else
                f"Please save the project once as {name} in the same folder (File > Save as...), "
                f"then keep working in it.")
         return {**p, "ok": False, "ask_user": ask}
 
     def save_new_version(self, timeout: float = 30) -> dict:
-        """Not offered: numbered copies ("Song_2.flp") are not allowed. See save() and use_int_project()."""
+        """Not offered: numbered copies ("Song_2.flp") are not allowed. See save() and use_fllink_project()."""
         raise FLError("FLLink does not create numbered project versions: at most the main project and one "
-                      "<name>_int.flp may exist. Work in the main project and save with fl.save(); use fl.snapshot() "
-                      "as undo. For a separate copy call fl.use_int_project() and pass its ask_user text to the user.")
+                      "<name>_fllink.flp may exist. Work in the main project and save with fl.save(); use fl.snapshot() "
+                      "as undo. For a separate copy call fl.use_fllink_project() and pass its ask_user text to the user.")
 
     def save(self, timeout: float = 30) -> dict:
-        """FL's "Save": overwrites the open project file (main or _int), never creates another one. Returns the
+        """FL's "Save": overwrites the open project file (main or _fllink), never creates another one. Returns the
         checked path and which of the two it was."""
         p = self.project_files()
-        file = Path(p["main"] if p["open"] == "main" else p["int"])
+        file = Path(p["main"] if p["open"] == "main" else p["fllink"])
         if not file.is_file():
             raise FLError(f"{file} does not exist. Ask the user to save the project once by hand.")
         before = file.stat().st_mtime_ns

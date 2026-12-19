@@ -719,8 +719,8 @@ def test_solo_stems_take_master_effects_out_and_back(fake):
     assert f.fx[0][0].mix == 1.0 and f.fx[0][last].mix == 1.0
 
 
-def test_save_only_main_or_int(fake, tmp_path, monkeypatch):
-    """Tim: at most the main project and one <name>_int.flp; FLLink never creates numbered copies."""
+def test_save_only_main_or_fllink(fake, tmp_path, monkeypatch):
+    """Tim: at most the main project and one <name>_fllink.flp; FLLink never creates numbered copies."""
     song = tmp_path / "songs" / "Song.flp"
     song.parent.mkdir()
     song.write_bytes(b"FLhd old")
@@ -730,16 +730,16 @@ def test_save_only_main_or_int(fake, tmp_path, monkeypatch):
         fake.fl.save_new_version(timeout=1)
     got = fake.fl.save(timeout=3)
     assert got["path"] == str(song) and got["project"] == "main" and song.read_bytes() == b"FLhd saved"
-    use = fake.fl.use_int_project()
-    assert not use["ok"] and "Song_int.flp" in use["ask_user"] and "Save as" in use["ask_user"]
-    integ = song.with_name("Song_int.flp")
-    integ.write_bytes(b"FLhd")
-    assert "File > Open" in fake.fl.use_int_project()["ask_user"]
-    fake.project = integ
-    monkeypatch.setenv("FLLINK_PROJECT", str(integ))
-    assert fake.fl.use_int_project()["ok"] and fake.fl.project_files()["main"] == str(song)
-    assert fake.fl.save(timeout=3)["project"] == "int" and integ.read_bytes() == b"FLhd saved"
-    assert sorted(f.name for f in song.parent.glob("*.flp")) == ["Song.flp", "Song_int.flp"]
+    use = fake.fl.use_fllink_project()
+    assert not use["ok"] and "Song_fllink.flp" in use["ask_user"] and "Save as" in use["ask_user"]
+    own = song.with_name("Song_fllink.flp")
+    own.write_bytes(b"FLhd")
+    assert "File > Open" in fake.fl.use_fllink_project()["ask_user"]
+    fake.project = own
+    monkeypatch.setenv("FLLINK_PROJECT", str(own))
+    assert fake.fl.use_fllink_project()["ok"] and fake.fl.project_files()["main"] == str(song)
+    assert fake.fl.save(timeout=3)["project"] == "fllink" and own.read_bytes() == b"FLhd saved"
+    assert sorted(f.name for f in song.parent.glob("*.flp")) == ["Song.flp", "Song_fllink.flp"]
     monkeypatch.setenv("FLLINK_PROJECT", str(tmp_path / "missing.flp"))
     with pytest.raises(Exception, match="save the project once"):
         fake.fl.save(timeout=1)
@@ -855,7 +855,7 @@ def test_answers_name_the_project_and_project_switch_aborts(fake, monkeypatch, t
 def test_project_found_after_save(fake, tmp_path, monkeypatch):
     """Windows: the project line must name a file FLLink saved even when FL's recent list does not have it yet."""
     fl, f = fake.fl, fake
-    song = tmp_path / "elsewhere" / "Mix_v01_int.flp"
+    song = tmp_path / "elsewhere" / "Mix_v01_fllink.flp"
     song.parent.mkdir()
     song.write_bytes(b"FLhd")
     f.project = song
