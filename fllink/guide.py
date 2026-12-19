@@ -52,6 +52,7 @@ returns the plug-in again, so calls chain; print(fx) shows what FL now displays 
                                   high shelf
   t.limiter().ceiling(-1)         Fruity Limiter: ceiling, gain, attack, release, compressor(threshold=, ratio=, ...)
   t.compressor().threshold(-18).ratio(4)   Fruity Compressor: threshold, ratio, attack, release, gain, knee
+  t.soundgoodizer().mode("B").amount(40)   Soundgoodizer: mode A-D, amount 0..100
   fx.setup(name=value, ...)       several controls of a known plug-in at once
 t.add("Distructor", preset="...") with one of fl.presets("Distructor")
 t.send("Reverb Bus", 0.8)         routing; 0.8 is 0 dB
