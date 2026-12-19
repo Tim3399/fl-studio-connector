@@ -157,7 +157,7 @@ class Notes:
     __repr__ = __str__
 
 
-def load(path: "str | Path", bars="full") -> Notes:
+def load(path: str | Path, bars="full") -> Notes:
     song = read(path)
     first, last = (1, None) if bars == "full" else bars
     warnings = list(song.warnings)
@@ -166,7 +166,7 @@ def load(path: "str | Path", bars="full") -> Notes:
     return Notes(Path(path), notes_between(song, first, last), song.beats_per_bar, warnings)
 
 
-def find_project(title: str, folders: list[Path], files: "list[Path] | None" = None) -> Path | None:
+def find_project(title: str, folders: list[Path], files: list[Path] | None = None) -> Path | None:
     """The saved file of the project whose name FL shows in its window title, from `files` (such as FL's recent
     files) or the .flp files below `folders`."""
     best = None

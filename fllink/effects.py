@@ -6,7 +6,6 @@ cannot be found or set is reported, never skipped silently.
 """
 from __future__ import annotations
 
-import math
 import re
 from dataclasses import dataclass, field
 

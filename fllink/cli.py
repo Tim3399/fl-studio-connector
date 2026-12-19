@@ -36,7 +36,7 @@ def install() -> Path:
         return stage / "Hardware" / "FLLink" / "device_FLLink.py"
 
 
-def learn(fl: FL, first_track: int, only: "list[str] | None" = None) -> Path:
+def learn(fl: FL, first_track: int, only: list[str] | None = None) -> Path:
     """Load every effect once and write down what its parameters are called and show.
     only=["Pitcher", "Gross Beat"] learns these plug-ins instead (for new plug-in classes)."""
     report, n = {"fl": fl.info()}, 0
@@ -239,7 +239,7 @@ def _exec(a) -> None:
             fl = FL()
         except PermissionError as e:                 # a sandbox that hides itself (Windows): FL's folder is off limits
             print(f"{e}\n{connector.NOT_RUNNING}")
-            raise SystemExit(2)
+            raise SystemExit(2) from None
         text, ok = connector.run(fl, {}, code, a.purpose, source)
     print(text)
     if not ok:

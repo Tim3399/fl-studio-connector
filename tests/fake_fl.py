@@ -80,7 +80,7 @@ class Plugin:
 
     def __init__(self, name):
         self.name, self.fn = name, self.KINDS[name]
-        self.values = {k: 0.5 for k in self.fn}
+        self.values = dict.fromkeys(self.fn, 0.5)
         self.live = dict(self.values)            # what the display already shows within the callback
         self.mix = 1.0
 
@@ -150,7 +150,7 @@ class Fake:
             p, k = chk(t, s), pkeys(t, s)[i]
             p.live[k] = v
             f._set(lambda: p.set(k, v))
-        colors = lambda kind: dict(get=lambda i, *g: f.colors.get((kind, i), -8882056), set=lambda i, c, *g: f.colors.__setitem__((kind, i), c))
+        colors = lambda kind: {"get": lambda i, *g: f.colors.get((kind, i), -8882056), "set": lambda i, c, *g: f.colors.__setitem__((kind, i), c)}
         cm, cc, cp, cl = map(colors, ("mixer", "channel", "pattern", "playlist"))
         def steps(i): return f.steps.setdefault((f.pattern, i), set())
 
@@ -184,19 +184,19 @@ class Fake:
             getLoopMode=lambda: f.loop, setLoopMode=lambda: setattr(f, "loop", 1 - f.loop), getSongPos=lambda m: f.pos,
             setSongPos=lambda p, m: setattr(f, "pos", p), start=lambda: setattr(f, "playing", not f.playing),
             stop=lambda: setattr(f, "playing", False), record=lambda: f.log.append("RECORD"))
-        mx = dict(getCurrentTempo=lambda: 120000, trackCount=lambda: 8, getTrackName=lambda t: f.names.get(t, f"Insert {t}"),
-                  setTrackName=lambda t, n: f.names.__setitem__(t, n), getTrackColor=cm["get"], setTrackColor=cm["set"],
-                  getTrackVolume=vol, setTrackVolume=lambda t, v: f._set(lambda: f.vol.__setitem__(t, v)),
-                  getTrackPan=lambda t: f.pan.get(t, 0.0), setTrackPan=lambda t, v: f.pan.__setitem__(t, v),
-                  getTrackPeaks=lambda t, m: f.meter(t, m),
-                  isTrackSlotsEnabled=lambda t: t not in f.fx_off, enableTrackSlots=lambda t, v: (f.fx_off.discard if v else f.fx_off.add)(t),
-                  isTrackMuted=lambda t: t in f.mutes, isTrackSolo=lambda t: t in f.solos, soloTrack=solo, muteTrack=mute,
-                  getEqGain=lambda t, b, m=0: eqv(t, b)[0] * 36 - 18 if m else eqv(t, b)[0],
-                  getEqFrequency=lambda t, b, m=0: 10 + 159.9 * (101 ** eqv(t, b)[1] - 1) if m else eqv(t, b)[1],
-                  getEqBandwidth=lambda t, b: eqv(t, b)[2], setEqGain=eq_set(0), setEqFrequency=eq_set(1), setEqBandwidth=eq_set(2),
-                  getRouteSendActive=lambda a, b: (a, b) in f.routes, getRouteToLevel=lambda a, b: f.routes[a, b],
-                  setRouteTo=route, setRouteToLevel=lambda a, b, v: f.routes.__setitem__((a, b), v), afterRoutingChanged=lambda: None,
-                  getPluginMixLevel=lambda t, s: chk(t, s).mix, setPluginMixLevel=lambda t, s, v: setattr(chk(t, s), "mix", v))
+        mx = {"getCurrentTempo": lambda: 120000, "trackCount": lambda: 8, "getTrackName": lambda t: f.names.get(t, f"Insert {t}"),
+                  "setTrackName": lambda t, n: f.names.__setitem__(t, n), "getTrackColor": cm["get"], "setTrackColor": cm["set"],
+                  "getTrackVolume": vol, "setTrackVolume": lambda t, v: f._set(lambda: f.vol.__setitem__(t, v)),
+                  "getTrackPan": lambda t: f.pan.get(t, 0.0), "setTrackPan": lambda t, v: f.pan.__setitem__(t, v),
+                  "getTrackPeaks": lambda t, m: f.meter(t, m),
+                  "isTrackSlotsEnabled": lambda t: t not in f.fx_off, "enableTrackSlots": lambda t, v: (f.fx_off.discard if v else f.fx_off.add)(t),
+                  "isTrackMuted": lambda t: t in f.mutes, "isTrackSolo": lambda t: t in f.solos, "soloTrack": solo, "muteTrack": mute,
+                  "getEqGain": lambda t, b, m=0: eqv(t, b)[0] * 36 - 18 if m else eqv(t, b)[0],
+                  "getEqFrequency": lambda t, b, m=0: 10 + 159.9 * (101 ** eqv(t, b)[1] - 1) if m else eqv(t, b)[1],
+                  "getEqBandwidth": lambda t, b: eqv(t, b)[2], "setEqGain": eq_set(0), "setEqFrequency": eq_set(1), "setEqBandwidth": eq_set(2),
+                  "getRouteSendActive": lambda a, b: (a, b) in f.routes, "getRouteToLevel": lambda a, b: f.routes[a, b],
+                  "setRouteTo": route, "setRouteToLevel": lambda a, b, v: f.routes.__setitem__((a, b), v), "afterRoutingChanged": lambda: None,
+                  "getPluginMixLevel": lambda t, s: chk(t, s).mix, "setPluginMixLevel": lambda t, s, v: setattr(chk(t, s), "mix", v)}
         if f.modern: mx["getSlotCount"] = lambda t: f.slots
         mod("mixer", **mx)
         if not f.modern: f.slots = 10
@@ -231,7 +231,7 @@ class Fake:
 
     # ---- piano roll: runs the real script against a small score ----
     def run_notes_script(self):
-        f, rows = self, self.scores.setdefault((self.pattern, self.selected), [])
+        _f, rows = self, self.scores.setdefault((self.pattern, self.selected), [])
         class Note:
             def __init__(n): n.number, n.time, n.length, n.velocity, n.pan, n.color, n.slide, n.porta, n.muted, n.release, n.fcut, n.fres, n.pitchofs = 60, 0, 96, .8, .5, 0, False, False, False, .5, .5, .5, 0
         class Score:

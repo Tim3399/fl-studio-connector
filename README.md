@@ -369,6 +369,25 @@ MIT, see [LICENSE](LICENSE).
   is tested and ready to install.
 - Next version: create `int-<next>` from `main` and raise `__version__` in its first commit.
 
+### Quality and security checks
+
+Every push to `int-*` and every pull request into `main` also runs these; each one blocks the merge when it fails:
+
+| Check | Tool | What it covers |
+|---|---|---|
+| Lint, spelling, workflow security | [ruff](https://docs.astral.sh/ruff/), [codespell](https://github.com/codespell-project/codespell), [zizmor](https://docs.zizmor.sh/) | Python bugs, clean-code and security rules (incl. Bandit's `S` rules), typos in code and docs, insecure GitHub Actions |
+| C++ static analysis | [cppcheck](https://cppcheck.sourceforge.io/) | FLLink Tap against the VST 3 SDK headers |
+| Secrets scan | [gitleaks](https://github.com/gitleaks/gitleaks) | API keys and passwords in the whole git history |
+| Tests (…) | [pip-audit](https://github.com/pypa/pip-audit) | known vulnerabilities in the installed dependencies, per OS and Python |
+| CodeQL (python, c-cpp, actions) | [CodeQL](https://codeql.github.com/) | security and quality queries; results under Security > Code scanning |
+
+Rules and exceptions live in `pyproject.toml` (`[tool.ruff]`, `[tool.codespell]`). Run them locally before pushing:
+
+```
+pip install ruff codespell
+ruff check . && codespell
+```
+
 ## Contributors
 
 - **Tim** ([@Tim3399](https://github.com/Tim3399)): creator and maintainer; product direction, design decisions and

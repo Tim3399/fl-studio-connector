@@ -58,7 +58,7 @@ def add_workspace(folder: Path) -> Path:
     write_shims(box)
     known = [str(p) for p in workspaces()]
     if str(folder) not in known:
-        _registry().write_text(json.dumps(known + [str(folder)], ensure_ascii=False), encoding="utf-8")
+        _registry().write_text(json.dumps([*known, str(folder)], ensure_ascii=False), encoding="utf-8")
     return box
 
 
@@ -205,7 +205,7 @@ def write_shims(box: Path | None = None) -> None:
     for name, text in (("exec.sh", SH), ("exec.ps1", PS1)):
         (box / name).write_text(text.replace("@@NOT_RUNNING@@", NOT_RUNNING), encoding="utf-8", newline="\n")
     (box / "exec.cmd").write_text(CMD, encoding="ascii", newline="")
-    os.chmod(box / "exec.sh", 0o755)
+    os.chmod(box / "exec.sh", 0o755)                   # noqa: S103 - a script the user runs
 
 
 def launcher() -> Path:
@@ -222,7 +222,7 @@ def launcher() -> Path:
         path = paths.session_dir() / ("connect.command" if sys.platform == "darwin" else "connect.sh")
         path.write_text(f'#!/bin/sh\n# FLLink connector: leave this window open while you work with FL Studio.\n'
                         f'exec "{py}" -m fllink connect\n', encoding="utf-8")
-        os.chmod(path, 0o755)
+        os.chmod(path, 0o755)                               # noqa: S103 - a script the user runs
     return path
 
 
@@ -327,7 +327,7 @@ def serve(fl=None, once: bool = False) -> None:
             for state in (*states, seen):
                 try:
                     _write(state, beat)
-                except Exception:                            # a workspace that went away, a file held open:
+                except Exception:  # noqa: S110                # a workspace that went away, a file held open:
                     pass                                     # never let the heartbeat thread die
             stop.wait(BEAT)
 
