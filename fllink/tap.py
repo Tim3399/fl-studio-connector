@@ -145,6 +145,13 @@ def _where(track: int) -> str:
 
 
 def ensure(fl, track: int = 0, info: dict | None = None, slots: list | None = None) -> dict:
+    """See _ensure. Also tells the plug-in's window whether the tap sits where it must."""
+    r = _ensure(fl, track, info, slots)
+    status(slot={"ok": r["ok"], "visual": r["visual"], "where": _where(track), "action": r["action"]})
+    return r
+
+
+def _ensure(fl, track: int = 0, info: dict | None = None, slots: list | None = None) -> dict:
     """FLLink Tap must sit in the LAST effect slot of a mixer track (slot 10 in FL 26.1), so it hears every effect
     and an effect added later cannot land behind it. Anything else is refused: never measure before an effect.
     It never moves or removes the user's plug-ins. info and slots (link.info, link.slots of this track) save a call.

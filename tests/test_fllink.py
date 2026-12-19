@@ -468,6 +468,10 @@ def test_ensure_tap(fake):
     r = fl.ensure_tap()                            # last slot taken: refuse, never load before an effect
     assert not r["ok"] and r["action"] == "blocked" and "Fruity Compressor" in r["note"]
     assert set(f.fx[0]) == {0, last}
+    import json
+    from fllink import tap
+    shown = json.loads((tap.folder() / "status.json").read_text(encoding="utf-8"))["slot"]   # the plug-in's warning
+    assert shown == {"ok": False, "visual": None, "where": "Master", "action": "blocked"}
 
 
 def test_tap_only_in_last_slot(fake):
@@ -618,6 +622,16 @@ def test_sandbox_goes_through_the_connector(fake, monkeypatch, capsys):
     from fllink import paths
     beat = paths.session_dir() / "tap" / "connector.json"                    # what FLLink Tap's window reads
     assert beat.is_file() and '"time"' in beat.read_text()
+    import json
+    import time as _time
+    for _ in range(40):                                                      # the job status, rewritten every second
+        state = json.loads(beat.read_text(encoding="utf-8"))
+        if state.get("done", 0) >= 2:
+            break
+        _time.sleep(0.1)
+    from fllink import __version__
+    assert state["version"] == __version__ and state["job"] is None and state["queue"] == 0
+    assert state["done"] >= 2 and state["last"]["ok"] is True and state["last"]["seconds"] >= 0
     start = connector.launcher()                                             # what its button opens
     assert start.parent == paths.session_dir() and "-m fllink connect" in start.read_text()
     if sys.platform != "win32":                                      # the Python-free way a sandbox uses

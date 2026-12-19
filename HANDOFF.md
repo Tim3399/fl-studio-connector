@@ -41,7 +41,7 @@ and 26.1. Notes, clips and channel names matched. Only three of them contain not
 | Deliver measurements, not let the LLM estimate them | `audio.measure`, `meters.py` |
 | Name and colour tracks, use piano roll and playlist | `arrange.py` |
 | Start check that puts the tap into the master's last slot without reordering | `tap.ensure`, `FL.ensure_tap`, `fllink check`, MCP `check_start` |
-| Small plug-in window that shows it works | `plugin/source/tapeditor.cpp` |
+| Plug-in window: status, transport, meters, LUFS, correlation, clips, FLLink's current job, slot check (Apple HIG colours and sizes) | `plugin/source/tapeditor.cpp`, job status from `connector.serve` |
 | Log per project of what the AI changed | `changelog.py`, `fllink log` |
 | Public project: all documentation in English, MIT licence | this file, `README.md`, `LICENSE` |
 
@@ -201,6 +201,7 @@ Codex / ChatGPT desktop (checked 19 Dec 2026, codex-cli 0.146.0 on macOS):
 | 6 | MCP: `run_python` and `check_start` from a client against FL | Same results as the CLI |
 | 7 | ChatGPT desktop (local mode) with `AGENTS.md` and `fllink connect`: a small task on 4 bars | One script does several steps, the log shows source `exec` |
 | 10 | FLLink Tap (rebuilt): bottom row shows the connector; "Connector starten" opens a terminal with `fllink connect` (Mac and Windows) | Row turns green within 2 s |
+| 11 | FLLink Tap window (0.6.0): play in FL, run a job with `# purpose:` | Transport and bar follow FL; LUFS near FL's own meter; the job shows while it runs, then ✓ or Fehler; slot warning when the tap is not last |
 | 9 | Windows: `exec.cmd` from the Codex sandbox reaches the connector (same `%TEMP%` inside and outside?) | Answer and exit codes as on the Mac |
 | 8 | Windows: tests, loopMIDI, `install-plugin --rebuild`, steps 1 to 7 | Done 19 Dec 2026 except 3, 5 and 7 (section 6b) |
 
