@@ -26,7 +26,7 @@ try:
 except ImportError:
     ilmcp = None
 
-VERSION = 4
+VERSION = 5
 BASE = r"@@BASE@@"          # filled in by `fllink install`
 WAKE_STATUS = 0xBF          # CC on MIDI channel 16
 WAKE_CC = 119
@@ -73,7 +73,8 @@ def _display(param, track, slot):
 def info():
     return {"script": VERSION, "session": _session, "api": general.getVersion(), "midi_file": getattr(midi, "__file__", None),
             "tempo": mixer.getCurrentTempo() / 1000.0, "ppb": general.getRecPPB(), "ppq": general.getRecPPQ(),
-            "song_seconds": transport.getSongLength(1), "song_bars": transport.getSongLength(3),
+            "song_seconds": transport.getSongLength(1), "song_ms": _try(transport.getSongLength, 0),
+            "song_ticks": _try(transport.getSongLength, 2), "song_bars": transport.getSongLength(3),
             "title": _try(ui.getProgTitle) or "", "unsaved": bool(_try(general.getChangedFlag)),
             "playing": bool(transport.isPlaying()), "recording": bool(transport.isRecording()),
             "loop_mode": transport.getLoopMode(), "pos_ticks": transport.getSongPos(2),
@@ -172,8 +173,14 @@ def clear(t, slot, name):
     return not _try(plugins.isValid, t, slot, False)
 
 
+def save(new):
+    """FL's own "Save" (new=False) or "Save new version" (new=True). Neither takes a path. The host checks first that
+    the project already has a file, because saving an untitled project opens a dialog."""
+    return transport.globalTransport(midi.FPT_SaveNew if new else midi.FPT_Save, 1)
+
+
 _OWN = {"link.info": info, "link.track": track, "link.scan": scan, "link.project": project, "link.targets": targets, "link.peaks": peaks, "link.params": params,
-        "link.param": param, "link.slots": _slots, "link.place": place, "link.clear": clear}
+        "link.param": param, "link.slots": _slots, "link.place": place, "link.clear": clear, "link.save": save}
 
 
 def _resolve(name):

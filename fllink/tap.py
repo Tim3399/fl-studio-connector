@@ -143,13 +143,13 @@ def _where(track: int) -> str:
 
 
 def ensure(fl, track: int = 0, info: dict | None = None, slots: list | None = None) -> dict:
-    """Put FLLink Tap BEHIND every effect of a mixer track, so it hears what the track really sends on.
+    """FLLink Tap must sit in the LAST effect slot of a mixer track (slot 10 in FL 26.1), so it hears every effect
+    and an effect added later cannot land behind it. Anything else is refused: never measure before an effect.
     It never moves or removes the user's plug-ins. info and slots (link.info, link.slots of this track) save a call.
 
-    With ilmcp (FL builds that offer it to scripts) the tap goes straight into the last slot. Without it (FL 26.1.7)
-    FL loads into the FIRST FREE slot, so the tap is only loaded when that slot lies behind every effect.
-    A tap with an effect behind it is never used: the recording would miss that effect. Then `ok` is False,
-    `after` names the effects behind it and `note` says what the user can do.
+    With ilmcp (FL builds that offer it to scripts) the tap is placed into the free last slot. Without it (FL 26.1.7)
+    FL loads into the FIRST free slot, so FLLink only loads the tap when that IS the last slot; otherwise the user
+    drags FLLink Tap into the last slot once and it stays there.
     Returns {"ok", "slot" (0-based or None), "visual" (1-based), "action", "after", "note"}."""
     b = fl.bridge
     i = info or fl.info()
@@ -158,14 +158,13 @@ def ensure(fl, track: int = 0, info: dict | None = None, slots: list | None = No
     rack = {s["slot"]: s["plugin"] for s in (slots if slots is not None else b.call("link.slots", track))}
     taps = sorted(s for s, name in rack.items() if name == NAME)
     where = _where(track)
-
-    def behind(slot):
-        return [rack[s] for s in sorted(rack) if s > slot and rack[s] != NAME]
+    howto = (f"Load {NAME} into the last slot ({last + 1}) of {where} by hand (FL: click the slot, choose {NAME}) "
+             "or drag it there; it stays. FLLink does not move plug-ins, because that would lose their settings.")
 
     def result(slot, action, note):
-        after = behind(slot) if slot is not None else []
-        return {"ok": slot is not None and not after, "slot": slot, "visual": None if slot is None else slot + 1,
-                "action": action, "after": after, "note": note}
+        after = [rack[s] for s in sorted(rack) if slot is not None and s > slot and rack[s] != NAME]
+        return {"ok": slot == last, "slot": slot, "visual": None if slot is None else slot + 1, "action": action,
+                "after": after, "note": note}
 
     def wait(slot):
         for _ in range(40):                       # large plug-ins take a moment to appear
@@ -176,45 +175,34 @@ def ensure(fl, track: int = 0, info: dict | None = None, slots: list | None = No
             time.sleep(0.25)
         return False
 
-    good = [t for t in taps if not behind(t)]
-    if last in taps or (good and not i.get("place")):
-        slot = last if last in taps else good[-1]
-        return result(slot, "ok", f"{NAME} sits behind every effect of {where} (slot {slot + 1}).")
+    if last in taps:
+        return result(last, "ok", f"{NAME} sits in the last slot ({last + 1}) of {where}.")
+    if last in rack:
+        wrong = f" {NAME} in slot {taps[-1] + 1} is not used." if taps else ""
+        return result(taps[-1] if taps else None, "blocked",
+                      f"The last slot ({last + 1}) of {where} holds {rack[last]}, so {NAME} cannot go there.{wrong} "
+                      f"Free the last slot, then {howto[0].lower() + howto[1:]}")
     free = [s for s in range(count) if s not in rack]
-    effects = [s for s, name in rack.items() if name != NAME]
-    top = max(effects, default=-1)                # the tap must sit behind this slot
-    fix = (f"Drag {NAME} into the last slot ({last + 1}) of {where} by hand, or free a slot behind the effects. "
-           "FLLink does not move plug-ins, because that would lose their settings.")
-    if not free:
-        if taps:
-            return result(taps[-1], "full", f"All {count} slots of {where} are in use and {NAME} (slot {taps[-1] + 1}) "
-                                            f"sits before {', '.join(behind(taps[-1]))}. {fix}")
-        return result(None, "full", f"All {count} slots of {where} are in use. Free the last slot, then check again.")
-    if not i.get("place"):                        # FL loads into the first free slot
-        if free[0] < top:
-            note = (f"{NAME} would land in slot {free[0] + 1} of {where}, before {', '.join(behind(free[0]))}, "
-                    f"because FL loads plug-ins into the first free slot. Not loaded. {fix}")
-            if taps:
-                note = (f"{NAME} in slot {taps[-1] + 1} of {where} sits before {', '.join(behind(taps[-1]))}. "
-                        f"A new one would land in slot {free[0] + 1}, also too early. {fix}")
-            return {**result(taps[-1] if taps else None, "blocked", note), "ok": False}
+    if i.get("place"):
+        b.call("link.place", NAME, track, last, timeout=60)
+        if not wait(last):
+            return result(None, "failed", f"FL did not load {NAME}. Run `fllink install-plugin`, then in FL "
+                                          "Options > Manage plugins > Find plugins.")
+        for old in taps:                           # an older tap further up the chain: ours, no settings
+            b.call("link.clear", track, old, NAME)
+            rack.pop(old, None)
+        moved = f", old tap in slot {', '.join(str(t + 1) for t in taps)} removed" if taps else ""
+        return result(last, "placed", f"{NAME} placed into the last slot ({last + 1}) of {where}{moved}.")
+    if free == [last]:                             # FL's first free slot is the last one
         found = fl.track(track).add(NAME).slot
         rack[found] = NAME
-        old = f" The old {NAME} in slot {taps[-1] + 1} sits before effects; you can delete it." if taps else ""
-        return result(found, "added", f"{NAME} loaded into slot {found + 1} of {where}, behind every effect.{old}")
-    target = last if last not in rack else free[-1]
-    if target < top:
-        note = f"Slot {last + 1} of {where} holds {rack[last]} and every free slot lies before it. Not loaded. {fix}"
-        return {**result(taps[-1] if taps else None, "blocked", note), "ok": False}
-    b.call("link.place", NAME, track, target, timeout=60)
-    if not wait(target):
-        return {**result(None, "failed", f"FL did not load {NAME}. Run `fllink install-plugin`, then in FL "
-                                         "Options > Manage plugins > Find plugins."), "ok": False}
-    for old in taps:                               # an older tap further up the chain: ours, no settings
-        b.call("link.clear", track, old, NAME)
-        rack.pop(old, None)
-    moved = f", old tap in slot {', '.join(str(t + 1) for t in taps)} removed" if taps else ""
-    return result(target, "placed", f"{NAME} placed into slot {target + 1} of {where}, behind every effect{moved}.")
+        if found == last:
+            return result(last, "added", f"{NAME} loaded into the last slot ({last + 1}) of {where}.")
+        return result(found, "failed", f"FL put {NAME} into slot {found + 1}, not the last one. {howto}")
+    wrong = f"{NAME} sits in slot {taps[-1] + 1} of {where}, not in the last slot. " if taps else \
+            f"{where} has no {NAME} in its last slot ({last + 1}). "
+    return result(taps[-1] if taps else None, "missing", wrong + "This FL loads plug-ins only into the first free "
+                  f"slot, so FLLink cannot put it there itself. {howto}")
 
 
 # ---- recording ----
