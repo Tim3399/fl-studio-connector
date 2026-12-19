@@ -11,6 +11,10 @@ dependencies = [
   "mcp>=2.4",
 ]
 
+[project.optional-dependencies]
+plugin = ["cmake>=3.25", "ninja"]       # to build FLLink Tap from source
+test = ["pytest"]
+
 [project.scripts]
 fllink = "fllink.cli:main"
 

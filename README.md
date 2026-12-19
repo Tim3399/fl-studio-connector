@@ -27,7 +27,8 @@ Requirements: Python 3.11 or newer, FL Studio 2025 or newer (2026 recommended). 
    - Windows: with loopMIDI.
    - Mac: Audio MIDI Setup > Window > Show MIDI Studio > double-click IAC Driver, tick "Device is online", rename the
      port to `FLLink`, Apply.
-2. In this folder: `pip install .`
+2. In this folder: `pip install -e ".[plugin]"` (the extra brings CMake and Ninja to build the plug-in; a C++ compiler
+   is needed too: Xcode command line tools on the Mac, Visual Studio Build Tools on Windows).
 3. `fllink install` puts the controller script and the piano-roll script into FL's settings folder. If the program may
    not write there (macOS protects "Documents"), they go to `~/FLLink/install` to copy by hand.
 4. `fllink install-plugin` installs the recording plug-in **FLLink Tap** (VST3) into the user's plug-in folder, without
@@ -240,7 +241,7 @@ measurements and a WAV path; with `FLLINK_MCP_AUDIO=1` the server attaches the a
 
 ## Tests
 
-`pip install pytest`, then `PYTHONPATH=.:tests pytest tests`; on Windows `$env:PYTHONPATH=".;tests"; pytest tests`.
+`pip install -e ".[test]"`, then `PYTHONPATH=.:tests pytest tests`; on Windows `$env:PYTHONPATH=".;tests"; pytest tests`.
 
 ## Credits
 

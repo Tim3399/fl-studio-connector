@@ -1,6 +1,6 @@
 # Handoff: FLLink
 
-As of 19 Dec 2026, version 0.4.0. For coding agents that continue the work locally. How to use FLLink is in
+As of 19 Dec 2026, version 0.5.0. For coding agents that continue the work locally. How to use FLLink is in
 `README.md`. This file holds the goal, the state, the structure, the pitfalls and the next steps.
 
 ## 1. Summary
