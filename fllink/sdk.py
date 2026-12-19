@@ -18,6 +18,7 @@ from .arrange import Labelled, ProjectCommands
 from .bridge import Bridge, FLError
 from .effects import EffectCommands
 from .meters import MeterWatch
+from .platforms import current as platform
 from .style import StyleCommands
 import itertools
 
@@ -329,32 +330,6 @@ def _write_audio(clip: audio.Clip, target: Path, fmt: str, overwrite: bool = Fal
         out["clipped_samples"] = over
         out["warning"] = f"{over} samples were above 0 dBFS and are clipped in this file."
     return out
-
-
-def _fl_window_title() -> str:
-    """Windows only: FL's main window title, such as "Song.flp - FL Studio 2026", which names the project."""
-    import sys
-    if sys.platform != "win32":
-        return ""
-    import ctypes
-    from ctypes import wintypes
-    user32, found = ctypes.windll.user32, []
-
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    def visit(hwnd, _):
-        n = user32.GetWindowTextLengthW(hwnd)
-        if n and user32.IsWindowVisible(hwnd):
-            buf = ctypes.create_unicode_buffer(n + 1)
-            user32.GetWindowTextW(hwnd, buf, n + 1)
-            if re.search(r"\.flp - FL Studio", buf.value):
-                found.append(buf.value)
-        return True
-
-    try:
-        user32.EnumWindows(visit, 0)
-    except OSError:
-        return ""
-    return found[0] if found else ""
 
 
 def _where(bars) -> str:
@@ -734,7 +709,7 @@ class FL(ProjectCommands, StyleCommands):
             return Path(os.environ["FLLINK_PROJECT"]).expanduser(), bool(i.get("unsaved"))
         title = i["title"]                                  # FL 26.1's API gives "FL Studio 2026", not the project:
         if ".flp" not in title.lower():                     # on Windows the main window's title names it
-            title = _fl_window_title() or title
+            title = platform.fl_window_title() or title
         recent = paths.recent_projects()
         known = [f for f in getattr(self, "_saved", []) if f.is_file()]       # versions FLLink saved itself
         near = [d / name for d in {f.parent for f in known + recent}           # a file named in the title, next to a known one

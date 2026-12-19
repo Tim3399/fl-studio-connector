@@ -1,0 +1,86 @@
+"""macOS: the IAC driver for MIDI, System Events for shortcuts, ~/Library for plug-ins."""
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+NAME = "macos"
+
+KEYSTROKE_HINT = ("On macOS the shortcut needs FL to be allowed to receive keystrokes from FLLink's terminal "
+                  "(System Settings > Privacy > Accessibility) if it fails; else the user runs FLLinkNotes again.")
+
+_ARROW = {True: 123, False: 124}                                    # key codes: left, right
+
+
+class MidiPort:
+    """A port of the IAC driver (Audio MIDI Setup), opened with mido / python-rtmidi."""
+
+    def __init__(self, pick):
+        import mido
+        self.mido = mido
+        self.name = pick(mido.get_output_names())
+        self.port = mido.open_output(self.name)
+
+    def send(self, status: int, control: int, value: int) -> None:
+        self.port.send(self.mido.Message.from_bytes([status, control, value]))
+
+
+def fl_user_data() -> Path | None:
+    return None                                                     # always ~/Documents/Image-Line
+
+
+def fl_install_dirs() -> list[Path]:
+    return sorted(Path("/Applications").glob("FL Studio 20*.app/Contents/Resources/FL"), reverse=True)
+
+
+def fl_window_title() -> str:
+    return ""
+
+
+def press_run_last_script() -> bool:
+    return _keys('keystroke "y" using {command down, option down}')
+
+
+def press_move_mixer_track(left: bool, times: int) -> bool:
+    return _keys(f"repeat {times} times\nkey code {_ARROW[left]} using {{option down}}\ndelay 0.05\nend repeat")
+
+
+def _keys(keys: str) -> bool:
+    script = '''tell application "System Events"
+set fl to first process whose name contains "FL Studio" or name contains "OsxFL"
+set frontmost of fl to true
+delay 0.3
+if frontmost of fl then
+tell fl
+%s
+end tell
+return "ok"
+end if
+end tell'''
+    try:
+        done = subprocess.run(["/usr/bin/osascript", "-e", script % keys], capture_output=True, text=True, timeout=30)
+    except OSError:                                                 # not macOS
+        return False
+    return done.stdout.strip() == "ok"
+
+
+def vst3_dir() -> Path:
+    return Path.home() / "Library" / "Audio" / "Plug-Ins" / "VST3"
+
+
+def copy_as_admin(source: Path, target: Path) -> bool:
+    return False                                                    # the user's own Library needs no admin rights
+
+
+def ninja_finds_compiler() -> bool:
+    return True
+
+
+def write_launcher(folder: Path, python: Path) -> Path:
+    """connect.command: Finder opens it in Terminal."""
+    path = folder / "connect.command"
+    path.write_text(f'#!/bin/sh\n# FLLink connector: leave this window open while you work with FL Studio.\n'
+                    f'exec "{python}" -m fllink connect\n', encoding="utf-8")
+    os.chmod(path, 0o755)                                           # noqa: S103 - a script the user runs
+    return path

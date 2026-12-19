@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import os
 import shutil
-import sys
 import tempfile
 from pathlib import Path
 
 from . import paths
+from .platforms import current as platform
 
 
 def _builtin_db() -> list[Path]:
@@ -16,11 +16,7 @@ def _builtin_db() -> list[Path]:
     roots = []
     if os.environ.get("FLLINK_FL_DIR"):
         roots.append(Path(os.environ["FLLINK_FL_DIR"]))
-    if sys.platform == "darwin":
-        roots += sorted(Path("/Applications").glob("FL Studio 20*.app/Contents/Resources/FL"), reverse=True)
-    elif sys.platform == "win32":
-        base = Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / "Image-Line"
-        roots += sorted(base.glob("FL Studio*"), reverse=True)
+    roots += platform.fl_install_dirs()
     return [r / "Data" / "Patches" / "Plugin database" for r in roots]
 
 
