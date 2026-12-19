@@ -17,7 +17,7 @@ class FLError(RuntimeError):
 
 class Bridge:
     def __init__(self, wake: Callable[[], None] | None = None, folder: Path | None = None):
-        self.folder = folder or paths.script_dir()
+        self.folder = folder or paths.exchange_dir()
         self._wake = wake
 
     def batch(self, ops: list[tuple[str, list]], timeout: float = 10.0) -> list[Any]:
@@ -26,7 +26,7 @@ class Bridge:
         if self._wake is None:
             from .wake import open_port
             self._wake = open_port()
-        if not self.folder.is_dir():
+        if not self.folder.is_dir() or not (paths.script_dir() / "device_FLLink.py").is_file():
             raise FLError("Das FL-Skript fehlt. Zuerst `fllink install` ausführen.")
         rid = uuid.uuid4().hex
         tmp = self.folder / "command.tmp"
