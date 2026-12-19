@@ -1,0 +1,477 @@
+import ast
+import json
+import math
+from types import SimpleNamespace as NS
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from fake_fl import RATE, ROOT, Fake, Plugin
+from fllink import FL, audio, cli, effects, plugindb, score
+from fllink.agent import Agent
+from fllink.bridge import Bridge, FLError
+from fllink.sdk import db_to_fader, fader_to_db, parse_value
+
+
+@pytest.fixture(params=[True, False], ids=["fl2026", "older"])
+def fake(request, tmp_path, monkeypatch):
+    monkeypatch.setenv("FLLINK_USER_DATA", str(tmp_path / "user"))
+    monkeypatch.setenv("FLLINK_SESSION", str(tmp_path / "session"))
+    (tmp_path / "user").mkdir()
+    db = tmp_path / "user" / "FL Studio" / "Presets" / "Plugin database"
+    for rel in ("Installed/Effects/VST3/My VST.fst", "Installed/Generators/VST3/Synth.fst",
+                *(f"Effects/Any/{n}.fst" for n in Plugin.KINDS if n != "My VST")):
+        (db / rel).parent.mkdir(parents=True, exist_ok=True)
+        (db / rel).write_bytes(b"x")
+    f = Fake(tmp_path, modern=request.param)
+    cli.install()
+    f.load()
+    f.fl = FL(Bridge(f.wake), recorder=f)
+    f.fl.run_last_script, f.fl.notes_timeout, f.fl.pause = f.hotkey, 0.1, 0
+    return f
+
+
+def test_scan(fake):
+    rows = {r["name"]: r for r in fake.fl.scan()}
+    assert list(rows) == ["Master", "Kick", "Vocals", "Reverb Bus"]
+    assert rows["Vocals"]["fx"][0]["plugin"] == "Fruity Limiter" and rows["Vocals"]["sends"] == [[0, .8], [3, .5]]
+
+
+def test_add_and_set_plugin(fake):
+    v = fake.fl.track("vocals")
+    assert fake.fl.plugins("my") == ["My VST"] and "Synth" not in fake.fl.plugins()
+    fx = v.add("my vst")
+    assert (fx.plugin, fx.slot) == ("My VST", 1)
+    assert fx.set("Freq", "3 kHz")["display"] == "3.00 kHz"
+    assert fx.set("Freq", "250 Hz")["display"] == "250 Hz"
+    assert fx.set("Type", "low pass")["display"] == "Low pass"
+    assert fx.set("Opaque", 0.3)["value"] == 0.3
+    with pytest.raises(ValueError): fx.set("Opaque", "-3 dB")
+    assert fx.get("Opaque")["value"] == 0.3                      # put back after a failed search
+    with pytest.raises(ValueError): fx.set("Freq", 3000)
+    lim = v.fx[0]
+    assert lim.set("Threshold", "-18 dB")["display"] == "-18.0dB"
+    assert lim.set("Ratio", "4:1")["display"] == "4.0:1"
+    assert abs(parse_value(lim.set("Attack", "20 ms")["display"])[0] - 20) < .5
+    with pytest.raises(ValueError, match="außerhalb"): lim.set("Threshold", "12 dB")
+    with pytest.raises(ValueError): v.add("Gibtsnicht")
+
+
+def test_effects_with_units(fake):
+    t = fake.fl.track("Kick")
+    c = t.compressor(threshold=-18, ratio=4, attack=10, release=120, gain=3, knee="soft")
+    assert c.report == {"threshold": "-18.0 dB", "ratio": "4.0 : 1", "attack": "10 ms", "release": "120 ms", "gain": "3.0 dB", "knee": "Soft"}
+    assert c.added and not c.problems and not c._lags
+    again = t.compressor(threshold=-12)
+    assert not again.added and again.slot == c.slot and len(t.fx) == 1        # adjusted, not stacked
+    assert t.compressor(new=True).slot != c.slot
+    r = t.reverb(decay=1.4, predelay=20, size=60, wet=100, dry=0, low_cut=200, width=30)
+    assert r.report["decay"] == "1.4 sec" and r.report["wet"] == "100%" and r.report["dry"] == "0%" and not r.problems
+    assert fake.fl.track("Master").limiter(ceiling=-1, comp_ratio=.5).report == {"ceiling": "-1.0dB", "comp_ratio": "1:2.0"}
+    e = t.emphasis(input=6, amount=40, mode="transient", hardness=3, ceiling=-1, true_peak=True, oversampling="4x")
+    assert e.report["mode"] == "Transient" and e.report["ceiling"] == "-1.0 dB [Output ceiling]" and e.report["true_peak"] == "On"
+    assert t.emphasizer(amount=30, input=3, hard=False).report == {"amount": "Rohwert 0.300 (Reglerstellung)", "input": "3.0 dB", "hard": "Soft"}
+    assert t.chorus(delay=12, depth=40, stereo=90, cross_type="HP", wet_only=True).problems == {}
+    assert t.overdrive(drive=20, output=80).fl is fake.fl and t.waveshaper(pre=50, wet=30).problems == {}
+    assert t.soft_clipper(threshold=-3, post=100).report["post"] == "100%"
+
+
+def test_stereo_effects(fake):
+    t = fake.fl.track("Vocals")
+    w = t.stereo_enhancer(width=30)
+    assert w.report["width"] == "30% separated" and t.stereo_enhancer(width=-100).report["width"] == "100% merged"
+    s = t.stereo_shaper(cross=-25)
+    assert s.problems == {} and s.get("Right to left volume")["value"] == .375 and s.get("Left volume")["value"] == .5
+    with pytest.raises(ValueError): t.stereo_enhancer(width=150)
+
+
+def test_parametric_eq(fake):
+    t = fake.fl.track("Vocals")
+    eq = t.parametric_eq([{"type": "high pass", "freq": 80, "order": 4}, {"freq": 300, "gain": -3, "q": 1}, {"type": "high shelf", "freq": 10000, "gain": 2}])
+    assert eq.problems == {} and eq.get("Band 1 type")["display"] == "High pass" and eq.get("Band 1 order")["display"] == "4"
+    assert eq.get("Band 2 level")["display"] == "-3.0 dB" and eq.get("Band 2 width")["value"] == .5 and eq.get("Band 2 type")["display"] == "Peaking"
+    assert abs(parse_value(eq.get("Band 3 freq")["display"])[0] - 10000) < 5
+    t.parametric_eq([{"band": 2, "gain": -5}])
+    assert eq.get("Band 2 level")["display"] == "-5.0 dB" and eq.get("Band 2 freq")["display"] == "300 Hz"
+    with pytest.raises(ValueError): t.parametric_eq([{"type": "bell", "freq": 1}])
+
+
+def test_delay_lagging_display(fake):
+    t = fake.fl.track("Vocals")
+    d = t.delay(note="1/8", feedback=35, wet=20, dry=100)
+    assert d.problems == {} and d._lags and d.report["time"] == "1/8" and d.report["feedback"] == "35%"
+    d = t.delay(time=120)
+    assert d.get("Tempo sync")["display"] == "Off" and abs(parse_value(d.report["time"])[0] - 120) < 1
+    with pytest.raises(ValueError): t.delay(note="1/7")
+
+
+def test_problems_are_reported_and_bad_names_refused(fake):
+    t = fake.fl.track("Kick")
+    with pytest.raises(TypeError, match="tresh"): t.compressor(tresh=-3)
+    assert t.fx == []                                                        # nothing loaded for a typo
+    c = t.compressor(threshold=-90, ratio=2)
+    assert "außerhalb" in c.problems["threshold"] and c.report["ratio"] == "2.0 : 1" and "NICHT EINGESTELLT" in repr(c)
+    assert "kein passender" in t.emphasis(dc_block=True).problems["dc_block"]
+    with pytest.raises(ValueError): t.reverb(mix=50)
+
+
+def test_bypassed_effect_is_reused_audibly(fake):
+    t = fake.fl.track("Kick")
+    t.chorus(depth=10).bypass()
+    assert fake.fx[1][0].mix == 0
+    t.chorus(depth=20)
+    assert fake.fx[1][0].mix == 1 and len(fake.fx[1]) == 1
+
+
+def test_presets(fake):
+    for base, name in ((fake.tmp / "FL/Data/Patches", "Warm Amp"), (fake.tmp / "user/FL Studio/Presets", "Mein Dreck")):
+        p = base / "Plugin presets/Effects/Distructor" / f"{name}.fst"
+        p.parent.mkdir(parents=True); p.write_bytes(b"x")
+    assert fake.fl.presets("distructor") == ["Mein Dreck", "Warm Amp"]
+    fx = fake.fl.track("Kick").distructor(preset="warm")
+    assert fx.plugin == "Distructor" and fake.loaded[-1] == "Warm Amp.fst"
+    with pytest.raises(ValueError, match="Vorhanden"): fake.fl.track("Kick").add("Distructor", preset="Nix")
+
+
+def test_learn_reports_every_effect(fake, capsys):
+    report = json.loads(cli.learn(fake.fl, 4).read_text())
+    assert len(report) == 15 and report["overdrive"]["found"]["drive"] == "PreAmp"
+    assert report["compressor"]["values"]["Threshold"] == ["-60.0 dB", "-45.0 dB", "-30.0 dB", "-15.0 dB", "0.0 dB"]
+    assert "OK      compressor" in capsys.readouterr().out
+
+
+def test_names_and_colours(fake):
+    fl = fake.fl
+    fl.snapshot("start")
+    t = fl.track("Vocals").rename("Lead Vox").color("#ff8800")
+    assert (t.name, fake.names[2], fake.colors["mixer", 2]) == ("Lead Vox", "Lead Vox", 0xFF8800)
+    fl.channel("808").rename("Bass").color("blau").to_mixer("Kick")
+    fl.playlist_track(3).rename("Drums").color((0, 255, 0)); fl.playlist_track("Drums").mute()
+    p = fl.pattern("Vers", create=True).color("rot")
+    assert p.index == 3 and fl.pattern("Vers", create=True).index == 3       # 1 is named, 2 has content
+    got = fl.project()
+    assert got["playlist"] == [{"index": 3, "name": "Drums", "color": "#00ff00"}] and got["channels"][0]["name"] == "Bass"
+    assert ("link", 0, 1) in fake.log and ("plmute", 3, 1) in fake.log
+    with pytest.raises(ValueError): t.color("quietschgelb")
+    fl.restore("start")
+    assert fake.names[2] == "Vocals" and fake.chan[0] == "808" and fake.pl[3] == "Track 3"
+
+
+def test_piano_roll_notes(fake, capsys):
+    fl = fake.fl
+    p = fl.pattern("Intro")
+    with pytest.raises(FLError, match="nichts geändert"): p.write("Voc", [("C5", 0, 1)])
+    assert fake.hotkeys == 0 and "FLLinkNotes" in capsys.readouterr().err    # not armed yet: never press the shortcut
+    fake.run_notes_script()
+    assert fake.scores[1, 1] == []                                          # the abandoned request is gone
+    (fl.bridge.folder / "notes_armed.txt").write_text(fl.info()["session"])
+    out = p.write("Voc", [("C5", 0, 1), ("F#4", 1.5, .5, .6)])
+    assert [(n["pitch"], n["start"], n["length"], n["velocity"]) for n in out["notes"]] == [(60, 0, 1, .8), (54, 1.5, .5, .6)]
+    more = p.write("Voc", [{"pitch": 64, "start": 2, "length": 1, "slide": True}], replace=False)
+    assert len(more["notes"]) == 3 and more["notes"][2]["slide"] and more["before"] == out["notes"]
+    assert p.write("Voc", more["before"])["notes"] == out["notes"] == p.read("Voc")
+    assert fake.hotkeys == 4 and fake.selected == 1
+    with pytest.raises(ValueError): p.write("Voc", [("X9", 0, 1)])
+    fake.ns["OnInit"]()                                                     # FL restarted: ask again
+    with pytest.raises(FLError): p.read("Voc")
+    assert fake.hotkeys == 4
+
+
+def test_steps_and_playlist_range(fake):
+    p = fake.fl.pattern("Beat", create=True)
+    assert p.steps("808", "x...x... | x...x.x.") == "x...x...x...x.x." and fake.pattern == p.index
+    p.length(bars=2)
+    assert ("length", p.index, 32) in fake.log
+    fake.fl.marker(17, "Drop"); fake.fl.select((17, 25))
+    assert ("marker", 16 * 384, "Drop") in fake.log and fake.sel == (6144, 9216)
+    fake.fl.play(5); assert fake.playing and fake.loop == 1 and fake.pos == 1536
+    fake.fl.stop(); fake.fl.select(None); assert not fake.playing and fake.sel == (0, 0)
+
+
+def test_levels_and_eq(fake):
+    k = fake.fl.track("Kick")
+    assert k.volume(db=-6) == -6 and k.volume(change=-1.5) == -7.5
+    b = k.eq(1, gain=-3, freq=300)
+    assert round(b["gain_db"], 2) == -3 and round(b["freq_hz"]) == 300
+    assert all(abs(fader_to_db(db_to_fader(d)) - d) < 1e-6 for d in (-40, -6, 0, 5))
+
+
+def test_listen_range_solo_full(fake):
+    fake.sel, fake.mutes = (10, 20), {3}
+    c = fake.fl.listen(bars=(3, 5), solo="Vocals")
+    assert fake.state == (True, 1, (768, 1536), 768, {2})
+    assert (fake.playing, fake.loop, fake.sel, fake.pos, fake.solos, fake.mutes) == (False, 0, (10, 20), 77, set(), {3})
+    x, _ = sf.read(c.path)
+    assert abs(c.seconds - 4) < .01 and abs(x[:200]).max() > .01         # latency trimmed
+    assert c.stats["bands_db"]["bass 60-120"] < -40
+    full = fake.fl.listen("full")
+    assert fake.state[2] == (0, 0) and abs(full.seconds - 24) < .01 and fake.state[3] == 0
+    assert fake.fl.outbox == [c, full]
+
+
+def test_fl_meters_come_with_every_recording(fake):
+    fake.play_time = .5
+    a = fake.fl.listen(bars=(3, 5))
+    assert set(a.stats["tracks"]) == {"Master", "Kick", "Vocals"}                     # the silent bus is left out
+    assert a.stats["tracks"]["Vocals"] == {"peak_db": -14.0, "typical_db": -14.0, "active": 1.0, "left_minus_right_db": 6.0, "loudest_bar": 3}
+    b = fake.fl.listen(bars=(3, 5), solo="Kick")
+    assert set(b.stats["tracks"]) == {"Kick"}
+    assert audio.difference(a.stats, b.stats)["tracks"]["Kick"]["peak_db"] == 0
+    fake.fl.bridge, real = Bridge(lambda: None), fake.fl.bridge
+    from fllink.meters import MeterWatch
+    broken = MeterWatch(real, {99999: "x"}, 384); fake.ns["_OWN"]["link.peaks"] = lambda t: 1 / 0
+    broken.start(); __import__("time").sleep(.3); broken.stop()
+    assert broken.result() == {}                                                      # a meter error stays harmless
+
+
+def test_multitrack(fake):
+    fake.play_time, fake.mutes, fake.sel = .4, set(), (10, 20)
+    m = fake.fl.multitrack((3, 5))
+    assert fake.passes == [(set(), False, 768), ({1}, True, 768), ({2}, True, 768)]     # master, then each alone, master fx off
+    assert list(m.stems) == ["Kick", "Vocals"] and m.master.stats["tracks"]["Kick"]["peak_db"] == -6
+    assert (fake.fx_off, fake.solos, fake.mutes, fake.sel, fake.pos, fake.playing) == (set(), set(), set(), (10, 20), 77, False)
+    assert m.stems["Kick"].stats["bands_db"]["mid 400-2k"] < -40 < m.stems["Vocals"].stats["bands_db"]["mid 400-2k"]
+    total = sum(sf.read(c.path)[0] for c in m.stems.values())
+    assert abs(total - sf.read(m.master.path)[0]).max() < 1e-4                          # stems line up and add up to the master
+    assert m.overlaps == [] and [c.label for c in fake.fl.outbox][0].endswith("Master") and len(fake.fl.outbox) == 3
+    json.loads(repr(m))
+    fake.fl.outbox.clear()
+    fake.fl.multitrack((3, 5), tracks=["Vocals"], hear=False)
+    assert fake.passes[-1][0] == {2} and len(fake.passes) == 5 and fake.fl.outbox == []
+    with pytest.raises(ValueError, match="Minuten"): fake.fl.multitrack((1, 13), max_minutes=1)
+    with pytest.raises(ValueError, match="zu lange"): fake.fl.multitrack("full")
+    assert fake.fx_off == set()
+
+
+def test_multitrack_restores_master_effects_after_failure(fake):
+    real, count = fake.record, []
+    def record(s, start):
+        count.append(1)
+        return real(s, start) if len(count) < 2 else 1 / 0
+    fake.record = record
+    with pytest.raises(ZeroDivisionError): fake.fl.multitrack((1, 2), tracks=["Kick"])
+    assert (fake.fx_off, fake.solos, fake.loop) == (set(), set(), 0)
+
+
+def test_multitrack_from_export_folder(fake, tmp_path):
+    d = tmp_path / "export"; d.mkdir()
+    t = np.arange(44100 * 12) / 44100
+    for name, hz, until in (("Master", 60, 12), ("Kick", 60, 12), ("Bass", 60, 12), ("Intro Pad", 500, 3)):
+        sf.write(d / f"Mein Song_{name}.wav", .2 * np.sin(2 * np.pi * hz * t) * (t < until), 44100)
+    m = fake.fl.multitrack((3, 5), folder=d, hear=["Bass"])
+    assert fake.passes == [] and set(m.stems) == {"Kick", "Bass"}                       # the pad is silent there
+    assert abs(m.master.seconds - 4) < .01 and [c.label for c in fake.fl.outbox] == ["Takt 3-5, Master", "Takt 3-5, Einzelspur Bass"]
+    assert m.overlaps[0]["tracks"] == ["Bass", "Kick"] and m.overlaps[0]["octave_hz"] == 63 and m.overlaps[0]["share"] == 1
+    with pytest.raises(ValueError, match="nicht dabei"): fake.fl.multitrack((3, 5), folder=d, hear=["Nix"])
+
+
+def test_agent_fits_many_stems_into_one_request(fake, tmp_path):
+    p = tmp_path / "x.wav"; sf.write(p, np.zeros((RATE * 60, 2)), RATE)
+    ai = FakeOpenAI([("say", "ok")])
+    agent = Agent(fake.fl, ai, say=lambda *_: None)
+    fake.fl.outbox = [audio.Clip(p, f"Spur {n}", 60, {"lufs": None}) for n in range(40)]
+    agent._send_clips(); agent.ask("x")
+    parts = [q for i in ai.requests[0]["input"] if isinstance(i["content"], list) for q in i["content"]]
+    sent = [q for q in parts if q["type"] == "input_audio"]
+    assert sum(ai.uploads[q["file_id"]] for q in sent) / 2 ** 20 < 57 and 25 < len(sent) < 40
+    assert sum("too long to send" in q.get("text", "") for q in parts) == 40 - len(sent)
+
+
+def test_listen_restores_after_failure(fake):
+    real, fake.record = fake.record, lambda s, start: (start(), 1 / 0)
+    with pytest.raises(ZeroDivisionError): fake.fl.listen(bars=(1, 2), solo="Kick")
+    assert (fake.playing, fake.loop, fake.solos) == (False, 0, set())
+    fake.record = lambda s, start: real(s, start) * 0
+    with pytest.raises(FLError, match="stumm"): fake.fl.listen(bars=(1, 2))
+
+
+def test_snapshot_restore(fake):
+    fl = fake.fl
+    fl.snapshot("start")
+    v = fl.track("Vocals")
+    v.volume(db=-10); v.pan(.4); v.mute(); v.eq(0, gain=5, freq=100); v.send("Kick", .3); v.send("Reverb Bus", .9)
+    v.fx[0].set("Gain", "6 dB"); v.add("My VST"); fl.track(5).add("My VST")
+    assert fl.restore("start")["skipped"] == []
+    r = {r["name"]: r for r in fl.scan()}["Vocals"]
+    assert (r["volume"], r["pan"], r["muted"], r["eq"][0]["gain"], r["sends"]) == (.8, 0, False, .5, [[0, .8], [3, .5]])
+    assert v.fx[0].get("Gain")["value"] == .5
+    assert r["fx"][1]["mix"] == 0 and fake.fx[5][0].mix == 0             # cannot be removed, so silent
+
+
+def test_script_safety(fake):
+    for bad in ("transport.record", "ui.openEventEditor", "patterns.clearPattern", "os.remove", "general.__import__", "mixer.__class__"):
+        with pytest.raises(FLError, match="not allowed"): fake.fl.bridge.call(bad)
+    assert "RECORD" not in fake.log
+    tree = ast.parse((ROOT / "fllink/fl_script/device_FLLink.py").read_text())
+    names = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    assert names == {"json", "time", *fake.mods}                                # nothing FL's sandbox lacks
+    assert not [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id in ("exec", "eval")]
+
+
+def test_command_runs_once_despite_repeated_wakeups(fake):
+    fake.fl.bridge._wake = lambda: [fake.wake() for _ in range(3)]
+    fake.fl.bridge.call("transport.setLoopMode")
+    assert fake.loop == 1
+
+
+def test_no_answer(fake):
+    with pytest.raises(FLError, match="antwortet nicht"):
+        Bridge(lambda: None).call("link.info", timeout=.1)
+
+
+def test_measure():
+    t = np.arange(10 * RATE) / RATE
+    s = np.sin(2 * np.pi * 997 * t)
+    both = audio.measure(np.column_stack([s, s]) * .1)
+    assert abs(both["lufs"] + 20) < .15 and abs(both["true_peak_db"] + 20) < .15     # BS.1770 reference tone
+    assert abs(both["lufs_short_max"] - both["lufs"]) < .15
+    assert both["stereo"] == {"correlation": 1.0, "side_vs_mid_db": -60.0}
+    assert audio.measure(np.column_stack([s, -s]) * .1)["stereo"]["correlation"] == -1
+    between = .5 * np.sin(2 * np.pi * 12000 * t + np.pi / 4)               # samples miss the real peak
+    tp = audio.measure(np.column_stack([between] * 2))["true_peak_db"]
+    assert abs(tp - 20 * math.log10(.5)) < .4 and 20 * math.log10(abs(between).max()) < -8.9
+    json.dumps(audio.measure(np.zeros((RATE, 2))))
+    fade = np.minimum(1, np.minimum(t, t[::-1]) / .5)[:, None]             # no peaks invented at the 10 s seams
+    long = np.tile(np.column_stack([s, s]) * .5 * fade, (3, 1))[RATE // 3:]
+    assert audio.measure(long)["true_peak_db"] == -6.0
+
+
+def test_parse_value():
+    assert [parse_value(x) for x in ("1.2 kHz", "0.5 s", "-18.0dB", "20.0:1", "50%", "Bell")] == \
+        [(1200, "hz"), (500, "ms"), (-18, "db"), (20, ":1"), (50, "%"), None]
+    assert parse_value("1:10.0") == (.1, ":1") and parse_value("30.0 : 1") == (30, ":1") and parse_value("1.4 sec") == (1400, "ms")
+
+
+class FakeOpenAI:
+    """Plays scripted answers built from the real SDK classes and checks every request."""
+    def __init__(self, steps):
+        from openai.types.responses import Response
+        self.steps, self.requests, self.uploads, self.deleted = steps, [], {}, []
+        self.responses = NS(create=self.create)
+        self.files = NS(create=self.upload, delete=self.deleted.append)
+        self.Response = Response
+
+    def upload(self, file, purpose):
+        assert purpose == "user_data" and file[1][:4] == b"RIFF"
+        fid = f"file-{len(self.uploads)}"
+        self.uploads[fid] = len(file[1])
+        return NS(id=fid)
+
+    def create(self, **kw):
+        kw = json.loads(json.dumps(kw))
+        self.requests.append(kw)
+        code = self.steps.pop(0)
+        out = [{"type": "reasoning", "id": "rs", "summary": [], "encrypted_content": "x"}]
+        out.append({"type": "function_call", "id": "fc", "call_id": f"c{len(self.requests)}", "name": "run_python",
+                    "arguments": json.dumps({"purpose": "Test", "code": code[1]})} if code[0] == "run" else
+                   {"type": "message", "id": "m", "role": "assistant", "status": "completed",
+                    "content": [{"type": "output_text", "text": code[1], "annotations": []}]})
+        return self.Response.model_validate(dict(
+            id="r", created_at=0, model="gpt-6.3-astra", object="response", output=out, parallel_tool_calls=False, tool_choice="auto", tools=[],
+            usage=dict(input_tokens=1000, output_tokens=100, total_tokens=1100, input_tokens_details=dict(cached_tokens=400, cache_write_tokens=0),
+                       output_tokens_details=dict(reasoning_tokens=0))))
+
+
+def test_agent_mixes_and_hears(fake):
+    ai = FakeOpenAI([
+        ("run", "s = fl.snapshot('x')\na = fl.listen(bars=(1, 3))\nfl.track('Vocals').volume(change=-4)\nb = fl.listen(bars=(1, 3))\nfl.ab(a, b)"),
+        ("run", "1/0"), ("say", "Fertig")])
+    agent = Agent(fake.fl, ai, say=lambda *_: None)
+    assert agent.ask("Mix das") == "Fertig"
+    second = ai.requests[1]["input"]
+    assert [i.get("type", i.get("role")) for i in second] == ["user", "reasoning", "function_call", "function_call_output", "user"]
+    assert json.loads(second[3]["output"])["lufs"] < 0
+    parts = second[4]["content"]
+    assert [p["type"] for p in parts] == ["input_text", "input_audio"] * 2 and "pegelgleich" in parts[0]["text"]
+    a, b = [audio.measure(p)["lufs"] for p in sorted((fake.tmp / "session").glob("*_matched.wav"))]
+    assert abs(a - b) <= .15                                            # really equally loud
+    assert "ZeroDivisionError" in ai.requests[2]["input"][-1]["output"]
+    assert agent.cost() == pytest.approx(3 * (600 * 8 + 400 * .4 + 100 * 40) / 1e6)
+    agent.close()
+    assert ai.deleted == ["file-0", "file-1"]
+
+
+def test_agent_keeps_audio_within_limit(fake):
+    ai = FakeOpenAI([("run", "fl.listen('full')")] * 20 + [("say", "ok")])
+    agent = Agent(fake.fl, ai, say=lambda *_: None)
+    agent.ask("x")
+    for r in ai.requests:
+        ids = [p["file_id"] for i in r["input"] if isinstance(i.get("content"), list) for p in i["content"] if p.get("type") == "input_audio"]
+        assert sum(ai.uploads[f] for f in ids) / 2 ** 20 < 57
+    assert ids[-1] == "file-19" and 10 < len(ids) < 20                   # newest kept, oldest dropped
+
+
+def test_declined_code_is_not_run(fake):
+    ai = FakeOpenAI([("run", "fl.track('Kick').mute()"), ("say", "ok")])
+    Agent(fake.fl, ai, approve=lambda p, c: False, say=lambda *_: None).ask("x")
+    assert fake.mutes == set()
+
+
+def test_long_clip_is_reduced(tmp_path):
+    p = tmp_path / "long.wav"
+    sf.write(p, np.zeros((RATE * 60 * 8, 2), dtype="float32"), RATE, subtype="PCM_24")
+    data, mb = audio.for_api(p, 40)
+    assert mb <= 40 and len(data) / 2 ** 20 <= 40.1
+    assert sf.info(__import__("io").BytesIO(data)).duration == pytest.approx(480)
+
+
+def flp(clips, notes, stride=88, ppq=96, name="Bass"):
+    """A minimal project: channel 0 on mixer track 3, pattern 1."""
+    import struct
+    def blob(key, raw):
+        size, n = b"", len(raw)
+        while True:
+            size += bytes([n & 127 | (128 if n > 127 else 0)]); n >>= 7
+            if not n: return bytes([key]) + size + raw
+    body = blob(199, b"26.1.5.5384\0") + bytes([17, 4, 18, 4]) + struct.pack("<BH", 64, 0) + blob(203, (name + "\0").encode("utf-16-le"))
+    body += b"\xac" + (104 - 0).to_bytes(3, "little") + bytes([64]) + struct.pack("<h", 9)      # an unknown long event must be skipped
+    body += struct.pack("<Bh", 104, 3) + struct.pack("<BH", 65, 1)
+    body += blob(224, b"".join(struct.pack("<IHHIHHBBBBBBBB", t, fl, 0, l, k, 0, 120, 0, 64, 0, 64, 64, 128, 128) for t, l, k, fl in notes))
+    body += struct.pack("<BH", 99, 0)
+    body += blob(233, b"".join((struct.pack("<IHHIHH", s, 20480, 20481, n, 499, 0) + bytes(8) + struct.pack("<II", cut, cut + n)).ljust(stride, b"\0") for s, n, cut in clips))
+    return b"FLhd" + struct.pack("<IHHH", 6, 0, 1, ppq) + b"FLdt" + struct.pack("<I", len(body)) + body
+
+
+def test_notes_from_project(tmp_path):
+    bar, p = 384, tmp_path / "a.flp"
+    notes = [(0, 96, 36, 0x4000), (96, 48, 43, 0x4000), (192, 96, 40, 0xC000), (288, 192, 36, 0x4000)]      # the third is muted
+    for stride in (32, 60, 80, 88):
+        p.write_bytes(flp([(0, bar, 0), (2 * bar, bar, 0), (3 * bar, bar // 2, 96)], notes, stride))
+        got = score.load(p, (3, 5))
+        assert got.parts == [{"channel": "Bass", "mixer": 3, "notes": [(8, 36, 1, .5), (9, 43, .5, .5), (11, 36, 1, .5), (12, 43, .5, .5)]}]
+    text = str(got)
+    assert "## Bass, mixer track 3: 4 notes" in text and "3.1: C3 1 v0.5" in text and "3.4: C3 1 v0.5" in text and "4.1: G3 0.5 v0.5" in text
+    assert len(score.load(p).parts[0]["notes"]) == 7 and "No notes" in str(score.load(p, (9, 10)))
+    p.write_bytes(b"RIFF" + bytes(50))
+    with pytest.raises(ValueError, match="keine FL-Projektdatei"): score.load(p)
+    good = flp([(0, bar, 0)], notes); p.write_bytes(good[:-20])
+    with pytest.raises(ValueError, match="unvollständig"): score.load(p)
+
+
+def test_notes_from_midi(tmp_path):
+    import mido
+    mid, tr = mido.MidiFile(ticks_per_beat=480), mido.MidiTrack()
+    tr += [mido.MetaMessage("track_name", name="Lead"), mido.MetaMessage("time_signature", numerator=3, denominator=4),
+           mido.Message("note_on", note=60, velocity=127), mido.Message("note_on", note=64, velocity=64, time=0),
+           mido.Message("note_on", note=60, velocity=0, time=480), mido.Message("note_off", note=64, time=0),
+           mido.Message("note_on", note=67, velocity=100, time=960), mido.Message("note_off", note=67, time=240)]
+    mid.tracks.append(tr); mid.save(tmp_path / "x.mid")
+    text = str(score.load(tmp_path / "x.mid"))
+    assert "1.1: C5+E5 1 v1" in text and "2.1: G5 0.5 v0.79" in text
+
+
+def test_notes_reach_astra_with_the_stems(fake):
+    folder = fake.tmp / "user/FL Studio/Projects/Songs"; folder.mkdir(parents=True)
+    (folder / "Mein Song.flp").write_bytes(flp([(768, 384, 0)], [(0, 96, 36, 0x4000)]))
+    (folder / "Song.flp").write_bytes(b"not this one")
+    m = fake.fl.multitrack((3, 5), tracks=["Kick"])
+    assert m.notes is None and "nicht gefunden" in m.notes_problem                                  # optional: no file, no crash
+    fake.title, fake.changed = "Mein Song.flp - FL Studio 2026", 1
+    fake.fl.outbox.clear()
+    ai = FakeOpenAI([("run", "fl.multitrack((3, 5), tracks=['Kick'])"), ("say", "ok")])
+    Agent(fake.fl, ai, say=lambda *_: None).ask("x")
+    parts = ai.requests[1]["input"][-1]["content"]
+    assert [q["type"] for q in parts].count("input_audio") == 2 and "3.1: x 1 v0.5" in parts[0]["text"] and "unsaved changes" in parts[0]["text"]
+    assert "1 aus Mein Song.flp" in ai.requests[1]["input"][-2]["output"]
+    with pytest.raises(FileNotFoundError): fake.fl.multitrack((3, 5), tracks=["Kick"], notes="fehlt.mid")

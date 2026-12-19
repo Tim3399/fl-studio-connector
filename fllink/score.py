@@ -1,0 +1,228 @@
+"""The notes that really play in a range: read from the saved project (.flp) or a MIDI file.
+
+Scripts cannot see which pattern lies where on the playlist. The project file holds it, so this
+works without FL and only ever reads.
+"""
+from __future__ import annotations
+
+import re
+import struct
+from dataclasses import dataclass, field
+from pathlib import Path
+
+NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+
+
+@dataclass
+class Song:
+    ppq: int
+    beats_per_bar: float = 4.0
+    channels: dict[int, dict] = field(default_factory=dict)      # index -> {"name", "mixer"}
+    patterns: dict[int, dict] = field(default_factory=dict)      # number -> {"name", "notes"}
+    clips: list[dict] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+
+def _events(data: bytes):
+    at = 0
+    while at < len(data):
+        key = kind = data[at]
+        at += 1
+        if key == 172:                                           # FL 2026: a longer event number follows
+            key, kind = 256 + int.from_bytes(data[at: at + 3], "little"), data[at + 3]
+            at += 4
+        if kind < 192:
+            size = 1 << kind // 64
+        else:
+            size = shift = 0
+            while True:
+                byte = data[at]
+                at += 1
+                size |= (byte & 127) << shift
+                shift += 7
+                if byte < 128:
+                    break
+        if at + size > len(data):
+            raise ValueError("Projektdatei ist unvollständig")
+        yield key, data[at: at + size]
+        at += size
+
+
+def _clips(raw: bytes) -> list[dict]:
+    """Records of 32 to 88 bytes depending on the FL version; each has 20480 at byte 4."""
+    stride = next((s for s in range(32, 257, 4) if len(raw) % s == 0 and
+                   all(raw[p + 4: p + 6] == b"\x00\x50" for p in range(0, len(raw), s))), None)
+    if stride is None:
+        raise ValueError("Unbekanntes Format der Playlist-Clips")
+    out = []
+    for p in range(0, len(raw), stride):
+        start, _, item, length, row = struct.unpack_from("<IHHIH", raw, p)
+        cut, = struct.unpack_from("<I", raw, p + 24)
+        beats, = struct.unpack_from("<f", raw, p + 24)
+        out.append({"start": start, "length": length, "pattern": item - 20480 if item > 20480 else None,
+                    "channel": None if item > 20480 else item, "track": 500 - row,
+                    # the cut-off beginning: ticks in new files, float beats (-1 = none) in old ones
+                    "cut": cut if cut < 1 << 28 else None, "cut_beats": max(0.0, beats) if cut >= 1 << 28 else None})
+    return out
+
+
+def read_flp(path: str | Path) -> Song:
+    data = Path(path).read_bytes()
+    if data[:4] != b"FLhd" or data[14:18] != b"FLdt":
+        raise ValueError(f"{path} ist keine FL-Projektdatei")
+    song = Song(ppq=struct.unpack_from("<H", data, 12)[0])
+    wide, channel, pattern, arrangement, header = False, None, None, 0, {}
+
+    def text(raw):
+        return raw.decode("utf-16-le" if wide else "cp1252", "replace").rstrip("\0")
+
+    for key, raw in _events(data[22:]):
+        number = int.from_bytes(raw, "little") if len(raw) <= 4 else 0
+        if key == 199:
+            wide = tuple(int(n) for n in re.findall(rb"\d+", raw)[:2]) >= (11, 5)
+        elif key in (17, 18, 35) and key not in header and channel is None:
+            header[key] = number
+        elif key == 64:
+            channel, pattern = song.channels.setdefault(number, {"name": "", "mixer": None}), None
+        elif key == 65:
+            pattern, channel = song.patterns.setdefault(number, {"name": f"Pattern {number}", "notes": []}), None
+        elif key in (192, 203) and channel is not None:
+            channel["name"] = text(raw)
+        elif key == 201 and channel is not None:
+            channel["name"] = channel["name"] or text(raw)
+        elif key in (22, 104) and channel is not None:
+            channel["mixer"] = int.from_bytes(raw, "little", signed=True)
+        elif key == 193 and pattern is not None:
+            pattern["name"] = text(raw)
+        elif key == 224 and pattern is not None and len(raw) % 24 == 0:
+            for p in range(0, len(raw), 24):
+                tick, flags, ch, length, pitch = struct.unpack_from("<IHHIH", raw, p)
+                pattern["notes"].append((tick, ch, length, pitch, round(raw[p + 21] / 128, 2), bool(flags & 0x8000)))
+        elif key == 99:
+            arrangement, channel, pattern = number, None, None
+        elif key == 233:
+            channel = pattern = None
+            if arrangement == 0 and not song.clips and raw:
+                try:
+                    song.clips = _clips(raw)
+                except ValueError as e:
+                    song.warnings.append(str(e))
+        elif key == 236:
+            channel = pattern = None
+    if header.get(17) and header.get(18):
+        song.beats_per_bar = header[17] * 4 / header[18] if header.get(35) == 1 else header[17] * header[18] / 4
+    return song
+
+
+def read_midi(path: str | Path) -> Song:
+    """Each MIDI track becomes a channel with one clip from the start."""
+    import mido
+    mid = mido.MidiFile(str(path))
+    song = Song(ppq=mid.ticks_per_beat)
+    for index, track in enumerate(mid.tracks):
+        now, held, notes = 0, {}, []
+        for m in track:
+            now += m.time
+            if m.type == "time_signature" and index == 0:
+                song.beats_per_bar = m.numerator * 4 / m.denominator
+            if m.type == "note_on" and m.velocity:
+                held.setdefault((m.channel, m.note), []).append((now, m.velocity))
+            elif m.type in ("note_on", "note_off") and held.get((m.channel, m.note)):
+                start, velocity = held[m.channel, m.note].pop(0)
+                notes.append((start, index, now - start, m.note, round(velocity / 127, 2), False))
+        if notes:
+            song.channels[index] = {"name": track.name or f"Track {index + 1}", "mixer": None}
+            song.patterns[index + 1] = {"name": track.name, "notes": sorted(notes)}
+            song.clips.append({"start": 0, "length": now + 1, "pattern": index + 1, "channel": None, "track": index + 1,
+                               "cut": 0, "cut_beats": None})
+    return song
+
+
+def read(path: str | Path) -> Song:
+    return read_midi(path) if Path(path).suffix.lower() in (".mid", ".midi") else read_flp(path)
+
+
+@dataclass
+class Notes:
+    """What plays in a range. Printing it gives the text Astra gets."""
+    file: Path
+    parts: list[dict]
+    beats_per_bar: float
+    warnings: list[str]
+
+    def __str__(self):
+        head = f"Notes from {self.file.name}. Lines: bar.beat: notes length velocity. Length in beats, C5 = MIDI 60, x = one fixed pitch."
+        return "\n".join([head, *(f"Note: {w}" for w in self.warnings), as_text(self.parts, self.beats_per_bar) or "No notes in this range."])
+
+    __repr__ = __str__
+
+
+def load(path: "str | Path", bars="full") -> Notes:
+    song = read(path)
+    first, last = (1, None) if bars == "full" else bars
+    warnings = list(song.warnings)
+    if not song.clips and any(p["notes"] for p in song.patterns.values()):
+        warnings.append("The playlist holds no clips, so nothing plays in song mode.")
+    return Notes(Path(path), notes_between(song, first, last), song.beats_per_bar, warnings)
+
+
+def find_project(title: str, folders: list[Path]) -> Path | None:
+    """The saved file of the project whose name FL shows in its window title."""
+    best = None
+    for folder in folders:
+        for f in folder.rglob("*.flp") if folder.is_dir() else ():
+            if "Backup" in f.parts or not re.search(rf"(?<!\w){re.escape(f.stem)}(?!\w)", title, re.I):
+                continue
+            key = (len(f.stem), f.stat().st_mtime)
+            if best is None or key > best[0]:
+                best = (key, f)
+    return best[1] if best else None
+
+
+def notes_between(song: Song, first_bar: float, last_bar: float | None) -> list[dict]:
+    """Notes sounding in the range, per channel, as (start, pitch, length, velocity). Times are beats from bar 1.
+    Muted notes are left out. Muted clips cannot be told apart and are included."""
+    per_bar = song.beats_per_bar * song.ppq
+    lo, hi = (first_bar - 1) * per_bar, float("inf") if last_bar is None else (last_bar - 1) * per_bar
+    rows: dict[int, set] = {}
+    for clip in song.clips:
+        if clip["pattern"] is None:
+            continue
+        cut = clip["cut"] if clip["cut"] is not None else round(clip["cut_beats"] * song.ppq)
+        for tick, ch, length, pitch, velocity, muted in song.patterns.get(clip["pattern"], {"notes": []})["notes"]:
+            start, end = clip["start"] + tick - cut, clip["start"] + clip["length"]
+            if muted or start < clip["start"] or start >= end:
+                continue
+            length = min(length, end - start)
+            if start < hi and (start >= lo or start + length > lo):
+                rows.setdefault(ch, set()).add((start / song.ppq, pitch, length / song.ppq, velocity))
+    out = []
+    for ch, notes in sorted(rows.items()):
+        info = song.channels.get(ch, {})
+        out.append({"channel": info.get("name") or f"Channel {ch}", "mixer": info.get("mixer"), "notes": sorted(notes)})
+    return out
+
+
+def as_text(parts: list[dict], beats_per_bar: float, limit: int = 6000) -> str:
+    """Compact for a language model: one line per onset, 'bar.beat: notes length velocity'.
+    Each channel gets at most `limit` characters."""
+    lines = []
+    for part in parts:
+        pitches = {n[1] for n in part["notes"]}
+        where = f", mixer track {part['mixer']}" if (part["mixer"] or -1) >= 0 else ""
+        lines.append(f"## {part['channel']}{where}: {len(part['notes'])} notes")
+        groups: dict[float, list] = {}
+        for start, pitch, length, velocity in part["notes"]:
+            groups.setdefault(start, []).append((pitch, length, velocity))
+        used = 0
+        for n, (start, notes) in enumerate(groups.items()):
+            bar, beat = divmod(start, beats_per_bar)
+            names = "x" if len(pitches) == 1 else "+".join(f"{NAMES[p % 12]}{p // 12}" for p, _, _ in notes)
+            length, velocity = max(x[1] for x in notes), max(x[2] for x in notes)
+            line = f"{int(bar) + 1}.{round(beat + 1, 3):g}: {names} " + (f"{round(length, 3):g}" if length else "step") + f" v{velocity:g}"
+            used += len(line) + 1
+            if used > limit:
+                lines.append(f"... {len(groups) - n} more onsets")
+                break
+            lines.append(line)
+    return "\n".join(lines)

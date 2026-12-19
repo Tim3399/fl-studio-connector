@@ -1,0 +1,197 @@
+# name=FLLink
+# supportedDevices=FLLink
+"""FLLink - runs inside FL Studio.
+
+FL 2025+ gives controller scripts no sockets and no threads, so the host writes
+command.json, sends one MIDI CC as a wake-up, and this script writes response.json.
+A command is a list of API calls: [["mixer.setTrackVolume", [3, 0.8]], ...].
+No code is executed here, only functions on the allow list.
+"""
+import json
+import time
+
+import arrangement
+import channels
+import general
+import midi
+import mixer
+import patterns
+import playlist
+import plugins
+import transport
+import ui
+
+VERSION = 2
+BASE = r"@@BASE@@"          # filled in by `fllink install`
+WAKE_STATUS = 0xBF          # CC on MIDI channel 16
+WAKE_CC = 119
+
+_MODULES = {"arrangement": arrangement, "channels": channels, "general": general,
+            "mixer": mixer, "patterns": patterns, "playlist": playlist, "plugins": plugins, "transport": transport}
+_UI_ALLOWED = ("launchAudioEditor", "setFocused", "getFocused", "setHintMsg", "showWindow")
+# These open a dialog (which blocks FL's scripts) or start recording into the project.
+_BLOCKED = ("transport.record", "transport.globalTransport", "general.processRECEvent",
+            "general.restoreUndo", "general.restoreUndoLevel", "patterns.clearPattern")
+_last_id = None
+_session = ""
+
+
+def _try(fn, *args):
+    try:
+        return fn(*args)
+    except Exception:
+        return None
+
+
+def _slot_count(track):
+    n = _try(mixer.getSlotCount, track) if hasattr(mixer, "getSlotCount") else None
+    return n if isinstance(n, int) and n >= 0 else 10
+
+
+def _slots(track):
+    out = []
+    for s in range(_slot_count(track)):
+        if _try(plugins.isValid, track, s, False):
+            out.append({"slot": s, "plugin": plugins.getPluginName(track, s, 0, False),
+                        "mix": _try(mixer.getPluginMixLevel, track, s)})
+    return out
+
+
+def _display(param, track, slot):
+    # The argument count differs between FL versions.
+    try:
+        return plugins.getParamValueString(param, track, slot, 0, False)
+    except TypeError:
+        return _try(plugins.getParamValueString, param, track, slot, False)
+
+
+def info():
+    return {"script": VERSION, "session": _session, "api": general.getVersion(), "midi_file": getattr(midi, "__file__", None),
+            "tempo": mixer.getCurrentTempo() / 1000.0, "ppb": general.getRecPPB(), "ppq": general.getRecPPQ(),
+            "song_seconds": transport.getSongLength(1), "song_bars": transport.getSongLength(3),
+            "title": _try(ui.getProgTitle) or "", "unsaved": bool(_try(general.getChangedFlag)),
+            "playing": bool(transport.isPlaying()), "recording": bool(transport.isRecording()),
+            "loop_mode": transport.getLoopMode(), "pos_ticks": transport.getSongPos(2),
+            "can_select": hasattr(arrangement, "selectionSet"),
+            "master_fx": bool(_try(mixer.isTrackSlotsEnabled, 0))}
+
+
+def track(t):
+    bands = []
+    for b in range(3):
+        bands.append({"gain": _try(mixer.getEqGain, t, b), "gain_db": _try(mixer.getEqGain, t, b, 1),
+                      "freq": _try(mixer.getEqFrequency, t, b), "freq_hz": _try(mixer.getEqFrequency, t, b, 1),
+                      "width": _try(mixer.getEqBandwidth, t, b)})
+    return {"index": t, "name": mixer.getTrackName(t), "color": mixer.getTrackColor(t) & 0xFFFFFF, "volume": mixer.getTrackVolume(t),
+            "volume_db": _try(mixer.getTrackVolume, t, 1), "pan": mixer.getTrackPan(t),
+            "muted": bool(mixer.isTrackMuted(t)), "solo": bool(mixer.isTrackSolo(t)),
+            "fx": _slots(t), "eq": bands}
+
+
+def scan():
+    """Every mixer track in use: master, fed by a channel, or holding a plugin."""
+    fed = {}
+    for c in range(channels.channelCount(True)):
+        fed.setdefault(_try(channels.getTargetFxTrack, c, True), []).append(channels.getChannelName(c, True))
+    total = mixer.trackCount() - 1          # the last one is "Current"
+    used = [t for t in range(total) if t == 0 or t in fed or _slots(t)]
+    for t in list(used):                     # buses that used tracks send to
+        for d in range(1, total):
+            if d != t and d not in used and _try(mixer.getRouteSendActive, t, d):
+                used.append(d)
+    out = []
+    for t in sorted(used):
+        row = track(t)
+        row["channels"] = fed.get(t, [])
+        row["sends"] = [[d, _try(mixer.getRouteToLevel, t, d)] for d in used
+                        if d != t and _try(mixer.getRouteSendActive, t, d)]
+        out.append(row)
+    return out
+
+
+def project():
+    used = [p for p in range(1, patterns.patternMax() + 1)
+            if patterns.getPatternName(p) != "Pattern %d" % p or not patterns.isPatternDefault(p)]
+    here = patterns.patternNumber()
+    return {"channels": [[c, channels.getChannelName(c, True), channels.getChannelColor(c, True)]
+                         for c in range(channels.channelCount(True))],
+            "patterns": [[p, patterns.getPatternName(p), patterns.getPatternColor(p)] for p in sorted({*used, here})],
+            "playlist": [[t, playlist.getTrackName(t), playlist.getTrackColor(t)]
+                         for t in range(1, playlist.trackCount() + 1)]}
+
+
+def peaks(tracks):
+    """One sweep of the mixer meters: song position and [left, right] per track, 1.0 = 0 dBFS."""
+    return [transport.getSongPos(2), [[mixer.getTrackPeaks(t, 0), mixer.getTrackPeaks(t, 1)] for t in tracks]]
+
+
+def params(t, slot, start, count):
+    """A page of a plugin's parameters, without the 144 MIDI slots FL adds to every VST."""
+    total = plugins.getParamCount(t, slot, False)
+    out = []
+    for i in range(start, min(total, start + count)):
+        name = plugins.getParamName(i, t, slot, False)
+        if name and not (4096 <= i < 4240):
+            out.append([i, name, plugins.getParamValue(i, t, slot, False), _display(i, t, slot)])
+    return {"total": total, "params": out}
+
+
+def param(i, t, slot):
+    return [i, plugins.getParamName(i, t, slot, False), plugins.getParamValue(i, t, slot, False),
+            _display(i, t, slot)]
+
+
+_OWN = {"link.info": info, "link.track": track, "link.scan": scan, "link.project": project, "link.peaks": peaks, "link.params": params,
+        "link.param": param, "link.slots": _slots}
+
+
+def _resolve(name):
+    if name in _OWN:
+        return _OWN[name]
+    module, _, func = name.partition(".")
+    if name in _BLOCKED or func.startswith("_"):
+        raise ValueError("not allowed: " + name)
+    if module == "ui" and func in _UI_ALLOWED:
+        return getattr(ui, func)
+    if module in _MODULES:
+        return getattr(_MODULES[module], func)
+    raise ValueError("not allowed: " + name)
+
+
+def _run(ops):
+    results = []
+    for name, args in ops:
+        try:
+            value = _resolve(name)(*args)
+            json.dumps(value)
+            results.append({"ok": True, "v": value})
+        except Exception as e:
+            results.append({"ok": False, "e": "%s: %s: %s" % (name, type(e).__name__, e)})
+            break                            # later calls may rely on this one
+    return results
+
+
+def OnInit():
+    global _session
+    _session = str(time.time())
+    print("FLLink %d ready: %s" % (VERSION, BASE))
+
+
+def OnMidiMsg(event):
+    global _last_id
+    if event.status != WAKE_STATUS or event.data1 != WAKE_CC:
+        return
+    event.handled = True
+    if event.data2 == 0:
+        return
+    try:
+        with open(BASE + "/command.json", "r", encoding="utf-8") as f:
+            cmd = json.load(f)
+    except Exception:
+        return                               # half written: the host wakes us again
+    if cmd.get("id") == _last_id:
+        return                               # repeated wake-up: never run a command twice
+    _last_id = cmd.get("id")
+    body = json.dumps({"id": _last_id, "results": _run(cmd.get("ops", []))})
+    with open(BASE + "/response.json", "w", encoding="utf-8") as f:
+        f.write(body)
