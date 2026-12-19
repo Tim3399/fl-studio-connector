@@ -69,7 +69,7 @@ Check the bus and individual hits at the same timestamps. If the kick pulls the 
 Snapshot first. Try a gentle ratio, then adjust the threshold until loud hits settle. If the attack disappears, lengthen attack time. If the next hit still sounds buried, shorten release. If bass notes distort, try a longer release. A sixteenth at 124 BPM lasts about 121 ms, a useful listening reference. Check accepted values in the `t.compressor` report. Match loudness before judging punch and decay.
 
 ### Pitfalls
-Do not use peak reduction as a success metric, add make-up gain before level-matched evaluation, or assume compression fixes arrangement conflicts. Sidechain source selection cannot be scripted; ask the user to select it in the plug-in window.""",
+Do not use peak reduction as a success metric, add make-up gain before level-matched evaluation, or assume compression fixes arrangement conflicts. FLLink cannot choose a sidechain source yet; ask the user to select it in the plug-in window.""",
     ),
     "loudness-and-mastering": (
         "Loudness and mastering without guesswork",
@@ -160,3 +160,13 @@ def search(query: str) -> str:
         title, body = TOPICS[slug]
         rows.append(f"- [{title}](fllink://knowledge/{slug}) — {_summary(body)}")
     return "\n".join(rows)
+
+
+def ask(query: str = "") -> str:
+    """The article for a slug or fllink://knowledge/<slug>, else the ranked matches; "" lists every topic.
+    In scripts: print(knowledge("kick und bass")). Works without FL."""
+    slug = query.strip().lower().removeprefix("fllink://knowledge/")
+    if slug in TOPICS:
+        title, body = TOPICS[slug]
+        return f"# {title}\n\n{body}"
+    return search(query)
