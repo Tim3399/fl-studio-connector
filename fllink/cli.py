@@ -159,8 +159,9 @@ def main(argv: list[str] | None = None) -> None:
         return
     if a.cmd == "install-plugin":
         from . import tap
-        print(f"Installiert: {tap.install(tap.build() if a.rebuild else Path(a.bundle) if a.bundle else None)}\nJetzt in FL: Options > Manage plugins > "
-              "Find plugins, dann ist 'FLLink Tap' als Effekt verfügbar.")
+        target = tap.install(tap.build() if a.rebuild else Path(a.bundle) if a.bundle else None)
+        print(f"Installiert: {target}")
+        print("Jetzt in FL: Options > Manage plugins > Find plugins, dann ist 'FLLink Tap' als Effekt verfügbar.")
         return
     if a.cmd == "waker":
         from .wake import waker
@@ -220,9 +221,13 @@ def _command(fl: FL, a) -> None:
     elif a.cmd == "check":
         r = fl.ensure_tap(int(a.track) if a.track.isdigit() else a.track)
         print(("OK      " if r["ok"] else "ACHTUNG ") + r["note"])
+        if r.get("after"):
+            print(f"        Dahinter, fehlt in der Aufnahme: {', '.join(r['after'])}. FLLink Tap einmal von Hand "
+                  "in den letzten Slot ziehen.")
     elif a.cmd == "scan":
         for t in fl.scan():
-            print(f"{t['index']:>3} {t['name']:<24} {t['volume_db'] if t['volume_db'] is not None else '?':>7} dB  {[f['plugin'] for f in t['fx']]}")
+            vol = f"{t['volume_db']:.1f}" if t['volume_db'] is not None else "?"
+            print(f"{t['index']:>3} {t['name']:<24} {vol:>7} dB  {[f['plugin'] for f in t['fx']]}")
     elif a.cmd == "learn":
         if input("Das lädt 14 Effekte, die Skripte nicht wieder löschen können. Ist ein leeres Projekt offen? [j/n] ").lower() in ("j", "ja"):
             print(f"Bericht: {learn(fl, a.track)}")
