@@ -1,19 +1,21 @@
 # FLLink
 
-FLLink connects language models to the FL Studio project you have open. The model writes Python, FLLink runs it
-against FL, records the result inside FL and sends it back as audio with measurements. It runs on macOS and Windows.
+FLLink is the interface between a language model and the FL Studio project you have open. The model writes Python,
+FLLink runs it against FL, records the result inside FL and returns measurements and the WAV file. It runs on macOS and
+Windows. **FLLink needs no API key and no account:** the model runs in whatever app you already use.
 
-FLLink can be used three ways:
+The model talks to FLLink **in code**, so one call can do many steps:
 
-- **Astra** (`fllink astra`), a built-in mixing assistant on the OpenAI API.
-- **MCP** (`fllink mcp`), a thin server for Claude and other MCP clients: one tool `run_python`, a start check, and the
-  documentation as resources.
-- **Python**: `from fllink import FL`, or `fllink run script.py`.
+- **Shell** (ChatGPT/Astra desktop app, Codex, Claude Code, any coding agent): `fllink exec` runs a whole script.
+  `fllink docs` prints the guide the model needs.
+- **MCP** (Claude Desktop and other MCP clients, optional): `fllink mcp`, one tool `run_python` that also takes a whole
+  script, plus the guide as resources.
+- **Python**: `from fllink import FL`.
 
 **Status:** version 0.5. The test suite runs against a simulated FL. On a Mac with FL Studio 2026 (26.1.7) the
 connection, recording, mixer, effects, snapshots, patterns and multitrack recording were tested live. The piano-roll
-notes, the MCP server against a live FL, Astra with the real API, and everything on Windows have not been tested live
-yet. Try it on a copy of your project first.
+notes, the MCP server against a live FL, and everything on Windows have not been tested live yet. `fllink exec` was
+tested live, also inside Codex's sandbox with `fllink waker`. Try it on a copy of your project first.
 
 ## Setup
 
@@ -21,7 +23,7 @@ Ready-made packages for macOS (universal) and Windows (64-bit) are on the
 [Releases](https://github.com/Tim3399/fl-studio-connector/releases) page; [docs/INSTALL.md](docs/INSTALL.md) installs
 one in four commands. The steps below install from a checkout of this repository.
 
-Requirements: Python 3.11 or newer, FL Studio 2025 or newer (2026 recommended). Astra also needs an OpenAI API key.
+Requirements: Python 3.11 or newer, FL Studio 2025 or newer (2026 recommended).
 
 1. Create the MIDI port `FLLink`. It only wakes the script inside FL and needs no system permissions.
    - Windows: with loopMIDI.
@@ -73,15 +75,14 @@ fllink plugins limiter               search installed effects
 fllink listen 17-25 --solo Vocals    record a range and measure it
 fllink listen                        the whole song
 fllink multitrack 17-25              master and every track alone, with overlaps
-fllink notes 17-25 --file song.flp   notes of a range, without FL and without an API key
+fllink notes 17-25 --file song.flp   notes of a range, from the file, without FL
 fllink learn                         load every effect once and check it (empty project only!)
-fllink run my_script.py              your own script, `fl` is ready
+fllink exec script.py                a whole script, `fl` is ready; prints output, recordings and measurements
+fllink exec -m "purpose" <<'PY'      the same from stdin, the way a model sends it
 fllink log                           what FLLink changed in the open project
-fllink astra "The vocals sit too far back, target -14 LUFS"
-fllink restore start                 everything back to before Astra
+fllink restore start                 back to the snapshot "start"
+fllink docs                          the guide for models (--write DIR puts it into DIR/AGENTS.md)
 ```
-
-Astra reads the key from the environment variable `OPENAI_API_KEY`.
 
 ```python
 v = fl.track("Vocals")
@@ -185,10 +186,43 @@ returns only the notes.
 - The file is only read. The first arrangement counts. Muted clips are not detected and are listed too.
 - If no file is found, everything continues without notes.
 
+## Using it from ChatGPT/Astra, Codex or Claude
+
+The model needs to run one shell command, `fllink exec`, and know the API (`fllink docs`). One script does many steps:
+
+```
+fllink exec -m "Vocals forward, check the chorus" <<'PY'
+fl.snapshot("before")
+v = fl.track("Vocals"); v.volume(change=1.5); v.compressor(threshold=-20, ratio=3)
+c = fl.listen((33, 41), hear=False)
+c.stats["lufs"], c.stats["tracks"]["Vocals"]
+PY
+```
+
+**ChatGPT desktop app (Astra) and Codex.** In local mode the app runs shell commands on your computer
+([developer commands](https://learn.chatgpt.com/docs/developer-commands)). Give it a project folder, for example
+`~/FLLink`, and put the guide there: `fllink docs --write ~/FLLink` writes `AGENTS.md`, which Codex reads by itself.
+Its sandbox blocks MIDI and writes outside the project ([sandboxing](https://developers.openai.com/codex/concepts/sandboxing)),
+so:
+
+1. `fllink install-waker` starts a small helper at login that wakes FL when a command waits (macOS LaunchAgent,
+   Windows startup folder). `fllink waker` runs it by hand.
+2. `fllink codex-config` prints the lines for `~/.codex/config.toml` that let the sandbox write FL's exchange folder and
+   `~/FLLink` ([config reference](https://developers.openai.com/codex/config-reference)).
+
+Inside the sandbox FLLink notices `CODEX_SANDBOX` and leaves the wake-up to the helper.
+
+**Claude Desktop** runs local MCP servers ([guide](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers)):
+add `fllink` with the command `<path to the venv>/bin/fllink` and the argument `mcp` to `claude_desktop_config.json`.
+**Claude Code**: `claude mcp add fllink -- <path to the venv>/bin/fllink mcp`, or let it use `fllink exec` directly.
+
+The model gets measurements as text. Whether it can also listen to the WAV files depends on the app; with MCP,
+`FLLINK_MCP_AUDIO=1` attaches the audio to the answer for clients that accept it.
+
 ## Change log
 
 FLLink keeps a log of everything it changed in a project, so you can see afterwards what the AI did: one JSON line per
-step in `~/FLLink/log/<project id>.jsonl`, with time, source (`astra`, `mcp`, `cli` or `python`), the step's purpose,
+step in `~/FLLink/log/<project id>.jsonl`, with time, source (`exec`, `mcp`, `cli` or `python`), the step's purpose,
 its code, every change (`mixer.setTrackVolume`, loaded plug-ins, names, routing, piano-roll writes, ...) and the mixer
 tracks touched. Reads, playback and FLLink's own recording steps are left out. The audio itself carries no mark.
 
@@ -202,9 +236,9 @@ log follows the project across renames and machines. Without a tap the id is the
 ## Security
 
 - Inside FL only allow-listed API calls run, never code that was sent.
-- The model's Python runs with your user rights on your computer, without a sandbox. That is why `fllink astra` shows
-  every code block and asks first; `--auto` turns that off. With MCP, the client asks for each call.
-- Astra sends recordings to OpenAI; they are deleted there at the end of the session. Locally they stay in `~/FLLink`.
+- The model's Python runs with your user rights, or inside the sandbox of the app that runs it. Approving each
+  command is the app's job (ChatGPT/Codex, Claude). FLLink itself sends nothing anywhere; recordings stay in `~/FLLink`.
+- The change log shows afterwards what was changed, by which source and with which code.
 
 ## Limits
 
@@ -229,15 +263,15 @@ steps in one snippet instead of calling dozens of single tools. In addition:
   `fllink://project/mixer`, `fllink://project/plugins` and `fllink://project/log`.
 - Prompt `mix`.
 
-Add it to Claude Code: `claude mcp add fllink -- <path to the venv>/bin/fllink mcp`. Recordings come back as
-measurements and a WAV path; with `FLLINK_MCP_AUDIO=1` the server attaches the audio as well.
+Recordings come back as measurements and a WAV path; with `FLLINK_MCP_AUDIO=1` the server attaches the audio as well.
 
 ## Environment variables
 
 `FLLINK_CAPTURE` (`system` for loopback instead of the plug-in), `FLLINK_MIDI_PORT`, `FLLINK_AUDIO_DEVICE`,
 `FLLINK_EXCHANGE` (exchange folder; default is the script folder, because FL's Python opens files only there),
 `FLLINK_VST3_DIR`, `FLLINK_USER_DATA` (the Image-Line folder), `FLLINK_FL_DIR` (FL's install folder), `FLLINK_SESSION`
-(recordings, snapshots and the change log), `FLLINK_SOURCE` (source name in the log for plain Python).
+(recordings, snapshots and the change log), `FLLINK_SOURCE` (source name in the log), `FLLINK_WAKE=waker` (leave the
+wake-up to `fllink waker`, as inside a sandbox).
 
 ## Tests
 

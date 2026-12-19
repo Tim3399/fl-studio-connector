@@ -5,7 +5,7 @@ description = "Connects language models to FL Studio: control the open project, 
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = [
-  "numpy", "scipy", "soundfile", "pyloudnorm", "openai>=3",
+  "numpy", "scipy", "soundfile", "pyloudnorm",
   "soundcard>=0.4.6",
   "mido", "python-rtmidi; sys_platform != 'win32'",
   "mcp>=2.4",

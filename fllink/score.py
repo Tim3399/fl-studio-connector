@@ -144,7 +144,7 @@ def read(path: str | Path) -> Song:
 
 @dataclass
 class Notes:
-    """What plays in a range. Printing it gives the text Astra gets."""
+    """What plays in a range. Printing it gives the text the model gets."""
     file: Path
     parts: list[dict]
     beats_per_bar: float

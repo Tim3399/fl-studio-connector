@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import json
 import sys
 from pathlib import Path
@@ -83,18 +84,34 @@ def doctor(fl: FL) -> None:
         step("2 Takte aufnehmen", lambda: fl.listen(bars=(1, 3), hear=False).stats)
 
 
-def _approve_prompt():
-    state = {"all": False}
-
-    def approve(purpose, code):
-        if state["all"]:
-            return True
-        print("-" * 60 + f"\n{code}\n" + "-" * 60)
-        answer = input("Ausführen? [j]a / [n]ein / [a]lle: ").strip().lower()
-        state["all"] = answer == "a"
-        return answer in ("j", "ja", "y", "a", "")
-
-    return approve
+def install_waker() -> Path:
+    """Run `fllink waker` at login, so sandboxed agents can wake FL. Per user, no admin rights."""
+    import shutil
+    import subprocess
+    exe = shutil.which("fllink") or str(Path(sys.executable).parent / ("fllink.exe" if sys.platform == "win32" else "fllink"))
+    if sys.platform == "darwin":
+        path = Path.home() / "Library" / "LaunchAgents" / "org.fllink.waker.plist"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        log = paths.session_dir() / "waker.log"
+        path.write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>org.fllink.waker</string>
+  <key>ProgramArguments</key><array><string>{exe}</string><string>waker</string></array>
+  <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>{log}</string><key>StandardErrorPath</key><string>{log}</string>
+</dict></plist>
+""", encoding="utf-8")
+        subprocess.run(["launchctl", "unload", str(path)], capture_output=True)
+        subprocess.run(["launchctl", "load", str(path)], check=True)
+        return path
+    if sys.platform == "win32":
+        startup = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
+        path = startup / "fllink-waker.cmd"
+        path.write_text(f'@start "" /min "{exe}" waker\r\n', encoding="utf-8")
+        subprocess.Popen([exe, "waker"], creationflags=0x08000000)       # CREATE_NO_WINDOW
+        return path
+    raise SystemExit("install-waker supports macOS and Windows.")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -124,8 +141,13 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("bars", nargs="?", default="full"); s.add_argument("--file", help=".flp oder .mid; sonst das offene Projekt")
     s = sub.add_parser("run", help="Python-Datei mit `fl` ausführen"); s.add_argument("file")
     s = sub.add_parser("restore", help="Snapshot laden"); s.add_argument("name", nargs="?", default="start")
-    s = sub.add_parser("astra", help="Astra mixen lassen"); s.add_argument("task", nargs="*")
-    s.add_argument("--effort", default="medium"); s.add_argument("--auto", action="store_true", help="Code ohne Nachfrage ausführen")
+    s = sub.add_parser("exec", help="run a whole Python script against FL in one go (stdin or file), print results")
+    s.add_argument("file", nargs="?", default="-"); s.add_argument("-m", "--purpose", default="", help="for the change log")
+    sub.add_parser("waker", help="wake FL for sandboxed agents (Codex, ChatGPT desktop); keep it running outside the sandbox")
+    sub.add_parser("install-waker", help="start `fllink waker` at login (macOS LaunchAgent, Windows startup folder)")
+    sub.add_parser("codex-config", help="print the lines for ~/.codex/config.toml that let Codex/ChatGPT desktop use FLLink")
+    s = sub.add_parser("docs", help="print the API guide for models; --write DIR puts it into DIR/AGENTS.md")
+    s.add_argument("--write", metavar="DIR")
     a = p.parse_args(argv)
     if a.cmd == "install":
         print(f"Installiert: {install()}\nJetzt in FL: Options > MIDI settings > Input 'FLLink' aktivieren, "
@@ -140,8 +162,36 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Installiert: {tap.install(tap.build() if a.rebuild else Path(a.bundle) if a.bundle else None)}\nJetzt in FL: Options > Manage plugins > "
               "Find plugins, dann ist 'FLLink Tap' als Effekt verfügbar.")
         return
+    if a.cmd == "waker":
+        from .wake import waker
+        try:
+            waker(paths.exchange_dir())
+        except KeyboardInterrupt:
+            pass
+        return
+    if a.cmd == "install-waker":
+        print(f"Installed: {install_waker()}\nIt starts at login; it runs now as well.")
+        return
+    if a.cmd == "codex-config":
+        roots = [paths.exchange_dir().as_posix(), paths.session_dir().as_posix()]
+        print("# FLLink: let sandboxed commands write FL's exchange folder and ~/FLLink. MIDI comes from `fllink waker`.\n"
+              "[sandbox_workspace_write]\nwritable_roots = " + json.dumps(roots))
+        return
+    if a.cmd == "docs":
+        from .guide import INSTRUCTIONS
+        if a.write:
+            path = Path(a.write).expanduser() / "AGENTS.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("# FLLink\n\n```\n" + INSTRUCTIONS + "\n```\n", encoding="utf-8")
+            print(path)
+        else:
+            print(INSTRUCTIONS)
+        return
     fl = FL()
-    if a.cmd in ("astra", "log"):                  # Astra logs each of its own steps
+    if a.cmd == "exec":
+        _exec(fl, a)
+        return
+    if a.cmd == "log":
         _command(fl, a)
         return
     with fl.changes.action("cli", "fllink " + " ".join(argv if argv is not None else sys.argv[1:]),
@@ -191,20 +241,20 @@ def _command(fl: FL, a) -> None:
              {"fl": fl, "measure": audio.measure, "difference": audio.difference})
     elif a.cmd == "restore":
         print(fl.restore(a.name))
-    elif a.cmd == "astra":
-        from .agent import Agent
-        fl.snapshot("start")
-        agent = Agent(fl, effort=a.effort, approve=None if a.auto else _approve_prompt())
-        task = " ".join(a.task) or input("Aufgabe: ")
-        try:
-            while task.strip():
-                print("\n" + agent.ask(task) + f"\n\n[bisher ca. {agent.cost():.2f} $]")
-                task = input("\nDu (leer = Ende): ")
-        except (KeyboardInterrupt, EOFError):
-            pass
-        finally:
-            agent.close()
-            print("\nAlles zurück auf Anfang: fllink restore start")
+
+
+def _exec(fl: FL, a) -> None:
+    """One script, many steps: the way a model in a desktop app or a coding agent talks to FL."""
+    import os
+    import numpy as np
+    from . import guide
+    code = sys.stdin.read() if a.file == "-" else Path(a.file).read_text(encoding="utf-8")
+    env = {"fl": fl, "measure": audio.measure, "difference": audio.difference, "np": np}
+    with fl.changes.action(os.environ.get("FLLINK_SOURCE", "exec"), a.purpose, code):
+        out = guide.run_code(code, env)
+    print(out)
+    for item in guide.drain(fl):
+        print(guide.describe(item))
 
 
 if __name__ == "__main__":
