@@ -297,6 +297,15 @@ class FL(ProjectCommands):
     def info(self) -> dict:
         return self.bridge.call("link.info")
 
+    def ensure_tap(self, track: "str | int" = 0) -> dict:
+        """Start check: FLLink Tap in the last slot of the master (or the named track), without moving other plug-ins.
+        Returns ok, slot, action, after (plug-ins behind the tap, missing from recordings) and a note."""
+        from . import tap
+        found = tap.ensure(self, self.track(track).index)
+        if isinstance(self.recorder, tap.PluginTap) and found["slot"] is not None:
+            self.recorder._slots[self.track(track).index] = found["slot"]
+        return found
+
     def scan(self) -> list[dict]:
         """Every mixer track in use with level, pan, EQ, effects, channels and sends."""
         return self.bridge.call("link.scan")

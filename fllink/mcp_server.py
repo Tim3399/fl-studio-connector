@@ -62,6 +62,17 @@ def run_python(purpose: str, code: str) -> list:
     return out
 
 
+@server.tool(description="Start check, call it once before listening: puts the FLLink Tap plug-in, which records "
+                         "inside FL, into the LAST effect slot of the master so it hears every effect, without moving "
+                         "the user's plug-ins. Same as fl.ensure_tap() in run_python.")
+def check_start() -> str:
+    try:
+        r = _session()["fl"].ensure_tap()
+    except Exception as e:
+        return f"FLLink ist nicht verbunden: {e}"
+    return ("OK: " if r["ok"] else "Achtung: ") + r["note"]
+
+
 @server.resource("fllink://docs/api", name="api", title="FLLink API und Arbeitsweise", mime_type="text/markdown",
                  description="Every object and method run_python offers, with the recommended way to mix.")
 def api_doc() -> str:

@@ -21,7 +21,12 @@ import plugins
 import transport
 import ui
 
-VERSION = 3
+try:
+    import ilmcp            # FL 2026's own module for its assistant: places and clears effects in a given slot
+except ImportError:
+    ilmcp = None
+
+VERSION = 4
 BASE = r"@@BASE@@"          # filled in by `fllink install`
 WAKE_STATUS = 0xBF          # CC on MIDI channel 16
 WAKE_CC = 119
@@ -73,7 +78,8 @@ def info():
             "playing": bool(transport.isPlaying()), "recording": bool(transport.isRecording()),
             "loop_mode": transport.getLoopMode(), "pos_ticks": transport.getSongPos(2),
             "can_select": hasattr(arrangement, "selectionSet"),
-            "master_fx": bool(_try(mixer.isTrackSlotsEnabled, 0))}
+            "master_fx": bool(_try(mixer.isTrackSlotsEnabled, 0)),
+            "slots": _slot_count(0), "place": ilmcp is not None and hasattr(ilmcp, "addEffect")}
 
 
 def track(t):
@@ -146,8 +152,28 @@ def param(i, t, slot):
             _display(i, t, slot)]
 
 
+def place(name, t, slot):
+    """Load an effect from FL's plugin database into this slot. Refuses an occupied slot."""
+    if ilmcp is None:
+        raise RuntimeError("this FL has no ilmcp module")
+    if _try(plugins.isValid, t, slot, False):
+        raise ValueError("slot %d of track %d is in use" % (slot + 1, t))
+    ilmcp.addEffect(name, t, slot)
+    return _try(plugins.getPluginName, t, slot, 0, False) if _try(plugins.isValid, t, slot, False) else None
+
+
+def clear(t, slot, name):
+    """Remove the effect in this slot, only if it is the named one (its settings are lost)."""
+    if ilmcp is None:
+        raise RuntimeError("this FL has no ilmcp module")
+    if not _try(plugins.isValid, t, slot, False) or plugins.getPluginName(t, slot, 0, False) != name:
+        raise ValueError("slot %d of track %d does not hold %s" % (slot + 1, t, name))
+    ilmcp.addEffect("", t, slot)
+    return not _try(plugins.isValid, t, slot, False)
+
+
 _OWN = {"link.info": info, "link.track": track, "link.scan": scan, "link.project": project, "link.targets": targets, "link.peaks": peaks, "link.params": params,
-        "link.param": param, "link.slots": _slots}
+        "link.param": param, "link.slots": _slots, "link.place": place, "link.clear": clear}
 
 
 def _resolve(name):

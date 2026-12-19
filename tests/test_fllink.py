@@ -305,7 +305,7 @@ def test_script_safety(fake):
     assert "RECORD" not in fake.log
     tree = ast.parse((ROOT / "fllink/fl_script/device_FLLink.py").read_text())
     names = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
-    assert names == {"json", "time", *fake.mods}                                # nothing FL's sandbox lacks
+    assert names - {"ilmcp"} == {"json", "time", *fake.mods} - {"ilmcp"}         # nothing FL's sandbox lacks; ilmcp is optional
     assert not [n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id in ("exec", "eval")]
 
 
@@ -497,7 +497,7 @@ def test_mcp_server(fake):
     mcp_server._env.clear()
     mcp_server._env.update(fl=fake.fl, measure=audio.measure, difference=audio.difference, np=np)
     tools = asyncio.run(mcp_server.server.list_tools())
-    assert [t.name for t in tools] == ["run_python"]
+    assert [t.name for t in tools] == ["run_python", "check_start"]
     out = mcp_server.run_python("Spuren zeigen", "rows = fl.scan()\n[r['name'] for r in rows]")
     assert '"Vocals"' in out[0]
     out = mcp_server.run_python("Hören", "c = fl.listen((1, 2), hear=True)")
@@ -522,3 +522,26 @@ def test_multitrack_one_pass(fake):
     assert Taps.calls == [[0, 1, 2]]                      # one playback for master and both tracks
     assert set(m.stems) == {"Kick", "Vocals"} and m.master is not None
     assert not fake.fl.info()["playing"]
+
+
+def test_ensure_tap(fake):
+    fl, f = fake.fl, fake
+    last = f.slots - 1
+    f.fx[0] = {0: Plugin("Fruity Limiter"), 2: Plugin("FLLink Tap")}
+    r = fl.ensure_tap()
+    if f.modern:                                   # FL 2026: straight into the last slot, the old tap goes
+        assert r["ok"] and r["slot"] == last and r["action"] == "placed"
+        assert f.fx[0][last].name == "FLLink Tap" and 2 not in f.fx[0] and f.fx[0][0].name == "Fruity Limiter"
+        assert fl.ensure_tap()["action"] == "ok"
+        f.fx[0] = {0: Plugin("Fruity Limiter"), last: Plugin("Fruity Compressor")}
+        r = fl.ensure_tap()                        # last slot taken: highest free slot, nothing moved
+        assert r["slot"] == last - 1 and r["after"] == ["Fruity Compressor"] and not r["ok"]
+        assert f.fx[0][last].name == "Fruity Compressor"
+        f.fx[0] = {s: Plugin("Fruity Limiter") for s in range(f.slots)}
+        r = fl.ensure_tap()
+        assert r["slot"] is None and r["action"] == "full"
+    else:                                          # older FL: cannot place, keeps what is there
+        assert r["slot"] == 2 and r["action"] == "old_fl"
+        f.fx[0] = {0: Plugin("Fruity Limiter")}
+        r = fl.ensure_tap()
+        assert r["slot"] == 1 and r["action"] == "added" and r["ok"]

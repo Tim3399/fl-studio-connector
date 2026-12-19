@@ -75,6 +75,7 @@ class Plugin:
         "Distructor": {"Slot 1 drive": none},
         "Fruity Blood Overdrive": {"PreBand": none, "Color": none, "PreAmp": none, "x 100": none, "PostFilter": none, "PostGain": none},
         "Fruity Soft Clipper": {"Threshold": lin(-40, 0, " dB"), "Post gain": lin(0, 160, "%", 0)},
+        "FLLink Tap": {"Record": none, "Take": none, "Track": none},
     }
 
     def __init__(self, name):
@@ -189,6 +190,12 @@ class Fake:
         if f.modern: mx["getSlotCount"] = lambda t: f.slots
         mod("mixer", **mx)
         if not f.modern: f.slots = 10
+        def add_effect(name, t, s):             # FL 2026's ilmcp.addEffect: "" clears the slot
+            rack = f.fx.setdefault(t, {})
+            if name: rack[s] = Plugin(name)
+            else: rack.pop(s, None)
+            f.log.append(("ilmcp", name, t, s))
+        if f.modern: mod("ilmcp", addEffect=add_effect)
         mod("plugins", isValid=lambda t, s, g: chk(t, s) is not None, getPluginName=lambda t, s, u, g: chk(t, s).name,
             getParamCount=lambda t, s, g: len(pkeys(t, s)), getParamName=lambda i, t, s, g: pkeys(t, s)[i],
             getParamValue=lambda i, t, s, g: chk(t, s).values[pkeys(t, s)[i]], setParamValue=setp, getParamValueString=pvs)
