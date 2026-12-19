@@ -18,7 +18,9 @@ from .guide import INSTRUCTIONS, describe, drain, run_code
 from .effects import reference
 
 GUIDE = """FLLink controls the FL Studio project that is open on this computer.
-Everything goes through the single tool run_python. Put many steps into one call: the namespace keeps
+If you can run shell commands, prefer `fllink exec` (a whole script per call; `fllink docs` prints the API):
+it is the recommended way, and this MCP server is the optional fallback for apps without a shell.
+Everything here goes through the single tool run_python. Put many steps into one call: the namespace keeps
 `fl` and your variables between calls. Read the resource fllink://docs/api once before the first call.
 
 Recordings: fl.listen and fl.multitrack record inside FL with the FLLink Tap plug-in and come back as

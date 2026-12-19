@@ -29,7 +29,7 @@ and 26.1. Notes, clips and channel names matched. Only three of them contain not
 | Send code and do a lot at once rather than many MCP tools | `fllink exec` runs a whole script; MCP has one tool `run_python` |
 | Never need an LLM API key; the model runs in the user's desktop app | No model client in FLLink; `fllink docs` / `AGENTS.md` teach the API |
 | Work from sandboxed agents (Codex, ChatGPT desktop) | `fllink waker` sends the MIDI wake-up; `fllink codex-config` opens the two folders |
-| Offer MCP anyway, because models find tools through it | `fllink mcp`: `run_python`, `check_start`, docs as resources |
+| Code first: `fllink exec` is the promoted path; MCP stays optional for apps without a shell | `fllink mcp`: `run_python`, `check_start`, docs as resources |
 | Support macOS and Windows | Wake-up: IAC (Mac) / loopMIDI (Windows); plug-in built from one source |
 | No OS-level audio capture or device permissions | Own VST3 plug-in FLLink Tap records inside FL |
 | Own code, other projects only as reference | See section 8 on licences |

@@ -120,7 +120,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--version", action="version", version=f"fllink {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("install", help="FL-Skript einrichten")
-    sub.add_parser("mcp", help="MCP-Server (stdio) mit dem Tool run_python starten")
+    sub.add_parser("mcp", help="optional MCP server (stdio) for apps without a shell; prefer `fllink exec`")
     s = sub.add_parser("install-plugin", help="Plugin FLLink Tap bauen und installieren")
     s.add_argument("--rebuild", action="store_true")
     s.add_argument("--bundle", help="fertiges FLLinkTap.vst3 installieren, z. B. aus dem Release-Paket")

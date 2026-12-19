@@ -4,13 +4,16 @@ FLLink is the interface between a language model and the FL Studio project you h
 FLLink runs it against FL, records the result inside FL and returns measurements and the WAV file. It runs on macOS and
 Windows. **FLLink needs no API key and no account:** the model runs in whatever app you already use.
 
-The model talks to FLLink **in code**, so one call can do many steps:
+**Recommended: let the model write code.** Any app that can run a shell command (the ChatGPT desktop app with Astra,
+Codex, Claude Code, Cursor, any coding agent) sends one script to `fllink exec`, and that script does as many steps as
+it needs: scan, change ten tracks, record, compare, undo. One call, one result, plain text the model can read, nothing
+to register. `fllink docs` gives the model the whole API. See [Connect your AI app](#connect-your-ai-app).
 
-- **Shell** (ChatGPT/Astra desktop app, Codex, Claude Code, any coding agent): `fllink exec` runs a whole script.
-  `fllink docs` prints the guide the model needs.
-- **MCP** (Claude Desktop and other MCP clients, optional): `fllink mcp`, one tool `run_python` that also takes a whole
-  script, plus the guide as resources.
-- **Python**: `from fllink import FL`.
+**Optional: MCP**, for clients that cannot run commands, such as Claude Desktop: `fllink mcp`. It is a thin wrapper
+around the same runner (one tool `run_python`), so nothing is lost, but it adds a server process and a client
+configuration. Prefer `fllink exec` wherever the app allows it.
+
+**In your own Python:** `from fllink import FL`.
 
 **Status:** version 0.5. The test suite runs against a simulated FL. On a Mac with FL Studio 2026 (26.1.7) the
 connection, recording, mixer, effects, snapshots, patterns and multitrack recording were tested live. The piano-roll
@@ -65,6 +68,43 @@ latest recording with its range, length, LUFS, true peak and file. FLLink writes
 Fallback with `FLLINK_CAPTURE=system`: Windows records the default output device by WASAPI loopback (then choose
 "FL Studio ASIO" in FL), macOS records only FL with a Core Audio process tap (macOS 14.4+, needs the "System Audio
 Recording" permission). `FLLINK_AUDIO_DEVICE` picks an input device instead, such as BlackHole.
+
+## Connect your AI app
+
+**The recommended way is code.** The model runs one shell command, `fllink exec`, and knows the API from
+`fllink docs`. One script does many steps:
+
+```
+fllink exec -m "Vocals forward, check the chorus" <<'PY'
+fl.snapshot("before")
+v = fl.track("Vocals"); v.volume(change=1.5); v.compressor(threshold=-20, ratio=3)
+c = fl.listen((33, 41), hear=False)
+c.stats["lufs"], c.stats["tracks"]["Vocals"]
+PY
+```
+
+**ChatGPT desktop app (Astra) and Codex.** In local mode the app runs shell commands on your computer
+([developer commands](https://learn.chatgpt.com/docs/developer-commands)). Give it a project folder, for example
+`~/FLLink`, and put the guide there: `fllink docs --write ~/FLLink` writes `AGENTS.md`, which Codex reads by itself.
+Its sandbox blocks MIDI and writes outside the project ([sandboxing](https://developers.openai.com/codex/concepts/sandboxing)),
+so:
+
+1. `fllink install-waker` starts a small helper at login that wakes FL when a command waits (macOS LaunchAgent,
+   Windows startup folder). `fllink waker` runs it by hand.
+2. `fllink codex-config` prints the lines for `~/.codex/config.toml` that let the sandbox write FL's exchange folder and
+   `~/FLLink` ([config reference](https://developers.openai.com/codex/config-reference)).
+
+Inside the sandbox FLLink notices `CODEX_SANDBOX` and leaves the wake-up to the helper.
+
+**Claude Code, Cursor and other coding agents** run commands directly: point them at `fllink docs` (or put the
+`AGENTS.md` into the folder they work in) and let them use `fllink exec`. No MCP needed.
+
+**Only if your app cannot run commands, use MCP** (see [MCP](#mcp-optional)). Claude Desktop runs local MCP servers
+([guide](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers)): add `fllink` with the
+command `<path to the venv>/bin/fllink` and the argument `mcp` to `claude_desktop_config.json`.
+
+The model gets measurements as text. Whether it can also listen to the WAV files depends on the app; with MCP,
+`FLLINK_MCP_AUDIO=1` attaches the audio to the answer for clients that accept it.
 
 ## Usage
 
@@ -186,39 +226,6 @@ returns only the notes.
 - The file is only read. The first arrangement counts. Muted clips are not detected and are listed too.
 - If no file is found, everything continues without notes.
 
-## Using it from ChatGPT/Astra, Codex or Claude
-
-The model needs to run one shell command, `fllink exec`, and know the API (`fllink docs`). One script does many steps:
-
-```
-fllink exec -m "Vocals forward, check the chorus" <<'PY'
-fl.snapshot("before")
-v = fl.track("Vocals"); v.volume(change=1.5); v.compressor(threshold=-20, ratio=3)
-c = fl.listen((33, 41), hear=False)
-c.stats["lufs"], c.stats["tracks"]["Vocals"]
-PY
-```
-
-**ChatGPT desktop app (Astra) and Codex.** In local mode the app runs shell commands on your computer
-([developer commands](https://learn.chatgpt.com/docs/developer-commands)). Give it a project folder, for example
-`~/FLLink`, and put the guide there: `fllink docs --write ~/FLLink` writes `AGENTS.md`, which Codex reads by itself.
-Its sandbox blocks MIDI and writes outside the project ([sandboxing](https://developers.openai.com/codex/concepts/sandboxing)),
-so:
-
-1. `fllink install-waker` starts a small helper at login that wakes FL when a command waits (macOS LaunchAgent,
-   Windows startup folder). `fllink waker` runs it by hand.
-2. `fllink codex-config` prints the lines for `~/.codex/config.toml` that let the sandbox write FL's exchange folder and
-   `~/FLLink` ([config reference](https://developers.openai.com/codex/config-reference)).
-
-Inside the sandbox FLLink notices `CODEX_SANDBOX` and leaves the wake-up to the helper.
-
-**Claude Desktop** runs local MCP servers ([guide](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers)):
-add `fllink` with the command `<path to the venv>/bin/fllink` and the argument `mcp` to `claude_desktop_config.json`.
-**Claude Code**: `claude mcp add fllink -- <path to the venv>/bin/fllink mcp`, or let it use `fllink exec` directly.
-
-The model gets measurements as text. Whether it can also listen to the WAV files depends on the app; with MCP,
-`FLLINK_MCP_AUDIO=1` attaches the audio to the answer for clients that accept it.
-
 ## Change log
 
 FLLink keeps a log of everything it changed in a project, so you can see afterwards what the AI did: one JSON line per
@@ -253,10 +260,11 @@ log follows the project across renames and machines. Without a tap the id is the
 - A range is computed with the current tempo. With tempo changes in the song, its length is off.
 - Recording runs in real time.
 
-## MCP
+## MCP (optional)
 
-`fllink mcp` starts an MCP server over stdio. On purpose it offers one main tool, `run_python`, so the model does many
-steps in one snippet instead of calling dozens of single tools. In addition:
+Use MCP only for apps that cannot run shell commands. `fllink exec` is simpler and cleaner: no server process, no client
+configuration, and the same runner. `fllink mcp` starts an MCP server over stdio. On purpose it offers one main tool,
+`run_python`, which also takes a whole script, instead of dozens of single tools. In addition:
 
 - Tool `check_start`: the start check (FLLink Tap into the master's last slot).
 - Resources `fllink://docs/api` (every command and the recommended way to work), `fllink://docs/effects`, and live
