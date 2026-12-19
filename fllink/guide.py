@@ -38,7 +38,8 @@ fl.scan()                         all used mixer tracks: level, pan, eq, fx, cha
 fl.plugins("comp")                installed effects whose name contains the word
 t = fl.track("Vocals")            by name or mixer index; "Master" is 0
 t.volume(db=-6) / t.volume(change=-1.5) / t.pan(-0.2) / t.mute(True)
-t.eq(band, gain=, freq=, width=)  FL's 3-band mixer EQ: band 0 low, 1 mid, 2 high
+t.eq(band, gain=, freq=, width=)  FL's built-in 3-band mixer EQ. Do NOT use it for EQ work: use t.parametric_eq
+                                  (Fruity Parametric EQ 2) below. Only when the user asks for the mixer EQ.
 fx = t.add("Fruity Limiter")      loads a plugin into the NEXT free slot
 t.fx                              effects already there
 fx.params("thres")                names, raw 0..1 values and displays; search, do not dump everything
@@ -52,6 +53,7 @@ They reuse the track's last instance of that plugin, so call again to adjust it.
 "NICHT EINGESTELLT" lists what FL did not accept.
 t.parametric_eq([{"type": "high pass", "freq": 80, "order": 4}, {"freq": 300, "gain": -3, "q": 1.4},
                  {"type": "high shelf", "freq": 10000, "gain": 2}])    7 bands; {"band": 2, "gain": -2} edits one
+                 THE EQ to use: Fruity Parametric EQ 2 as an insert effect. Reuses the track's EQ 2, else loads one.
 @@EFFECTS@@
 
 Names, colours, notes, playlist
@@ -98,7 +100,8 @@ How to work
    fl.ab, and restore if it is not clearly better. Louder is not better.
 3. Trust the measurements for LUFS, true peak, stereo width and the bands. If your app lets you listen to the WAV
    files, use your ear for balance, masking, harshness and feel; audio may reach you as mono at a reduced rate.
-4. Plugins cannot be reordered by script and load into the next free slot, so plan a chain's order before adding it.
+4. EQ with Fruity Parametric EQ 2 (t.parametric_eq), never the mixer track's built-in EQ (t.eq); leave the built-in
+   EQ as the user set it. Plugins cannot be reordered by script and load into the next free slot, so plan a chain's order before adding it.
 5. A compressor's sidechain input can only be chosen in the plugin window: ask the user to do it.
 6. Pattern clips cannot be placed on the playlist by script: tell the user which pattern belongs at which bar.
    Do not write notes or rename anything unless the task asks for it. p.write returns the earlier notes.
