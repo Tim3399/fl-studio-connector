@@ -307,8 +307,11 @@ def _safe(name: str) -> str:
     return name[:80] or "Track"
 
 
-def _write_audio(clip: "audio.Clip", target: Path, fmt: str) -> dict:
-    """WAV 24 bit or MP3 320 kbit/s (libsndfile's LAME, which soundfile ships)."""
+def _write_audio(clip: "audio.Clip", target: Path, fmt: str, overwrite: bool = False) -> dict:
+    """WAV 24 bit or MP3 320 kbit/s (libsndfile's LAME, which soundfile ships). The numbers returned are measured
+    on the written file, not taken from the recording: PCM and MP3 clip above 0 dBFS and MP3 changes peaks."""
+    if target.exists() and not overwrite:
+        raise FileExistsError(f"{target} exists. Choose another name, or pass overwrite=True.")
     x, rate = sf.read(clip.path, dtype="float32", always_2d=True)
     target.parent.mkdir(parents=True, exist_ok=True)
     if fmt == "mp3":                                     # MP3 has no headroom above 0 dBFS: clip like a DAW export
@@ -316,9 +319,14 @@ def _write_audio(clip: "audio.Clip", target: Path, fmt: str) -> dict:
                  compression_level=0.0, bitrate_mode="CONSTANT")
     else:
         sf.write(target, x, rate, subtype="PCM_24")
-    s = clip.stats
-    return {"file": str(target), "seconds": round(clip.seconds, 2), "lufs": s.get("lufs"),
-            "true_peak_db": s.get("true_peak_db")}
+    s = audio.measure(target)
+    out = {"file": str(target), "seconds": round(clip.seconds, 2), "lufs": s.get("lufs"),
+           "true_peak_db": s.get("true_peak_db"), "source_true_peak_db": clip.stats.get("true_peak_db")}
+    over = int((abs(x) > 1.0).sum())
+    if over:
+        out["clipped_samples"] = over
+        out["warning"] = f"{over} samples were above 0 dBFS and are clipped in this file."
+    return out
 
 
 def _fl_window_title() -> str:
@@ -441,7 +449,7 @@ class FL(ProjectCommands):
                    inputs: bool = False):
             """(audio, meters, latency). Give the latency of the first pass to line later ones up with it.
             tracks=[...] records these mixer tracks in the same pass (FLLink Tap only): audio is then {index: array}."""
-            meters = MeterWatch(b, {r["index"]: r["name"] for r in rows}, i["ppb"])
+            meters = MeterWatch(b, {r["index"]: r["name"] for r in rows}, i["ppb"], start, end)
 
             def start_song():
                 b.call("transport.start")
@@ -498,8 +506,13 @@ class FL(ProjectCommands):
     def _clip(self, x, label: str, **extra) -> audio.Clip:
         self._count += 1
         path = paths.session_dir() / f"{time.strftime('%Y%m%d-%H%M%S')}-{self._count:03d}.wav"
-        sf.write(path, x, audio.RATE, subtype="PCM_24")
-        return audio.Clip(path, label, len(x) / audio.RATE, {**audio.measure(x), **extra})
+        sf.write(path, x, audio.RATE, subtype="FLOAT")      # 32-bit float keeps levels above 0 dBFS as recorded
+        peak = float(abs(x).max(initial=0.0))
+        stats = {**audio.measure(x), "sample_peak_db": round(20 * math.log10(peak), 2) if peak > 0 else None, **extra}
+        if peak > 1.0:
+            stats["warning"] = ("Sample peaks above 0 dBFS: a 24-bit WAV or MP3 export clips them. Lower the master "
+                                "or set a limiter ceiling before exporting.")
+        return audio.Clip(path, label, len(x) / audio.RATE, stats)
 
     @staticmethod
     def _check(x):
@@ -531,7 +544,8 @@ class FL(ProjectCommands):
             return ""
 
     def export(self, path: "str | Path", bars: "tuple[float, float] | str" = "full", format: str | None = None,
-               stems: "bool | list[str | int]" = False, one_pass: bool = False, preroll: float = 0) -> dict:
+               stems: "bool | list[str | int]" = False, one_pass: bool = False, preroll: float = 0,
+               overwrite: bool = False) -> dict:
         """Render audio to files, through FLLink Tap, without FL's export dialog. Plays in real time.
 
         path: a file for the mixdown ("mix.mp3"), or a folder when stems are wanted.
@@ -543,26 +557,33 @@ class FL(ProjectCommands):
         one_pass=True records all stems in ONE playback instead, but needs FLLink Tap in the LAST slot of every track
         (tracks without it are left out, see "_skipped"); those stems have no pan and no bus effects.
         preroll=1 starts one bar early and cuts it off, so tails of reverb and delay from before the range are in it.
-        Returns the written files with length, LUFS and true peak."""
+        overwrite=False refuses to replace an existing file. Returns the written files with length, and LUFS and true
+        peak MEASURED ON EACH FILE (source_true_peak_db is the recording's), plus a warning if samples clipped."""
         path = Path(path).expanduser()
         fmt = (format or (path.suffix[1:] if path.suffix and not stems else "wav")).lower()
         if fmt not in ("wav", "mp3"):
             raise ValueError(f"Format {fmt!r} gibt es nicht: 'wav' oder 'mp3'.")
         where = _where(bars) if bars != "full" else "ganzer Song"
         if not stems:
-            clip = self.listen(bars, label=f"Export, {where}", hear=False, preroll=preroll)
             target = path if path.suffix else path / f"{_safe(self._title() or 'FLLink Export')}.{fmt}"
-            files = {"Master": _write_audio(clip, target, fmt)}
+            if target.exists() and not overwrite:                 # check before the real-time recording
+                raise FileExistsError(f"{target} exists. Choose another name, or pass overwrite=True.")
+            clip = self.listen(bars, label=f"Export, {where}", hear=False, preroll=preroll)
+            files = {"Master": _write_audio(clip, target, fmt, overwrite)}
         else:
             if path.suffix:
                 raise ValueError("Für Einzelspuren einen Ordner angeben, keine Datei.")
+            old = sorted(path.glob(f"[0-9][0-9] *.{fmt}")) if path.is_dir() else []
+            if old and not overwrite:
+                raise FileExistsError(f"{path} already holds stems ({old[0].name}, ...). Choose another folder, or pass "
+                                      "overwrite=True.")
             m = self.multitrack(bars, tracks=None if stems is True else list(stems), hear=False, notes=False,
                                 one_pass=one_pass, max_minutes=60, preroll=preroll)
             if m.master is None:
                 raise FLError("Keine Aufnahme des Masters.")
-            files = {"Master": _write_audio(m.master, path / f"00 Master.{fmt}", fmt)}
+            files = {"Master": _write_audio(m.master, path / f"00 Master.{fmt}", fmt, overwrite)}
             for n, (label, clip) in enumerate(m.stems.items(), 1):
-                files[label] = _write_audio(clip, path / f"{n:02d} {_safe(label)}.{fmt}", fmt)
+                files[label] = _write_audio(clip, path / f"{n:02d} {_safe(label)}.{fmt}", fmt, overwrite)
             if m.silent:
                 files["_silent"] = m.silent
             if m.skipped:

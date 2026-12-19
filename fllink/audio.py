@@ -247,8 +247,8 @@ def level_matched(clips: list[Clip], target: float = -20.0) -> list[Clip]:
         lufs = c.stats.get("lufs")
         x *= 10 ** ((quietest - lufs) / 20) if lufs is not None else 1
         path = c.path.with_name(c.path.stem + "_matched.wav")
-        sf.write(path, x, rate, subtype="PCM_24")
-        out.append(Clip(path, f"{c.label} [pegelgleich bei {quietest:.1f} LUFS]", c.seconds, c.stats))
+        sf.write(path, x, rate, subtype="FLOAT")        # float: a level above 0 dBFS survives the round trip
+        out.append(Clip(path, f"{c.label} [pegelgleich bei {quietest:.1f} LUFS]", c.seconds, measure(path)))
     return out
 
 

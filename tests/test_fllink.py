@@ -783,3 +783,40 @@ def test_stems_sidechain_prototype(fake):
     m = fake.fl.stems_sidechain((1, 3), hear=False)
     assert m.master is not None and len(m.stems) == 2 and len(m.silent) == 14
     assert list(m.stems)[0].startswith("Input 1 (Kick")
+
+
+def test_float_recordings_and_measured_exports(fake, tmp_path):
+    """Astra P0: a 1.32 sine must stay above 0 dBFS internally, and exports report what is IN the file."""
+    fl = fake.fl
+    t = np.arange(2 * RATE) / RATE
+    hot = np.column_stack([1.32 * np.sin(2 * np.pi * 1000 * t)] * 2)
+    clip = fl._clip(hot, "hot")
+    back, _ = sf.read(clip.path, always_2d=True)
+    assert abs(back).max() > 1.3 and clip.stats["true_peak_db"] > 2 and "warning" in clip.stats
+    from fllink.sdk import _write_audio
+    wav = _write_audio(clip, tmp_path / "hot.wav", "wav")
+    assert wav["true_peak_db"] < 0.5 < wav["source_true_peak_db"] and wav["clipped_samples"] > 0
+    mp3 = _write_audio(clip, tmp_path / "hot.mp3", "mp3")
+    assert mp3["true_peak_db"] < 1.0 and "warning" in mp3
+    with pytest.raises(FileExistsError):
+        _write_audio(clip, tmp_path / "hot.wav", "wav")
+    assert _write_audio(clip, tmp_path / "hot.wav", "wav", overwrite=True)["file"].endswith("hot.wav")
+
+
+def test_level_matched_reports_the_new_level(fake):
+    fl = fake.fl
+    t = np.arange(2 * RATE) / RATE
+    loud = fl._clip(np.column_stack([0.68 * np.sin(2 * np.pi * 1000 * t)] * 2), "loud")
+    quiet = fl._clip(np.column_stack([0.05 * np.sin(2 * np.pi * 1000 * t)] * 2), "quiet")
+    a, b = audio.level_matched([loud, quiet])
+    assert abs(a.stats["lufs"] - b.stats["lufs"]) < 0.1
+    assert abs(a.stats["lufs"] - min(quiet.stats["lufs"], -20)) < 0.1
+    assert loud.stats["lufs"] > a.stats["lufs"] + 10                     # the source keeps its own numbers
+
+
+def test_meters_leave_out_the_preroll():
+    from fllink.meters import MeterWatch
+    m = MeterWatch(None, {1: "Beat"}, ticks_per_bar=384, start=55 * 384, end=73 * 384)
+    m.sweeps = [[54.5 * 384, [[0.9, 0.9]]], [56 * 384, [[0.3, 0.3]]], [60.2 * 384, [[0.5, 0.5]]], [73.5 * 384, [[0.9, 0.9]]]]
+    r = m.result()["Beat"]
+    assert r["loudest_bar"] == 61 and r["meter_peak_db"] == round(20 * np.log10(0.5), 1)
