@@ -3,6 +3,7 @@ name = "fllink"
 version = "0.4.0"
 description = "Astra (GPT-6.3) mixt und mastert in FL Studio"
 requires-python = ">=3.11"
+license = "MIT"
 dependencies = [
   "numpy", "scipy", "soundfile", "pyloudnorm", "openai>=3",
   "soundcard>=0.4.6",

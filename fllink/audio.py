@@ -152,7 +152,7 @@ def measure(audio: "np.ndarray | str | Path | Clip", rate: int = RATE) -> dict:
     out: dict = {"seconds": round(len(x) / rate, 2)}
     meter = pyln.Meter(rate)
     loud = meter.integrated_loudness(x) if len(x) >= 0.4 * rate else -math.inf
-    out["lufs"] = round(loud, 1) if math.isfinite(loud) else None
+    out["lufs"] = round(float(loud), 1) if math.isfinite(loud) else None
     if len(x) >= 3 * rate:                                # ungated 3 s windows, once a second
         k = x.copy()
         for f in meter._filters.values():
@@ -168,7 +168,7 @@ def measure(audio: "np.ndarray | str | Path | Clip", rate: int = RATE) -> dict:
         peak = max(peak, float(np.abs(y[lead * 4: (lead + step) * 4]).max()))     # without the cut edges
     out["true_peak_db"] = round(20 * math.log10(max(peak, 1e-6)), 1)
     if out["lufs"] is not None:
-        out["peak_to_loudness"] = round(out["true_peak_db"] - out["lufs"], 1)
+        out["peak_to_loudness"] = round(float(out["true_peak_db"] - out["lufs"]), 1)
     n = 8192
     if len(x) >= n:
         win = np.hanning(n)[:, None]

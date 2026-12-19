@@ -3,18 +3,37 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
 from . import paths
 
 
+def _builtin_db() -> list[Path]:
+    """FL's own copy of the database for its native effects, inside the install folder (readable on macOS
+    even when the user's Documents are not)."""
+    roots = []
+    if os.environ.get("FLLINK_FL_DIR"):
+        roots.append(Path(os.environ["FLLINK_FL_DIR"]))
+    if sys.platform == "darwin":
+        roots += sorted(Path("/Applications").glob("FL Studio 20*.app/Contents/Resources/FL"), reverse=True)
+    elif sys.platform == "win32":
+        base = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Image-Line"
+        roots += sorted(base.glob("FL Studio*"), reverse=True)
+    return [r / "Data" / "Patches" / "Plugin database" for r in roots]
+
+
 def effects(root: Path | None = None) -> dict[str, Path]:
-    root = root or paths.plugin_db()
     found: dict[str, Path] = {}
-    for base in (root / "Effects", root / "Installed" / "Effects"):
-        for f in sorted(base.rglob("*.fst")) if base.is_dir() else ():
-            found.setdefault(f.stem, f)
+    for db in ([root] if root else [paths.plugin_db(), *_builtin_db()]):
+        for base in (db / "Effects", db / "Installed" / "Effects"):
+            try:
+                files = sorted(base.rglob("*.fst")) if base.is_dir() else ()
+            except OSError:                                  # macOS may refuse to list Documents
+                files = ()
+            for f in files:
+                found.setdefault(f.stem, f)
     return found
 
 
@@ -32,6 +51,11 @@ def find(name: str, root: Path | None = None) -> Path:
     near = [n for n in db if key in n.lower()]
     if len(near) == 1:
         return db[near[0]]
+    if not near and root is None:                          # a scanned plug-in at its usual place, even if unlistable
+        for kind in ("VST3", "VST", "AU", "CLAP"):
+            p = paths.plugin_db() / "Installed" / "Effects" / kind / f"{name.strip()}.fst"
+            if os.path.lexists(p):
+                return p
     raise ValueError(f"Effekt '{name}' ist " + (f"mehrdeutig: {near[:12]}" if near else
                      "nicht in FLs Plugin-Datenbank. Im Plugin Manager scannen oder fl.plugins('suchwort') nutzen."))
 
