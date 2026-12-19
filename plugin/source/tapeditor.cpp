@@ -393,7 +393,7 @@ public:
 		// header: state with a distinct shape per state, so it never depends on color alone (HIG Color)
 		double contact = std::max (heartbeat, state->contact.load ());
 		bool recording = state->recording.load ();
-		bool connected = t - contact < kContactSeconds;
+		bool connected = t - contact < kContactSeconds || connectorUp;   // FL spoke lately, or `fllink connect` runs
 		std::string headline;
 		CColor stateColor;
 		int shape;                                                 // 0 circle, 1 square, 2 ring
