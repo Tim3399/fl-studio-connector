@@ -76,41 +76,41 @@ def check_start() -> str:
     return ("OK: " if r["ok"] else "Achtung: ") + r["note"]
 
 
-@server.resource("fllink://project/log", name="log", title="Änderungslog des Projekts", mime_type="application/json",
+@server.resource("fllink://project/log", name="log", title="Change log of the project", mime_type="application/json",
                  description="What FLLink changed in the open project, one entry per step, oldest first.")
 def project_log() -> str:
     return json.dumps(_session()["fl"].changes.entries()[-200:], ensure_ascii=False, indent=1)
 
 
-@server.resource("fllink://docs/api", name="api", title="FLLink API und Arbeitsweise", mime_type="text/markdown",
+@server.resource("fllink://docs/api", name="api", title="FLLink API and way of working", mime_type="text/markdown",
                  description="Every object and method run_python offers, with the recommended way to mix.")
 def api_doc() -> str:
     return INSTRUCTIONS
 
 
-@server.resource("fllink://docs/effects", name="effects", title="Effekt-Befehle mit echten Einheiten",
+@server.resource("fllink://docs/effects", name="effects", title="Effect commands in real units",
                  mime_type="text/markdown", description="t.compressor(...), t.reverb(...) and the other effect commands.")
 def effects_doc() -> str:
     return reference()
 
 
-@server.resource("fllink://project/mixer", name="mixer", title="Mixer des offenen Projekts", mime_type="application/json",
+@server.resource("fllink://project/mixer", name="mixer", title="Mixer of the open project", mime_type="application/json",
                  description="Live: every used mixer track with level, pan, EQ, effects, channels and sends.")
 def mixer() -> str:
     return json.dumps(_session()["fl"].scan(), ensure_ascii=False)
 
 
-@server.resource("fllink://project/plugins", name="plugins", title="Installierte Effekte", mime_type="application/json",
+@server.resource("fllink://project/plugins", name="plugins", title="Installed effects", mime_type="application/json",
                  description="Live: effects that t.add() can load.")
 def plugins() -> str:
     return json.dumps(_session()["fl"].plugins(), ensure_ascii=False)
 
 
-@server.prompt(name="mix", title="Mix bearbeiten", description="Start a mixing task in the open FL project.")
+@server.prompt(name="mix", title="Work on the mix", description="Start a mixing task in the open FL project.")
 def mix(task: str) -> str:
-    return (f"{task}\n\nArbeite in FL Studio über das Tool run_python. Lies zuerst fllink://docs/api. "
-            "Beginne mit fl.scan() und fl.listen('full', hear=False), mach vor jeder Änderung fl.snapshot(...), "
-            "ändere wenig auf einmal und vergleiche mit fl.ab.")
+    return (f"{task}\n\nWork in FL Studio through the tool run_python. Read fllink://docs/api first. Call "
+            "check_start once, begin with fl.scan() and fl.listen('full', hear=False), take fl.snapshot(...) before "
+            "every change, change little at a time and compare with fl.ab.")
 
 
 def main() -> None:
