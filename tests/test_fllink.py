@@ -856,3 +856,83 @@ def test_project_found_after_save_new_version(fake, tmp_path, monkeypatch):
     fl._saved = []                                     # FLLink restarted: found next to a recent project
     monkeypatch.setattr("fllink.paths.recent_projects", lambda: [song])
     assert fl._project_file()[0] == new
+
+
+def test_heartbeat_survives_concurrent_reads(tmp_path):
+    """Windows report: a long job was declared dead while the connector ran. Reader and writer at the same time
+    must never see a half file, and a reader may miss single beats without giving up."""
+    import threading
+    import time
+    from fllink import connector
+    box = tmp_path / "box"
+    box.mkdir()
+    stop, bad = threading.Event(), []
+    connector._write(box / "connector.json", {"pid": 1, "time": time.time()})
+
+    def writer():
+        while not stop.is_set():
+            connector._write(box / "connector.json", {"pid": 1, "time": time.time(), "pad": "x" * 5000})
+
+    t = threading.Thread(target=writer)
+    t.start()
+    try:
+        end = time.monotonic() + 1.0
+        while time.monotonic() < end:
+            if not connector._alive(box):
+                bad.append(1)
+    finally:
+        stop.set()
+        t.join()
+    assert len(bad) == 0 or sys.platform == "win32"     # POSIX rename is atomic for readers
+
+
+def test_submit_tolerates_unreadable_heartbeat(tmp_path, monkeypatch):
+    """A few failed reads of connector.json must not end the job; only STALE seconds without a beat do."""
+    import threading
+    import time
+    from fllink import connector
+    box = tmp_path / "box"
+    for d in ("jobs", "done"):
+        (box / d).mkdir(parents=True)
+    monkeypatch.setattr(connector, "mailbox", lambda: box)
+    monkeypatch.setattr(connector, "STALE", 0.6)
+    connector._write(box / "connector.json", {"pid": 1, "time": time.time()})
+    real, calls = connector._beat, []
+
+    def flaky(b):                                        # every other read fails, as with a sharing violation
+        calls.append(1)
+        return None if len(calls) % 2 == 0 and len(calls) > 1 else real(b)
+
+    monkeypatch.setattr(connector, "_beat", flaky)
+
+    def answer():
+        for _ in range(20):                             # keep beating, then answer after 1 s
+            connector._write(box / "connector.json", {"pid": 1, "time": time.time()})
+            time.sleep(0.05)
+        job = next((box / "jobs").glob("*.py")).stem
+        (box / "done" / f"{job}.txt").write_text("done\n", encoding="utf-8")
+        (box / "done" / f"{job}.ok").touch()
+
+    t = threading.Thread(target=answer)
+    t.start()
+    text, ok = connector.submit("print(1)")
+    t.join()
+    assert ok and text == "done\n"
+
+
+def test_submit_gives_up_after_stale(tmp_path, monkeypatch):
+    import time
+    from fllink import connector
+    box = tmp_path / "box"
+    for d in ("jobs", "done"):
+        (box / d).mkdir(parents=True)
+    monkeypatch.setattr(connector, "mailbox", lambda: box)
+    monkeypatch.setattr(connector, "STALE", 0.3)
+    connector._write(box / "connector.json", {"pid": 1, "time": time.time()})
+    text, ok = connector.submit("print(1)")
+    assert not ok and "stopped" in text and not list((box / "jobs").glob("*.py"))
+
+
+def test_shims_need_two_missed_beats():
+    from fllink import connector
+    assert "miss -ge 2" in connector.SH and "$miss -ge 2" in connector.PS1

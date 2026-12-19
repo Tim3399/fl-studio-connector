@@ -86,9 +86,18 @@ def boxes() -> list[Path]:
 
 
 def _write(path: Path, data: dict) -> None:
+    """Atomic: readers see the old or the new file, never half of one. On Windows the rename fails while another
+    process has the file open (sharing violation), so it is retried briefly."""
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    for attempt in range(20):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.01)
 
 
 def _read(path: Path) -> dict | None:
@@ -98,9 +107,18 @@ def _read(path: Path) -> dict | None:
         return None
 
 
-def _alive(box: Path) -> bool:
+def _beat(box: Path) -> float | None:
+    """Time of the connector's last heartbeat, or None if the file is missing or cannot be read right now."""
     state = _read(box / "connector.json")
-    return bool(state) and time.time() - float(state.get("time", 0)) < STALE
+    try:
+        return float(state["time"]) if state else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _alive(box: Path) -> bool:
+    beat = _beat(box)
+    return beat is not None and time.time() - beat < STALE
 
 
 def running() -> bool:
@@ -126,7 +144,7 @@ box=$(cd "$(dirname "$0")" && pwd)
 id=$(date +%s)$$
 if [ "${1:--}" = "-" ]; then cat > "$box/jobs/$id.tmp"; else cat "$1" > "$box/jobs/$id.tmp" || exit 1; fi
 mv "$box/jobs/$id.tmp" "$box/jobs/$id.py"
-last=$(cat "$box/connector.json" 2>/dev/null); n=0
+last=$(cat "$box/connector.json" 2>/dev/null); n=0; miss=0
 while :; do
   for k in ok err; do
     if [ -f "$box/done/$id.$k" ]; then
@@ -137,8 +155,8 @@ while :; do
   n=$((n + 1))
   if [ $n -ge 100 ]; then
     n=0; now=$(cat "$box/connector.json" 2>/dev/null)
-    if [ -z "$now" ] || [ "$now" = "$last" ]; then rm -f "$box/jobs/$id.py"; printf '%s\n' '@@NOT_RUNNING@@'; exit 2; fi
-    last=$now
+    if [ -z "$now" ] || [ "$now" = "$last" ]; then miss=$((miss + 1)); else miss=0; last=$now; fi
+    if [ $miss -ge 2 ]; then rm -f "$box/jobs/$id.py"; printf '%s\n' '@@NOT_RUNNING@@'; exit 2; fi
   fi
   sleep 0.025
 done
@@ -154,7 +172,7 @@ $tmp = Join-Path $box "jobs\$id.tmp"
 Move-Item -LiteralPath $tmp -Destination (Join-Path $box "jobs\$id.py")
 $hb = Join-Path $box "connector.json"
 function Beat { if (Test-Path $hb) { try { [IO.File]::ReadAllText($hb) } catch { "busy" + [guid]::NewGuid() } } else { "" } }
-$last = Beat; $next = (Get-Date).AddSeconds(2.5)
+$last = Beat; $miss = 0; $next = (Get-Date).AddSeconds(2.5)
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 while ($true) {
   foreach ($k in "ok", "err") {
@@ -168,11 +186,12 @@ while ($true) {
   }
   if ((Get-Date) -ge $next) {
     $now = Beat
-    if (-not $now -or $now -eq $last) {
+    if (-not $now -or $now -eq $last) { $miss++ } else { $miss = 0; $last = $now }
+    if ($miss -ge 2) {
       Remove-Item -LiteralPath (Join-Path $box "jobs\$id.py") -ErrorAction SilentlyContinue
       Write-Output '@@NOT_RUNNING@@'; exit 2
     }
-    $last = $now; $next = (Get-Date).AddSeconds(2.5)
+    $next = (Get-Date).AddSeconds(2.5)
   }
   Start-Sleep -Milliseconds 25
 }
@@ -228,7 +247,7 @@ def submit(code: str, purpose: str = "", source: str = "exec", timeout: float | 
     tmp = box / "jobs" / f"{job}.tmp"
     tmp.write_text(head + code, encoding="utf-8")
     os.replace(tmp, box / "jobs" / f"{job}.py")
-    start = time.monotonic()
+    start = last_ok = time.monotonic()                      # when the connector last looked alive
     while True:
         for mark, ok in (("ok", True), ("err", False)):
             if (box / "done" / f"{job}.{mark}").exists():
@@ -236,8 +255,10 @@ def submit(code: str, purpose: str = "", source: str = "exec", timeout: float | 
                 (box / "done" / f"{job}.txt").unlink(missing_ok=True)
                 (box / "done" / f"{job}.{mark}").unlink(missing_ok=True)
                 return text, ok
-        if not running():
-            (box / "jobs" / f"{job}.py").unlink(missing_ok=True)
+        if _alive(box):
+            last_ok = time.monotonic()
+        elif time.monotonic() - last_ok >= STALE:           # one unreadable heartbeat (Windows: file being replaced)
+            (box / "jobs" / f"{job}.py").unlink(missing_ok=True)   # is no reason; only STALE seconds without one
             return "The FLLink connector stopped before the script finished. " + NOT_RUNNING, False
         if timeout is not None and time.monotonic() - start > timeout:
             return "No answer from the FLLink connector in time.", False
@@ -303,12 +324,11 @@ def serve(fl=None, once: bool = False) -> None:
     def heartbeat():                                         # also during a long recording
         while not stop.is_set():
             beat = {"pid": os.getpid(), "time": time.time(), "jobs": str(served[0] / "jobs")}
-            for state in states:
+            for state in (*states, seen):
                 try:
                     _write(state, beat)
-                except OSError:                              # a workspace that went away
-                    pass
-            _write(seen, beat)
+                except Exception:                            # a workspace that went away, a file held open:
+                    pass                                     # never let the heartbeat thread die
             stop.wait(BEAT)
 
     threading.Thread(target=heartbeat, daemon=True).start()
