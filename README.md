@@ -367,3 +367,9 @@ MIT, see [LICENSE](LICENSE).
   is tested and ready to install.
 - Next version: create `int-<next>` from `main` and raise `__version__` in its first commit.
 
+## Contributors
+
+- **Tim** ([@Tim3399](https://github.com/Tim3399)): creator and maintainer; product direction, design decisions and
+  live testing in FL Studio on macOS and Windows.
+
+FLLink is released under the [MIT License](LICENSE).
