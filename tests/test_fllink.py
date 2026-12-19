@@ -423,7 +423,7 @@ def test_mcp_server(fake):
     mcp_server._env.clear()
     mcp_server._env.update(fl=fake.fl, measure=audio.measure, difference=audio.difference, np=np)
     tools = asyncio.run(mcp_server.server.list_tools())
-    assert [t.name for t in tools] == ["run_python", "check_start"]
+    assert [t.name for t in tools] == ["run_python", "check_start", "search_knowledge"]
     out = mcp_server.run_python("Spuren zeigen", "rows = fl.scan()\n[r['name'] for r in rows]")
     assert '"Vocals"' in out[0]
     out = mcp_server.run_python("Hören", "c = fl.listen((1, 2), hear=True)")
@@ -580,9 +580,11 @@ def test_exec_runs_a_whole_script(fake, monkeypatch, capsys):
     assert e["source"] == "exec" and {n for n, _ in e["changes"]} >= {"mixer.setTrackVolume", "mixer.setTrackName"}
 
 
-def test_docs_write_agents_file(tmp_path, capsys):
-    from fllink import cli
+def test_docs_write_agents_file(tmp_path, capsys, monkeypatch):
+    from fllink import cli, connector
+    monkeypatch.setenv('FLLINK_SESSION', str(tmp_path / 'session'))
     cli.main(["docs", "--write", str(tmp_path)])
+    assert connector.workspaces() == [tmp_path.resolve()]
     text = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
     assert "fllink exec" in text and "fl.multitrack" in text
 
