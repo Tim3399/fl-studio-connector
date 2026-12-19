@@ -85,11 +85,11 @@ class ChangeLog:
     # ---- storage ----
     def project_id(self) -> str:
         """The id the FLLink Tap on the master keeps in the project."""
-        from .tap import NAME
+        from .tap import TAPS
         self._busy = True
         try:
             for s in self.fl.bridge.call("link.slots", 0):
-                if s["plugin"] == NAME:
+                if s["plugin"] in TAPS:
                     shown = self.fl.bridge.call("link.param", PROJECT_PARAM, 0, s["slot"])[3]
                     if shown and re.fullmatch(r"[0-9a-f]{16}", str(shown).strip()):
                         return str(shown).strip()

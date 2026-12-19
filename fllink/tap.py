@@ -256,12 +256,29 @@ class PluginTap:
             ("plugins.setParamValue", [take / 9999, TAKE, t, s, 0, False]),
             ("plugins.setParamValue", [t / 999, TRACK, t, s, 0, False]))])
         b.batch([("plugins.setParamValue", [1.0, RECORD, t, s, 0, False]) for t, s in slots.items()])
+        session = self.fl.info().get("session")
         try:
             start()
             time.sleep(seconds)
         finally:
-            b.batch([("plugins.setParamValue", [0.0, RECORD, t, s, 0, False]) for t, s in slots.items()])
+            self._disarm(slots, session)
         return {t: self._read(d / f"take{take}-track{t}", seconds)[:, :2] for t in slots}
+
+    def _disarm(self, slots: dict[int, int], session) -> None:
+        """Stop the taps, but only if FL still has the same project and the taps where they were: after a project
+        was opened during the recording, these slots belong to another project and must not be touched."""
+        b = self.fl.bridge
+        try:
+            now = b.batch([("link.info", [])] + [("link.slots", [t]) for t in slots])
+        except Exception as e:
+            raise RuntimeError(f"FL did not answer at the end of the recording ({e}). Recording discarded.") from None
+        moved = [t for t, rack in zip(slots, now[1:])
+                 if not any(r["slot"] == slots[t] and r["plugin"] in TAPS for r in rack)]
+        if now[0].get("session") != session or moved:
+            raise RuntimeError("FL's project or FLLink Tap changed during the recording (a project was opened or the "
+                               "plug-in moved). Recording discarded; nothing was sent to the slots of the new project. "
+                               "Scan again (fl.scan()) before the next step.")
+        b.batch([("plugins.setParamValue", [0.0, RECORD, t, s, 0, False]) for t, s in slots.items()])
 
     def record_stems(self, seconds: float, start) -> dict[int, np.ndarray]:
         """FLLink Stems in the master's last slot: {0: master, 1..16: its aux inputs} from ONE playback.
@@ -278,11 +295,12 @@ class PluginTap:
         b.batch([("plugins.setParamValue", [take / 9999, TAKE, 0, slot, 0, False]),
                  ("plugins.setParamValue", [0.0, TRACK, 0, slot, 0, False])])
         b.call("plugins.setParamValue", 1.0, RECORD, 0, slot, 0, False)
+        session = self.fl.info().get("session")
         try:
             start()
             time.sleep(seconds)
         finally:
-            b.call("plugins.setParamValue", 0.0, RECORD, 0, slot, 0, False)
+            self._disarm({0: slot}, session)
         x = self._read(d / f"take{take}-track0", seconds)
         return {n: x[:, 2 * n: 2 * n + 2] for n in range(x.shape[1] // 2)}
 

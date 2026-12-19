@@ -55,6 +55,8 @@ def run_python(purpose: str, code: str) -> list:
     fl = env["fl"]
     with fl.changes.action("mcp", purpose, code):
         out: list = [run_code(code, env)]
+    from .connector import _project_line
+    out.insert(0, _project_line(fl))
     for item in drain(fl):
         out.append(describe(item))
         if not isinstance(item, str) and os.environ.get("FLLINK_MCP_AUDIO") == "1":

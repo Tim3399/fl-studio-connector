@@ -739,6 +739,20 @@ class FL(ProjectCommands):
             raise ValueError(f"Projektdatei zu {title!r} nicht gefunden. Projekt speichern oder file='...' angeben.")
         return file, bool(i.get("unsaved"))
 
+    def project_header(self) -> str:
+        """One line naming the project FL has open: file, FLLink Tap's project id, unsaved changes. Every exec and
+        run_python answer starts with it, so the model always knows which project it worked on."""
+        try:
+            file, unsaved = self._project_file()
+            name = file.name
+        except Exception:
+            name, unsaved = None, bool(self.info().get("unsaved"))
+        pid = self.changes.project_id()
+        parts = [name or "file unknown (not saved yet, or not found)", f"id {pid}"]
+        if unsaved:
+            parts.append("unsaved changes")
+        return "[FL project: " + " · ".join(parts) + "]"
+
     # ---- saving ----
     def save_new_version(self, timeout: float = 30) -> dict:
         """FL's "Save new version": writes the project to a NEW file next to the current one (FL numbers it, such as
