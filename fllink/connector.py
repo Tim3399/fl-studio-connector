@@ -249,7 +249,8 @@ def run(fl, env: dict, code: str, purpose: str = "", source: str = "exec") -> tu
     import numpy as np
     from . import audio, guide
     if "fl" not in env:
-        env.update(fl=fl, measure=audio.measure, difference=audio.difference, np=np)
+        from .knowledge import ask
+        env.update(fl=fl, measure=audio.measure, difference=audio.difference, np=np, knowledge=ask)
     with fl.changes.action(source, purpose, code):
         out = guide.run_code(code, env)
     parts = [out] + [guide.describe(item) for item in guide.drain(fl)]

@@ -16,7 +16,7 @@ from mcp.server.mcpserver import Audio, MCPServer
 from . import audio
 from .guide import INSTRUCTIONS, describe, drain, run_code
 from .effects import reference
-from .knowledge import TOPICS, search
+from .knowledge import TOPICS, ask, search
 
 GUIDE = """FLLink controls the FL Studio project that is open on this computer.
 If you can run shell commands, prefer `fllink exec` (a whole script per call; `fllink docs` prints the API):
@@ -39,7 +39,7 @@ def _session() -> dict:
     """Connect to FL on first use, so the server starts even while FL is closed."""
     if "fl" not in _env:
         from .sdk import FL
-        _env.update(fl=FL(), measure=audio.measure, difference=audio.difference, np=np)
+        _env.update(fl=FL(), measure=audio.measure, difference=audio.difference, np=np, knowledge=ask)
     return _env
 
 
@@ -79,11 +79,7 @@ def check_start() -> str:
 @server.tool(description="Search English mixing and mastering articles with English or German terms. Empty query lists "
                          "topics. Pass a topic slug to read its full article. Works offline without FL Studio.")
 def search_knowledge(query: str = "") -> str:
-    slug = query.strip().lower().removeprefix("fllink://knowledge/")
-    if slug in TOPICS:
-        title, body = TOPICS[slug]
-        return f"# {title}\n\n{body}"
-    return search(query)
+    return ask(query)
 
 
 @server.resource("fllink://knowledge/index", name="knowledge-index", title="Mixing and mastering topics",
