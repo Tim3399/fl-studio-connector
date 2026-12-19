@@ -111,7 +111,7 @@ while ($true) {
     $now = Beat
     if (-not $now -or $now -eq $last) {
       Remove-Item -LiteralPath (Join-Path $box "jobs\$id.py") -ErrorAction SilentlyContinue
-      Write-Output "@@NOT_RUNNING@@"; exit 2
+      Write-Output '@@NOT_RUNNING@@'; exit 2
     }
     $last = $now; $next = (Get-Date).AddSeconds(2.5)
   }
@@ -176,7 +176,8 @@ def run(fl, env: dict, code: str, purpose: str = "", source: str = "exec") -> tu
     with fl.changes.action(source, purpose, code):
         out = guide.run_code(code, env)
     parts = [out] + [guide.describe(item) for item in guide.drain(fl)]
-    return "\n".join(p.rstrip("\n") for p in parts), not out.startswith("Traceback")
+    # run_code prints the traceback after whatever the script printed before it failed
+    return "\n".join(p.rstrip("\n") for p in parts), "Traceback (most recent call last):" not in out
 
 
 def serve(fl=None, once: bool = False) -> None:
