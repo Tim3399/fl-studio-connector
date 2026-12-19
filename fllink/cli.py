@@ -65,6 +65,10 @@ def learn(fl: FL, first_track: int) -> Path:
     return path
 
 
+def _fail(text: str):
+    raise RuntimeError(text)
+
+
 def doctor(fl: FL) -> None:
     def step(name, fn):
         try:
@@ -80,7 +84,7 @@ def doctor(fl: FL) -> None:
     print(f"{'FEHLT ' if missing else 'OK    '}  FL-Effekte für die Befehle: {missing or 'alle da'}")
     if step("Verbindung zu FL", lambda: {k: fl.info()[k] for k in ("api", "tempo", "song_bars")}):
         step("Mixer lesen", lambda: [t["name"] for t in fl.scan()])
-        step("FLLink Tap im Master", lambda: fl.ensure_tap()["note"])
+        step("FLLink Tap im Master", lambda: (lambda r: r["note"] if r["ok"] else _fail(r["note"]))(fl.ensure_tap()))
         step("2 Takte aufnehmen", lambda: fl.listen(bars=(1, 3), hear=False).stats)
 
 
@@ -183,10 +187,7 @@ def _command(fl: FL, a) -> None:
         doctor(fl)
     elif a.cmd == "check":
         r = fl.ensure_tap(int(a.track) if a.track.isdigit() else a.track)
-        print(("OK      " if r["ok"] else "ACHTUNG ") + r["note"])
-        if r.get("after"):
-            print(f"        Dahinter, fehlt in der Aufnahme: {', '.join(r['after'])}. FLLink Tap einmal von Hand "
-                  "in den letzten Slot ziehen.")
+        print(("OK      " if r["ok"] else "WARNING ") + r["note"])
     elif a.cmd == "scan":
         for t in fl.scan():
             vol = f"{t['volume_db']:.1f}" if t['volume_db'] is not None else "?"

@@ -61,7 +61,7 @@ def run_python(purpose: str, code: str) -> list:
 
 
 @server.tool(description="Start check, call it once before listening: puts the FLLink Tap plug-in, which records "
-                         "inside FL, into the LAST effect slot of the master so it hears every effect, without moving "
+                         "inside FL, behind every effect of the master (last slot), without moving "
                          "the user's plug-ins. Same as fl.ensure_tap() in run_python.")
 def check_start() -> str:
     try:
@@ -70,7 +70,7 @@ def check_start() -> str:
             r = fl.ensure_tap()
     except Exception as e:
         return f"FLLink ist nicht verbunden: {e}"
-    return ("OK: " if r["ok"] else "Achtung: ") + r["note"]
+    return ("OK: " if r["ok"] else "Not ready: ") + r["note"]
 
 
 @server.resource("fllink://project/log", name="log", title="Change log of the project", mime_type="application/json",
