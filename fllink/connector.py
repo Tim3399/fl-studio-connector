@@ -22,12 +22,67 @@ BEAT = 1.0                  # the connector writes its heartbeat this often
 STALE = 5.0                 # without a heartbeat for this long it counts as gone
 
 
-def mailbox() -> Path:
-    """Per user: macOS's TMPDIR and Windows' %TEMP% belong to the user alone, and sandboxes may write there."""
-    d = Path(os.environ.get("FLLINK_MAILBOX") or Path(tempfile.gettempdir()) / "fllink")
+WORKSPACE_BOX = ".fllink"     # a mailbox inside an agent's working folder, made by `fllink docs --write DIR`
+
+
+def _ensure(d: Path) -> Path:
     (d / "jobs").mkdir(parents=True, exist_ok=True)
     (d / "done").mkdir(parents=True, exist_ok=True)
     return d
+
+
+def temp_mailbox() -> Path:
+    """Per user: macOS's TMPDIR and Windows' %TEMP% belong to the user alone, and sandboxes may write there."""
+    return _ensure(Path(os.environ.get("FLLINK_MAILBOX") or Path(tempfile.gettempdir()) / "fllink"))
+
+
+def _registry() -> Path:
+    from . import paths
+    return paths.session_dir() / "workspaces.json"
+
+
+def workspaces() -> list[Path]:
+    """Agent folders registered by `fllink docs --write`; the connector serves a mailbox in each."""
+    try:
+        found = [Path(p) for p in json.loads(_registry().read_text(encoding="utf-8"))]
+    except (OSError, ValueError, TypeError):
+        return []
+    return [p for p in found if p.is_dir()]
+
+
+def add_workspace(folder: Path) -> Path:
+    """Give an agent's working folder its own mailbox, DIR/.fllink. A sandbox may always write its working folder,
+    while its temp folder can differ per command (seen in the ChatGPT app's sandbox on Windows)."""
+    folder = folder.expanduser().resolve()
+    box = _ensure(folder / WORKSPACE_BOX)
+    write_shims(box)
+    known = [str(p) for p in workspaces()]
+    if str(folder) not in known:
+        _registry().write_text(json.dumps(known + [str(folder)], ensure_ascii=False), encoding="utf-8")
+    return box
+
+
+def mailbox() -> Path:
+    """The mailbox a client should use: the nearest DIR/.fllink above the current folder whose connector is alive,
+    else the temp one."""
+    if not os.environ.get("FLLINK_MAILBOX"):
+        here = Path.cwd()
+        for d in (here, *here.parents):
+            box = d / WORKSPACE_BOX
+            if _alive(box):
+                return box
+    return temp_mailbox()
+
+
+def boxes() -> list[Path]:
+    """Every mailbox the connector serves."""
+    found = [temp_mailbox()]
+    for folder in workspaces():
+        try:
+            found.append(_ensure(folder / WORKSPACE_BOX))
+        except OSError:
+            pass
+    return found
 
 
 def _write(path: Path, data: dict) -> None:
@@ -43,9 +98,13 @@ def _read(path: Path) -> dict | None:
         return None
 
 
-def running() -> bool:
-    state = _read(mailbox() / "connector.json")
+def _alive(box: Path) -> bool:
+    state = _read(box / "connector.json")
     return bool(state) and time.time() - float(state.get("time", 0)) < STALE
+
+
+def running() -> bool:
+    return _alive(mailbox())
 
 
 def needed() -> bool:
@@ -85,7 +144,7 @@ while :; do
 done
 """
 
-PS1 = r"""# FLLink: send a script to `fllink connect`. Usage: & "$env:TEMP\fllink\exec.cmd" script.py
+PS1 = r"""# FLLink: send a script to `fllink connect`. Usage: & ".fllink\exec.cmd" script.py (or the one in %TEMP%\fllink)
 param([string]$File = "-")
 $box = Split-Path -Parent $MyInvocation.MyCommand.Path
 $code = if ($File -eq "-") { [Console]::In.ReadToEnd() } else { [IO.File]::ReadAllText((Resolve-Path $File)) }
@@ -201,13 +260,14 @@ def run(fl, env: dict, code: str, purpose: str = "", source: str = "exec") -> tu
 def serve(fl=None, once: bool = False) -> None:
     """The connector loop. Jobs run one after another, oldest first."""
     from .sdk import FL
-    box = mailbox()
-    state = box / "connector.json"
-    other = _read(state)
-    if running() and other and other.get("pid") != os.getpid():
+    served = boxes()
+    states = [b / "connector.json" for b in served]
+    other = _read(states[0])
+    if _alive(served[0]) and other and other.get("pid") != os.getpid():
         raise SystemExit(f"FLLink connector already runs (process {other.get('pid')}).")
     fl = fl or FL()
-    write_shims(box)
+    for b in served:
+        write_shims(b)
     launcher()
     env: dict = {}
     try:
@@ -215,6 +275,8 @@ def serve(fl=None, once: bool = False) -> None:
         print(f"FLLink connector: connected to FL (script v{info.get('script', '?')}).", flush=True)
     except Exception as e:                                    # FL not started yet: serve anyway, each job tries again
         print(f"FLLink connector: FL does not answer yet ({e}). Scripts will try again when they come.", flush=True)
+    for b in served[1:]:
+        print(f"Also serving {b}", flush=True)
     print("Leave this window open; Ctrl+C ends it.", flush=True)
     import signal
     import threading
@@ -232,16 +294,26 @@ def serve(fl=None, once: bool = False) -> None:
 
     def heartbeat():                                         # also during a long recording
         while not stop.is_set():
-            beat = {"pid": os.getpid(), "time": time.time(), "jobs": str(box / "jobs")}
-            _write(state, beat)
+            beat = {"pid": os.getpid(), "time": time.time(), "jobs": str(served[0] / "jobs")}
+            for state in states:
+                try:
+                    _write(state, beat)
+                except OSError:                              # a workspace that went away
+                    pass
             _write(seen, beat)
             stop.wait(BEAT)
 
     threading.Thread(target=heartbeat, daemon=True).start()
     try:
         while True:
-            jobs = sorted((box / "jobs").glob("*.py"), key=lambda p: p.stat().st_mtime)
-            for path in jobs:
+            jobs = []
+            for b in served:
+                try:
+                    jobs += [(p.stat().st_mtime, p) for p in (b / "jobs").glob("*.py")]
+                except OSError:
+                    pass
+            for _, path in sorted(jobs):
+                box = path.parent.parent
                 try:
                     code = path.read_text(encoding="utf-8-sig")
                 except OSError:                              # still being written or already gone
@@ -263,7 +335,7 @@ def serve(fl=None, once: bool = False) -> None:
         pass
     finally:
         stop.set()
-        for f in (state, seen):
+        for f in (*states, seen):
             if (_read(f) or {}).get("pid") == os.getpid():
                 f.unlink(missing_ok=True)
         print("FLLink connector stopped.", flush=True)

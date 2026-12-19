@@ -108,7 +108,10 @@ sh "$TMPDIR/fllink/exec.sh" script.py          macOS
 ```
 
 Give the app a project folder and put the guide there: `fllink docs --write <folder>` writes `AGENTS.md`, which Codex
-and the ChatGPT app read by themselves.
+and the ChatGPT app read by themselves, and a mailbox `<folder>/.fllink` that the connector serves from its next start.
+The model then uses `sh .fllink/exec.sh script.py` or `& .\.fllink\exec.cmd script.py`, relative to its folder. This is
+the reliable way: a sandbox may always write its own folder, while the ChatGPT app's sandbox on Windows gives every
+command its own temp folder.
 
 **Claude Code, Cursor and other coding agents** run commands directly: point them at `fllink docs` (or put the
 `AGENTS.md` into the folder they work in) and let them use `fllink exec`. No MCP needed.
