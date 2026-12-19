@@ -146,7 +146,7 @@ jobs:
           pkg="FLLink-$VERSION-${{ matrix.label }}"
           mkdir -p "out/$pkg"
           cp -R "$BUNDLE" "out/$pkg/FLLinkTap.vst3"
-          cp "dist/fllink-$VERSION-py3-none-any.whl" docs/INSTALL.md LICENSE "out/$pkg/"
+          cp "dist/fllink-$VERSION-py3-none-any.whl" docs/INSTALL.md LICENSE NOTICE "out/$pkg/"
           echo "PKG=$pkg" >> "$GITHUB_ENV"
       - name: Install from the package into a clean environment
         run: |

@@ -373,3 +373,8 @@ MIT, see [LICENSE](LICENSE).
   live testing in FL Studio on macOS and Windows.
 
 FLLink is released under the [MIT License](LICENSE).
+
+## Contact
+
+- Questions, requests and contributions: [git@timratermann.de](mailto:git@timratermann.de), or an issue on GitHub.
+- Licensing: [licensing@timratermann.de](mailto:licensing@timratermann.de).
