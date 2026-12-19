@@ -52,6 +52,7 @@ p.write("Piano", [("C5", 0, 1), ("E5", 0, 1, 0.7)])   (pitch, start, length, vel
                                                replaces the channel's notes in this pattern, replace=False adds
 p.read("Piano")                                notes as dicts; change them and write them back
 fl.playlist_track(1).mute(); fl.marker(17, "Drop"); fl.select((17, 25)); fl.play(17); fl.stop()
+fl.ensure_tap()                   start check: FLLink Tap (records inside FL) into the master's last slot; listen does it too
 c = fl.listen(bars=(17, 25))      plays and records that range; you HEAR it after the call returns
 c = fl.listen("full")             the whole song, in real time
 c = fl.listen(bars=(17,25), solo="Vocals")     one track alone

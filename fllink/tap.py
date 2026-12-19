@@ -72,6 +72,80 @@ def install(bundle: Path | None = None) -> Path:
     return target
 
 
+# ---- start check ----
+
+def ensure(fl, track: int = 0) -> dict:
+    """Put FLLink Tap into the LAST effect slot of a mixer track (slot 10 on the master in FL 26.1), so it hears
+    every effect before it, without moving any of the user's plug-ins.
+
+    FL 2026 can load an effect into a given slot (its module ilmcp, which FL's own assistant uses). Scripts still
+    cannot move a plug-in to another slot, so:
+      - the last slot is free: the tap goes there; an older tap in another slot is removed (it holds no settings),
+      - the last slot holds another plug-in: the tap goes into the highest free slot and `after` names the
+        plug-ins behind it, whose effect the recording misses (moving them would lose their settings),
+      - every slot is full: nothing is loaded.
+    Older FL versions only load into the next free slot; the result then says so as well.
+    Returns {"ok", "slot" (0-based or None), "visual" (1-based), "action", "after", "note"}."""
+    b = fl.bridge
+    i = fl.info()
+    count = i.get("slots") or 10
+    last = count - 1
+    placed = bool(i.get("place"))
+    rack = {s["slot"]: s["plugin"] for s in b.call("link.slots", track)}
+    taps = sorted(s for s, name in rack.items() if name == NAME)
+    where = "Master" if track == 0 else f"Insert {track}"
+
+    def result(slot, action, note):
+        after = [rack[s] for s in sorted(rack) if slot is not None and s > slot and rack[s] != NAME]
+        ok = slot is not None and not after
+        return {"ok": ok, "slot": slot, "visual": None if slot is None else slot + 1, "action": action,
+                "after": after, "note": note}
+
+    def wait(slot):
+        for _ in range(40):                       # large plug-ins take a moment to appear
+            now = {s["slot"]: s["plugin"] for s in b.call("link.slots", track)}
+            if now.get(slot) == NAME:
+                rack.clear(); rack.update(now)
+                return True
+            time.sleep(0.25)
+        return False
+
+    if last in taps:
+        return result(last, "ok", f"{NAME} sitzt schon im letzten Slot ({last + 1}) von {where}.")
+    free = [s for s in range(count) if s not in rack]
+    if not placed:
+        if taps:
+            return result(taps[-1], "old_fl", f"{NAME} sitzt in Slot {taps[-1] + 1} von {where}. Dieses FL kann "
+                                               "Plugins nicht gezielt platzieren.")
+        if not free:
+            return result(None, "full", f"Alle {count} Slots von {where} sind belegt. Einen freimachen, dann neu prüfen.")
+        found = fl.track(track).add(NAME).slot
+        rack[found] = NAME
+        return result(found, "added", f"{NAME} in Slot {found + 1} von {where} geladen (nächster freier Slot; "
+                                      "dieses FL kann Plugins nicht gezielt platzieren).")
+    target = last if last not in rack else (free[-1] if free else None)
+    if target is None:
+        if taps:
+            return result(taps[-1], "full", f"Alle Slots von {where} sind belegt, {NAME} sitzt in Slot {taps[-1] + 1}.")
+        return result(None, "full", f"Alle {count} Slots von {where} sind belegt. Einen freimachen, dann neu prüfen.")
+    if taps and taps[-1] > target:
+        target = taps[-1]                          # the existing tap already sits further back
+        return result(target, "ok", f"{NAME} sitzt in Slot {target + 1} von {where}; Slot {last + 1} ist belegt.")
+    b.call("link.place", NAME, track, target, timeout=60)
+    if not wait(target):
+        return result(taps[-1] if taps else None, "failed",
+                      f"FL hat {NAME} nicht geladen. `fllink install-plugin` ausführen und in FL im Plugin Manager "
+                      "nach neuen Plugins suchen.")
+    for old in taps:                               # an older tap further up the chain: ours, no settings
+        b.call("link.clear", track, old, NAME)
+        rack.pop(old, None)
+    moved = f", alter Tap aus Slot {', '.join(str(t + 1) for t in taps)} entfernt" if taps else ""
+    if target == last:
+        return result(target, "placed", f"{NAME} in den letzten Slot ({last + 1}) von {where} gesetzt{moved}.")
+    return result(target, "placed", f"Slot {last + 1} von {where} ist belegt. {NAME} sitzt in Slot {target + 1}{moved}. "
+                                    "Was danach kommt, fehlt in der Aufnahme.")
+
+
 # ---- recording ----
 
 class PluginTap:
@@ -81,25 +155,17 @@ class PluginTap:
 
     def __init__(self, fl):
         self.fl = fl
-        self._slot: int | None = None
+        self._slots: dict[int, int] = {}
 
     def slot(self, track: int = 0) -> int:
-        """Slot of the tap on a track, loaded on first use. Skripte cannot remove plug-ins, so it stays."""
-        if track == 0 and self._slot is not None:
-            return self._slot
-        for s in self.fl.bridge.call("link.slots", track):
-            if s["plugin"] == NAME:
-                found = s["slot"]
-                break
-        else:
-            try:
-                found = self.fl.track(track).add(NAME).slot
-            except Exception as e:
-                raise RuntimeError(f"{NAME} lässt sich nicht laden: {e}. Einmal `fllink install-plugin` ausführen und in FL "
-                                   "im Plugin Manager nach neuen Plugins suchen.") from e
-        if track == 0:
-            self._slot = found
-        return found
+        """Slot of the tap on a track. ensure() puts it into the last slot on first use."""
+        if track in self._slots:
+            return self._slots[track]
+        found = ensure(self.fl, track)
+        if found["slot"] is None:
+            raise RuntimeError(found["note"])
+        self._slots[track] = found["slot"]
+        return found["slot"]
 
     def record(self, seconds: float, start) -> np.ndarray:
         return self.record_tracks([0], seconds, start)[0]

@@ -78,6 +78,7 @@ def doctor(fl: FL) -> None:
     print(f"{'FEHLT ' if missing else 'OK    '}  FL-Effekte für die Befehle: {missing or 'alle da'}")
     if step("Verbindung zu FL", lambda: {k: fl.info()[k] for k in ("api", "tempo", "song_bars")}):
         step("Mixer lesen", lambda: [t["name"] for t in fl.scan()])
+        step("FLLink Tap im Master", lambda: fl.ensure_tap()["note"])
         step("2 Takte aufnehmen", lambda: fl.listen(bars=(1, 3), hear=False).stats)
 
 
@@ -103,6 +104,8 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("install-plugin", help="Plugin FLLink Tap bauen und installieren")
     s.add_argument("--rebuild", action="store_true")
     sub.add_parser("doctor", help="Verbindung, Plugins und Aufnahme prüfen")
+    s = sub.add_parser("check", help="Startcheck: FLLink Tap in den letzten Slot des Masters setzen")
+    s.add_argument("track", nargs="?", default="0")
     sub.add_parser("scan", help="Mixer anzeigen")
     s = sub.add_parser("learn", help="Alle Effekte einmal laden und ihre Parameter notieren (nur in einem leeren Projekt)")
     s.add_argument("--track", type=int, default=20, help="erste freie Mixer-Spur")
@@ -137,6 +140,9 @@ def main(argv: list[str] | None = None) -> None:
         print(score.load(a.file, bars) if a.file else fl.notes(bars))
     elif a.cmd == "doctor":
         doctor(fl)
+    elif a.cmd == "check":
+        r = fl.ensure_tap(int(a.track) if a.track.isdigit() else a.track)
+        print(("OK      " if r["ok"] else "ACHTUNG ") + r["note"])
     elif a.cmd == "scan":
         for t in fl.scan():
             print(f"{t['index']:>3} {t['name']:<24} {t['volume_db'] if t['volume_db'] is not None else '?':>7} dB  {[f['plugin'] for f in t['fx']]}")
