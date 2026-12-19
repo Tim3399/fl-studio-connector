@@ -719,19 +719,30 @@ def test_solo_stems_take_master_effects_out_and_back(fake):
     assert f.fx[0][0].mix == 1.0 and f.fx[0][last].mix == 1.0
 
 
-def test_save_new_version_returns_checked_path(fake, tmp_path, monkeypatch):
+def test_save_only_main_or_int(fake, tmp_path, monkeypatch):
+    """Tim: at most the main project and one <name>_int.flp; FLLink never creates numbered copies."""
     song = tmp_path / "songs" / "Song.flp"
     song.parent.mkdir()
     song.write_bytes(b"FLhd old")
     fake.project = song
     monkeypatch.setenv("FLLINK_PROJECT", str(song))
-    got = fake.fl.save_new_version(timeout=3)
-    assert got["path"].endswith("Song_2.flp") and got["previous"] == str(song) and song.read_bytes() == b"FLhd old"
-    assert fake.fl.save_new_version(timeout=3)["path"].endswith("Song_3.flp")
-    assert fake.fl.save(timeout=3)["path"] == str(song) and song.read_bytes() == b"FLhd saved"
+    with pytest.raises(Exception, match="numbered project versions"):
+        fake.fl.save_new_version(timeout=1)
+    got = fake.fl.save(timeout=3)
+    assert got["path"] == str(song) and got["project"] == "main" and song.read_bytes() == b"FLhd saved"
+    use = fake.fl.use_int_project()
+    assert not use["ok"] and "Song_int.flp" in use["ask_user"] and "Save as" in use["ask_user"]
+    integ = song.with_name("Song_int.flp")
+    integ.write_bytes(b"FLhd")
+    assert "File > Open" in fake.fl.use_int_project()["ask_user"]
+    fake.project = integ
+    monkeypatch.setenv("FLLINK_PROJECT", str(integ))
+    assert fake.fl.use_int_project()["ok"] and fake.fl.project_files()["main"] == str(song)
+    assert fake.fl.save(timeout=3)["project"] == "int" and integ.read_bytes() == b"FLhd saved"
+    assert sorted(f.name for f in song.parent.glob("*.flp")) == ["Song.flp", "Song_int.flp"]
     monkeypatch.setenv("FLLINK_PROJECT", str(tmp_path / "missing.flp"))
     with pytest.raises(Exception, match="save the project once"):
-        fake.fl.save_new_version(timeout=1)
+        fake.fl.save(timeout=1)
 
 
 def test_plugin_classes_and_registry(fake):
@@ -841,22 +852,23 @@ def test_answers_name_the_project_and_project_switch_aborts(fake, monkeypatch, t
         rec.record_tracks([0], 0.01, reopen)
 
 
-def test_project_found_after_save_new_version(fake, tmp_path, monkeypatch):
-    """Windows: a version saved by FLLink is not in FL's recent files yet; the project line must still name it."""
+def test_project_found_after_save(fake, tmp_path, monkeypatch):
+    """Windows: the project line must name a file FLLink saved even when FL's recent list does not have it yet."""
     fl, f = fake.fl, fake
-    song = tmp_path / "elsewhere" / "Mix_v01.flp"
+    song = tmp_path / "elsewhere" / "Mix_v01_int.flp"
     song.parent.mkdir()
     song.write_bytes(b"FLhd")
     f.project = song
     monkeypatch.setenv("FLLINK_PROJECT", str(song))
-    new = Path(fl.save_new_version(timeout=3)["path"])
+    fl.save(timeout=3)
     monkeypatch.delenv("FLLINK_PROJECT")
-    f.title = f"{new.name} - FL Studio 2026"
-    assert fl._project_file()[0] == new and new.name in fl.project_header()
+    f.title = f"{song.name} - FL Studio 2026"
+    assert fl._project_file()[0] == song and song.name in fl.project_header()
     fl._saved = []                                     # FLLink restarted: found next to a recent project
-    monkeypatch.setattr("fllink.paths.recent_projects", lambda: [song])
-    assert fl._project_file()[0] == new
-
+    main = song.with_name("Mix_v01.flp")
+    main.write_bytes(b"FLhd")
+    monkeypatch.setattr("fllink.paths.recent_projects", lambda: [main])
+    assert fl._project_file()[0] == song
 
 def test_heartbeat_survives_concurrent_reads(tmp_path):
     """Windows report: a long job was declared dead while the connector ran. Reader and writer at the same time
