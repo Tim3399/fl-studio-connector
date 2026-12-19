@@ -9,16 +9,29 @@ from .sdk import FL
 
 
 def install() -> Path:
-    folder = paths.script_dir()
-    if not paths.user_data().is_dir():
-        raise SystemExit(f"FLs Datenordner fehlt: {paths.user_data()}. FL einmal starten oder FLLINK_USER_DATA setzen.")
-    folder.mkdir(parents=True, exist_ok=True)
-    paths.piano_roll_dir().mkdir(parents=True, exist_ok=True)
+    """Put both FL scripts in place. If macOS keeps this program out of Documents, they go to
+    ~/FLLink/install with the same folder layout, to be copied by hand."""
     base = paths.exchange_dir().as_posix()
-    for name, target in (("FLLinkNotes.pyscript", paths.piano_roll_dir()), ("device_FLLink.py", folder)):
+    files = []
+    for name, target in (("FLLinkNotes.pyscript", paths.piano_roll_dir()), ("device_FLLink.py", paths.script_dir())):
         source = (Path(__file__).parent / "fl_script" / name).read_text(encoding="utf-8")
-        (target / name).write_text(source.replace("@@BASE@@", base), encoding="utf-8")
-    return folder / "device_FLLink.py"
+        files.append((target, name, source.replace("@@BASE@@", base)))
+    try:
+        if not paths.user_data().is_dir():
+            raise SystemExit(f"FLs Datenordner fehlt: {paths.user_data()}. FL einmal starten oder FLLINK_USER_DATA setzen.")
+        for target, name, text in files:
+            target.mkdir(parents=True, exist_ok=True)
+            (target / name).write_text(text, encoding="utf-8")
+        return paths.script_dir() / "device_FLLink.py"
+    except PermissionError:
+        stage = paths.session_dir() / "install"
+        for target, name, text in files:
+            rel = target.relative_to(paths.user_data() / "FL Studio" / "Settings")
+            (stage / rel).mkdir(parents=True, exist_ok=True)
+            (stage / rel / name).write_text(text, encoding="utf-8")
+        print(f"Kein Zugriff auf {paths.user_data()}. Bitte den Inhalt von {stage} nach "
+              f"{paths.user_data() / 'FL Studio' / 'Settings'} kopieren (Finder: Ordner zusammenführen).")
+        return stage / "Hardware" / "FLLink" / "device_FLLink.py"
 
 
 def learn(fl: FL, first_track: int) -> Path:
@@ -86,6 +99,8 @@ def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="fllink")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("install", help="FL-Skript einrichten")
+    s = sub.add_parser("install-plugin", help="Plugin FLLink Tap bauen und installieren")
+    s.add_argument("--rebuild", action="store_true")
     sub.add_parser("doctor", help="Verbindung, Plugins und Aufnahme prüfen")
     sub.add_parser("scan", help="Mixer anzeigen")
     s = sub.add_parser("learn", help="Alle Effekte einmal laden und ihre Parameter notieren (nur in einem leeren Projekt)")
@@ -105,6 +120,11 @@ def main(argv: list[str] | None = None) -> None:
     if a.cmd == "install":
         print(f"Installiert: {install()}\nJetzt in FL: Options > MIDI settings > Input 'FLLink' aktivieren, "
               "Controller type 'FLLink' wählen. Danach: fllink doctor")
+        return
+    if a.cmd == "install-plugin":
+        from . import tap
+        print(f"Installiert: {tap.install(tap.build() if a.rebuild else None)}\nJetzt in FL: Options > Manage plugins > "
+              "Find plugins, dann ist 'FLLink Tap' als Effekt verfügbar.")
         return
     fl = FL()
     if a.cmd == "notes":

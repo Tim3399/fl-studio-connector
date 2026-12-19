@@ -286,7 +286,10 @@ def _where(bars) -> str:
 class FL(ProjectCommands):
     def __init__(self, bridge: Bridge | None = None, recorder=None):
         self.bridge = bridge or Bridge()
-        self.recorder = recorder or audio.LoopbackRecorder()
+        if recorder is None:
+            from .tap import PluginTap                       # default: our plug-in inside FL, no OS recording
+            recorder = audio.LoopbackRecorder() if os.environ.get("FLLINK_CAPTURE") == "system" else PluginTap(self)
+        self.recorder = recorder
         self.outbox: list[audio.Clip | str] = []             # clips and notes waiting to be sent to Astra
         self._count = 0
 
@@ -359,7 +362,10 @@ class FL(ProjectCommands):
             finally:
                 meters.stop()
                 b.batch([("transport.stop", [])] + ([("mixer.soloTrack", [solo, 0, 3]), *unsolo] if solo else []))
-            found = audio.latency(x, 0.4) if offset is None else offset
+            if offset is not None:
+                found = offset
+            else:
+                found = 0 if getattr(self.recorder, "aligned", False) else audio.latency(x, 0.4)
             return x[found:][: int(seconds * audio.RATE)], meters.result(), found
 
         if i["playing"]:
