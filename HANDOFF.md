@@ -117,6 +117,16 @@ OpenAI ([Audio-Anleitung](https://developers.openai.com/api/docs/guides/audio-un
 - 1.200 abgerechnete Input-Token pro Audiominute. Die Preise stehen fest in `agent.PRICE` und müssen gepflegt werden.
 - Die Anleitung nennt zu Stereo und zur Genauigkeit bei Musik keine Garantien. Darum gehen Messwerte immer mit.
 
+## 6a. Im echten FL geprüft (19.12.2026, macOS 27.2, FL 26.1.7.5419)
+
+- Das Controller-Skript erscheint in der Controller-Liste erst nach einem Neustart von FL.
+- Der MIDI-Weckruf über den IAC-Port kommt an: `OnMidiMsg` sieht Status 191, CC 119, Wert 127.
+- FLs Python öffnet Dateien **nur im eigenen Skriptordner**. `~/FLLink`, `/tmp`, `Settings` und `Application Support`
+  scheitern mit `SystemError: _io.FileIO returned NULL`. Der Austausch läuft deshalb im Skriptordner.
+- `link.info` und `link.scan` laufen live. `ui.getProgTitle` liefert „FL Studio 2026“, nicht den Projektnamen.
+- macOS: Prozesse von Claude/Terminal dürfen ohne Freigabe für „Dokumente“ dort Dateien schreiben und lesen, aber
+  keine Ordner auflisten. `plugindb.effects()` findet dann nichts, `Track.add` scheitert.
+
 ## 7. Nächste Schritte
 
 ### Regeln für Tests im echten FL

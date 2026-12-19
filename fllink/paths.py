@@ -39,9 +39,9 @@ def plugin_db() -> Path:
 
 
 def exchange_dir() -> Path:
-    """Where host and FL swap command.json and response.json. Kept out of Documents:
-    macOS guards Documents per app, and iCloud or OneDrive would sync every command."""
-    d = Path(os.environ["FLLINK_EXCHANGE"]).expanduser() if os.environ.get("FLLINK_EXCHANGE") else session_dir() / "bridge"
+    """Where host and FL swap command.json and response.json. It must be the script's own folder:
+    FL 26.1.7's Python refuses open() anywhere else (checked on macOS: ~/FLLink, /tmp and Settings fail)."""
+    d = Path(os.environ["FLLINK_EXCHANGE"]).expanduser() if os.environ.get("FLLINK_EXCHANGE") else script_dir()
     d.mkdir(parents=True, exist_ok=True)
     return d
 
