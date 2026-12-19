@@ -1,0 +1,44 @@
+"""Where FL Studio keeps its user data."""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+
+def user_data() -> Path:
+    """Documents/Image-Line, or the folder chosen in FL's File settings."""
+    if os.environ.get("FLLINK_USER_DATA"):
+        return Path(os.environ["FLLINK_USER_DATA"]).expanduser()
+    if sys.platform == "win32":
+        import winreg
+        for key, value, suffix in (
+            (r"Software\Image-Line\Shared\Paths", "Shared data", ""),
+            (r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders", "Personal", "Image-Line"),
+        ):
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as k:
+                    found = os.path.expandvars(winreg.QueryValueEx(k, value)[0]).strip()
+            except OSError:
+                continue
+            if found:
+                return Path(found) / suffix
+    return Path.home() / "Documents" / "Image-Line"
+
+
+def script_dir() -> Path:
+    return user_data() / "FL Studio" / "Settings" / "Hardware" / "FLLink"
+
+
+def piano_roll_dir() -> Path:
+    return user_data() / "FL Studio" / "Settings" / "Piano roll scripts"
+
+
+def plugin_db() -> Path:
+    return user_data() / "FL Studio" / "Presets" / "Plugin database"
+
+
+def session_dir() -> Path:
+    d = Path(os.environ.get("FLLINK_SESSION", Path.home() / "FLLink"))
+    d.mkdir(parents=True, exist_ok=True)
+    return d

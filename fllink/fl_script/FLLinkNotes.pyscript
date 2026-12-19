@@ -1,0 +1,64 @@
+"""FLLink Notes: applies the notes FLLink has prepared to the open piano roll.
+
+Controller scripts cannot reach the piano roll, so this runs as a piano roll script.
+"""
+import json
+
+import flpianoroll as flp
+
+BASE = r"@@BASE@@"          # filled in by `fllink install`
+FLOATS = ("velocity", "pan", "release", "fcut", "fres")
+INTS = ("color", "pitchofs")
+FLAGS = ("slide", "porta", "muted")
+
+
+def read_notes():
+    ppq = flp.score.PPQ
+    out = []
+    for i in range(flp.score.noteCount):
+        n = flp.score.getNote(i)
+        row = {"pitch": n.number, "start": n.time / ppq, "length": n.length / ppq}
+        for key in FLOATS + INTS + FLAGS:
+            if hasattr(n, key):
+                row[key] = getattr(n, key)
+        out.append(row)
+    return sorted(out, key=lambda r: (r["start"], r["pitch"]))
+
+
+def build(row):
+    ppq = flp.score.PPQ
+    n = flp.Note()
+    n.number = int(row["pitch"])
+    n.time = int(round(row["start"] * ppq))
+    n.length = max(1, int(round(row["length"] * ppq)))
+    for keys, kind in ((FLOATS, float), (INTS, int), (FLAGS, bool)):
+        for key in keys:
+            if row.get(key) is not None and hasattr(n, key):
+                setattr(n, key, kind(row[key]))
+    return n
+
+
+def apply(form=None):
+    try:
+        with open(BASE + "/notes_request.json", "r", encoding="utf-8") as f:
+            request = json.load(f)
+    except Exception:
+        return
+    if not request.get("id"):
+        return                                   # nothing prepared: leave the piano roll alone
+    with open(BASE + "/notes_request.json", "w", encoding="utf-8") as f:
+        f.write("{}")                            # never apply a request twice
+    state = {"id": request["id"], "before": read_notes()}
+    try:
+        if "notes" in request:
+            new = [build(row) for row in request["notes"]]      # fails before anything is deleted
+            if request.get("replace"):
+                for i in range(flp.score.noteCount - 1, -1, -1):
+                    flp.score.deleteNote(i)
+            for n in new:
+                flp.score.addNote(n)
+        state["notes"] = read_notes()
+    except Exception as e:
+        state["error"] = "%s: %s" % (type(e).__name__, e)
+    with open(BASE + "/notes_state.json", "w", encoding="utf-8") as f:
+        json.dump(state, f)

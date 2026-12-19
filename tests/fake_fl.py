@@ -1,0 +1,260 @@
+"""A small stand-in for FL Studio: the API modules, with 26.2's delayed read-back, and an audio engine."""
+import math
+import sys
+import time
+import types
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).parent.parent
+RATE = 48000
+
+
+def lin(lo, hi, unit="", digits=1):
+    return lambda v: f"{lo + (hi - lo) * v:.{digits}f}{unit}"
+
+
+def exp(lo, hi, unit, digits=0):
+    return lambda v: f"{lo * (hi / lo) ** v:.{digits}f}{unit}"
+
+
+def choice(*names):
+    return lambda v: names[min(len(names) - 1, int(v * (len(names) - 1) + .5))]
+
+
+def none(v):
+    return ""
+
+
+def separation(v):
+    return "Off" if v == .5 else f"{abs(v - .5) * 200:.0f}% {'separated' if v < .5 else 'merged'}"
+
+
+def delay_time(v):
+    n = round(v * 767) + 1
+    return f"{n // 48}:{n % 48 // 2}"
+
+
+EQ2 = {f"Band {b} {k}": f for b in range(1, 8) for k, f in {
+    "freq": exp(10, 20000, " Hz"), "level": lin(-18, 18, " dB"), "width": lin(0, 100, "%", 0),
+    "type": choice("Off", "Low pass", "Band pass", "High pass", "Notch", "Low shelf", "Peaking", "High shelf"),
+    "order": choice("0", "1", "2", "4", "8")}.items()}
+
+
+class Plugin:
+    KINDS = {
+        "Fruity Limiter": {"Threshold": lin(-60, 0, "dB"), "Attack": lambda v: f"{2000 * v ** 3:.1f} ms" if v < .79 else f"{2 * v ** 3:.2f} s",
+                           "Gain": lin(-18, 18, "dB"), "Limiter ceiling": lin(-18, 18, "dB"), "Limiter attack time": lin(0, 100, "ms", 2),
+                           "Limiter release time": lin(1, 1000, "ms"), "Comp threshold": lin(-60, 0, "dB"),
+                           "Comp ratio": lambda v: f"1:{10 - 18 * v:.1f}" if v < .5 else f"{1 + 38 * (v - .5):.1f}:1",
+                           "Ratio": lin(1, 30, ":1")},
+        "My VST": {"Freq": lambda v: f"{20 * 1000 ** v:.0f} Hz" if v < .566 else f"{20 * 1000 ** v / 1000:.2f} kHz",
+                   "Type": choice("Bell", "Low shelf", "Low pass", "High pass"), "Opaque": none},
+        "Fruity Parametric EQ 2": EQ2,
+        "Fruity Compressor": {"Threshold": lin(-60, 0, " dB"), "Ratio": lin(1, 30, " : 1"), "Gain": lin(-30, 30, " dB"),
+                              "Attack": exp(1, 400, " ms"), "Release": exp(1, 4000, " ms"), "Type": choice("Hard", "Medium", "Vintage", "Soft")},
+        "Fruity Reeverb 2": {"Low cut": exp(20, 3000, " Hz"), "High cut": exp(500, 20000, " Hz"), "Predelay": lin(0, 1000, " ms", 0),
+                             "Room size": lin(1, 100, "", 0), "Diffusion": lin(0, 100, "%", 0), "Decay time": lin(.1, 20, " sec"),
+                             "High damping": exp(500, 20000, " Hz"), "Bass multi": lin(20, 200, "%", 0), "Crossover": exp(20, 1000, " Hz"),
+                             "Stereo separation": separation, "Dry level": lin(0, 125, "%", 0), "Early reflection level": lin(0, 125, "%", 0),
+                             "Wet level": lin(0, 125, "%", 0)},
+        "Fruity Delay 3": {"Tempo sync": choice("Off", "On"), "Time": delay_time, "Feedback level": lin(0, 125, "%", 0),
+                           "Input wet": lin(0, 100, "%", 0), "Output wet": lin(0, 100, "%", 0), "Output dry": lin(0, 100, "%", 0)},
+        "Fruity Chorus": {"Delay": lin(0, 30, " ms"), "Depth": none, "Stereo": lin(0, 360, "", 0), "LFO 1 Freq": none, "LFO 2 Freq": none,
+                          "LFO 3 Freq": none, "Cross type": choice("Process HP", "Process LP"), "Cross cutoff": none, "Wet only": choice("Off", "On")},
+        "Fruity Stereo Shaper": {"Right to left volume": none, "Left volume": none, "Right volume": none, "Left to right volume": none,
+                                 "Delay": none, "Phase": none},
+        "Fruity Stereo Enhancer": {"Pan": none, "Volume": lin(-40, 5.6, "dB"), "Stereo separation": separation, "Phase offset": none,
+                                   "Effect position": choice("Pre", "Post"), "Phase inversion": choice("None", "Left", "Right")},
+        "Emphasis": {"Input gain": lin(-24, 24, " dB"), "Emphasis mode": choice("Versatile", "Loud", "Transient", "Steady"), "Emphasis amount": lin(0, 100, "%"),
+                     "Hardness": lin(0, 9, "", 0), "Linking": lin(0, 100, "%", 0), "Output ceiling": lin(-24, 0, " dB"), "True peak": choice("Off", "On"),
+                     "Oversampling": choice("Off", "2x", "4x", "8x", "16x")},
+        "Emphasizer": {"Input gain": lin(-24, 24, " dB"), "Emphasis": none, "Output gain": lin(-60, 0, " dB"), "Hard": choice("Soft", "Hard")},
+        "Fruity WaveShaper": {"Pre": none, "Mix": none, "Post": none},
+        "Distructor": {"Slot 1 drive": none},
+        "Fruity Blood Overdrive": {"PreBand": none, "Color": none, "PreAmp": none, "x 100": none, "PostFilter": none, "PostGain": none},
+        "Fruity Soft Clipper": {"Threshold": lin(-40, 0, " dB"), "Post gain": lin(0, 160, "%", 0)},
+    }
+
+    def __init__(self, name):
+        self.name, self.fn = name, self.KINDS[name]
+        self.values = {k: 0.5 for k in self.fn}
+        self.live = dict(self.values)            # what the display already shows within the callback
+        self.mix = 1.0
+
+    def set(self, key, v):
+        self.values[key] = self.live[key] = v
+
+    def text(self, key):
+        lagging = self.name in ("Fruity Delay 3", "My VST")
+        if self.name == "Fruity Delay 3" and key == "Time" and self.values["Tempo sync"] < .5:
+            return f"{1000 * self.values[key] ** 2:.1f} ms"
+        return self.fn[key]((self.values if lagging else self.live)[key])
+
+
+class Fake:
+    def __init__(self, tmp: Path, modern=True):
+        self.tmp, self.later, self.log = tmp, [], []
+        self.playing, self.loop, self.pos, self.sel = False, 0, 77, (0, 0)
+        self.names = {0: "Master", 1: "Kick", 2: "Vocals", 3: "Reverb Bus"}
+        self.vol, self.pan = {}, {}
+        self.mutes, self.solos, self.eq, self.routes = set(), set(), {}, {(2, 3): 0.5, (1, 0): .8, (2, 0): .8, (3, 0): .8}
+        self.fx = {0: {}, 2: {0: Plugin("Fruity Limiter")}}
+        self.slots, self.modern, self.play_time = 25, modern, 0
+        self.fx_off, self.passes, self.title, self.changed = set(), [], 'FL Studio 2026', 0
+        self.loaded, self.colors, self.chan, self.pats, self.pl, self.steps = [], {}, ["808", "Voc"], {1: "Intro"}, {}, {}
+        self.pattern, self.selected, self.scores, self.last_script, self.hotkeys = 1, None, {}, None, 0
+        system = tmp / "FL" / "Data" / "System"
+        system.mkdir(parents=True)
+        self.system = system
+        base = tmp / "user" / "FL Studio" / "Settings" / "Hardware" / "FLLink"
+        self.base = base
+        self.mods = self._modules()
+        self.ns = None
+
+    def _set(self, fn):
+        self.later.append(fn)               # writes become visible after the callback
+
+    def _modules(self):
+        f, M = self, {}
+
+        def mod(name, **kw):
+            M[name] = types.ModuleType(name)
+            M[name].__dict__.update(kw)
+
+        def eqv(t, b): return f.eq.setdefault((t, b), [0.5, 0.5, 0.5])
+        def eq_set(k): return lambda t, b, v: f._set(lambda: eqv(t, b).__setitem__(k, v))
+        def vol(t, mode=0):
+            v = f.vol.get(t, 0.8)
+            return v if not mode else 20 * math.log10((math.exp(2.9974 * v) - 1) / (math.exp(.8 * 2.9974) - 1)) if v else -100.0
+        def chk(t, s):
+            if s >= f.slots: raise RuntimeError("Index out of range")
+            return f.fx.get(t, {}).get(s)
+        def pkeys(t, s): return list(chk(t, s).fn)
+        def solo(t, v, mode): (f.solos.add if v else f.solos.discard)(t)
+        def mute(t, v): (f.mutes.add if v else f.mutes.discard)(t)
+        def route(s, d, on, upd=False):
+            f.routes.setdefault((s, d), 0.8) if on else f.routes.pop((s, d), None)
+        def launch(reuse, filename, track, preset, name):
+            p = (f.system / preset).resolve()
+            if p.is_file():
+                rack = f.fx.setdefault(track, {})
+                rack[next(i for i in range(f.slots) if i not in rack)] = Plugin(p.stem if p.stem in Plugin.KINDS else p.parent.name)
+                f.loaded.append(p.name)
+        def pvs(i, t, s, *rest):
+            if f.modern and len(rest) > 1: raise TypeError("takes at most 4 arguments")
+            p = chk(t, s); return p.text(list(p.fn)[i])
+        def setp(v, i, t, s, pickup, g):
+            p, k = chk(t, s), pkeys(t, s)[i]
+            p.live[k] = v
+            f._set(lambda: p.set(k, v))
+        colors = lambda kind: dict(get=lambda i, *g: f.colors.get((kind, i), -8882056), set=lambda i, c, *g: f.colors.__setitem__((kind, i), c))
+        cm, cc, cp, cl = map(colors, ("mixer", "channel", "pattern", "playlist"))
+        def steps(i): return f.steps.setdefault((f.pattern, i), set())
+
+        mod("midi", __file__=str(f.tmp / "FL" / "Shared" / "Python" / "Lib" / "midi.py"))
+        mod("general", getChangedFlag=lambda: f.changed, getVersion=lambda: 45, getRecPPB=lambda: 384, getRecPPQ=lambda: 96)
+        mod("channels", channelCount=lambda g: 2, getTargetFxTrack=lambda c, g: c + 1, getChannelName=lambda c, g: f.chan[c],
+            setChannelName=lambda c, n, g: f.chan.__setitem__(c, n), getChannelColor=cc["get"], setChannelColor=cc["set"],
+            setTargetFxTrack=lambda c, t, g: f.log.append(("link", c, t)), selectOneChannel=lambda c, g: setattr(f, "selected", c),
+            setGridBit=lambda i, n, v, g: (steps(i).add if v else steps(i).discard)(n), getGridBit=lambda i, n, g: n in steps(i))
+        def pat_name(i, n): f.pats.__setitem__(i, n) if n else f.pats.pop(i, None)
+        mod("patterns", patternMax=lambda: 999, patternNumber=lambda: f.pattern, getPatternName=lambda i: f.pats.get(i, f"Pattern {i}"),
+            setPatternName=pat_name, isPatternDefault=lambda i: i != 2, getPatternColor=cp["get"], setPatternColor=cp["set"],
+            jumpToPattern=lambda i: setattr(f, "pattern", i), setPatternLength=lambda i, n: f.log.append(("length", i, n)), clearPattern=lambda i: f.log.append("DIALOG"))
+        mod("playlist", trackCount=lambda: 500, getTrackName=lambda i: f.pl.get(i, f"Track {i}"), setTrackName=lambda i, n: f.pl.__setitem__(i, n),
+            getTrackColor=cl["get"], setTrackColor=cl["set"], muteTrack=lambda i, v: f.log.append(("plmute", i, v)), soloTrack=lambda i, v: f.log.append(("plsolo", i, v)))
+        mod("arrangement", selectionStart=lambda: f.sel[0], selectionEnd=lambda: f.sel[1],
+            selectionClear=lambda: setattr(f, "sel", (0, 0)), selectionSet=lambda a, b, *r: setattr(f, "sel", (a, b)),
+            addAutoTimeMarker=lambda t, n: f.log.append(("marker", t, n)))
+        mod("ui", getProgTitle=lambda: f.title, launchAudioEditor=launch, setFocused=lambda w: f.log.append(("focus", w)), showWindow=lambda w: f.log.append(("show", w)))
+        mod("transport", getSongLength=lambda m: {1: 24, 3: 12}[m], isPlaying=lambda: int(f.playing), isRecording=lambda: 0,
+            getLoopMode=lambda: f.loop, setLoopMode=lambda: setattr(f, "loop", 1 - f.loop), getSongPos=lambda m: f.pos,
+            setSongPos=lambda p, m: setattr(f, "pos", p), start=lambda: setattr(f, "playing", not f.playing),
+            stop=lambda: setattr(f, "playing", False), record=lambda: f.log.append("RECORD"))
+        mx = dict(getCurrentTempo=lambda: 120000, trackCount=lambda: 8, getTrackName=lambda t: f.names.get(t, f"Insert {t}"),
+                  setTrackName=lambda t, n: f.names.__setitem__(t, n), getTrackColor=cm["get"], setTrackColor=cm["set"],
+                  getTrackVolume=vol, setTrackVolume=lambda t, v: f._set(lambda: f.vol.__setitem__(t, v)),
+                  getTrackPan=lambda t: f.pan.get(t, 0.0), setTrackPan=lambda t, v: f.pan.__setitem__(t, v),
+                  getTrackPeaks=lambda t, m: f.meter(t, m),
+                  isTrackSlotsEnabled=lambda t: t not in f.fx_off, enableTrackSlots=lambda t, v: (f.fx_off.discard if v else f.fx_off.add)(t),
+                  isTrackMuted=lambda t: t in f.mutes, isTrackSolo=lambda t: t in f.solos, soloTrack=solo, muteTrack=mute,
+                  getEqGain=lambda t, b, m=0: eqv(t, b)[0] * 36 - 18 if m else eqv(t, b)[0],
+                  getEqFrequency=lambda t, b, m=0: 10 + 159.9 * (101 ** eqv(t, b)[1] - 1) if m else eqv(t, b)[1],
+                  getEqBandwidth=lambda t, b: eqv(t, b)[2], setEqGain=eq_set(0), setEqFrequency=eq_set(1), setEqBandwidth=eq_set(2),
+                  getRouteSendActive=lambda a, b: (a, b) in f.routes, getRouteToLevel=lambda a, b: f.routes[a, b],
+                  setRouteTo=route, setRouteToLevel=lambda a, b, v: f.routes.__setitem__((a, b), v), afterRoutingChanged=lambda: None,
+                  getPluginMixLevel=lambda t, s: chk(t, s).mix, setPluginMixLevel=lambda t, s, v: setattr(chk(t, s), "mix", v))
+        if f.modern: mx["getSlotCount"] = lambda t: f.slots
+        mod("mixer", **mx)
+        if not f.modern: f.slots = 10
+        mod("plugins", isValid=lambda t, s, g: chk(t, s) is not None, getPluginName=lambda t, s, u, g: chk(t, s).name,
+            getParamCount=lambda t, s, g: len(pkeys(t, s)), getParamName=lambda i, t, s, g: pkeys(t, s)[i],
+            getParamValue=lambda i, t, s, g: chk(t, s).values[pkeys(t, s)[i]], setParamValue=setp, getParamValueString=pvs)
+        return M
+
+    def load(self):
+        src = (self.base / "device_FLLink.py").read_text(encoding="utf-8")
+        old = {k: sys.modules.get(k) for k in self.mods}
+        sys.modules.update(self.mods)
+        try:
+            self.ns = {"__name__": "device", "__file__": None}
+            exec(compile(src, "<string>", "exec"), self.ns)
+            self.ns["OnInit"]()
+        finally:
+            for k, v in old.items():
+                sys.modules.pop(k) if v is None else sys.modules.__setitem__(k, v)
+
+    def wake(self):
+        self.ns["OnMidiMsg"](types.SimpleNamespace(status=0xBF, data1=119, data2=127, handled=False))
+        todo, self.later = self.later, []
+        for fn in todo:
+            fn()
+
+    # ---- piano roll: runs the real script against a small score ----
+    def run_notes_script(self):
+        f, rows = self, self.scores.setdefault((self.pattern, self.selected), [])
+        class Note:
+            def __init__(n): n.number, n.time, n.length, n.velocity, n.pan, n.color, n.slide, n.porta, n.muted, n.release, n.fcut, n.fres, n.pitchofs = 60, 0, 96, .8, .5, 0, False, False, False, .5, .5, .5, 0
+        class Score:
+            PPQ = 96
+            noteCount = property(lambda s: len(rows))
+            getNote, addNote, deleteNote = staticmethod(lambda i: rows[i]), staticmethod(rows.append), staticmethod(rows.pop)
+        m = types.ModuleType("flpianoroll"); m.score, m.Note = Score(), Note
+        src = (self.tmp / "user/FL Studio/Settings/Piano roll scripts/FLLinkNotes.pyscript").read_text(encoding="utf-8")
+        sys.modules["flpianoroll"] = m
+        try:
+            ns = {}
+            exec(compile(src, "<string>", "exec"), ns); ns["apply"]()
+        finally:
+            del sys.modules["flpianoroll"]
+        self.last_script = "FLLinkNotes"
+
+    def hotkey(self):
+        self.hotkeys += 1
+        assert self.last_script == "FLLinkNotes", "the shortcut would run somebody else's script"
+        self.run_notes_script()
+        return True
+
+    def meter(self, t, channel):
+        if not self.playing or (self.solos and t not in self.solos): return 0.0
+        return {1: (.5, .5), 2: (.2, .1), 0: (.6, .6)}.get(t, (0, 0))[channel]
+
+    # ---- audio: kick 60 Hz on both sides, vocal 1 kHz, 0.12 s latency ----
+    def record(self, seconds, start):
+        self.state_before = (self.playing, self.loop, self.sel, self.pos, set(self.solos))
+        start()
+        time.sleep(self.play_time)
+        self.state = (self.playing, self.loop, self.sel, self.pos, set(self.solos))
+        self.passes.append((set(self.solos), 0 in self.fx_off, self.pos))
+        n = int(seconds * RATE); t = np.arange(n) / RATE
+        out = np.zeros((n, 2))
+        for tr, hz in ((1, 60), (2, 1000)):
+            if tr in self.mutes or (self.solos and tr not in self.solos): continue
+            g = 10 ** (self.mods["mixer"].getTrackVolume(tr, 1) / 20)
+            for p in self.fx.get(tr, {}).values():
+                if p.name == "Fruity Limiter" and p.mix: g *= 10 ** ((-18 + 36 * p.values.get("Gain", .5)) / 20)
+            out += 0.1 * g * np.sin(2 * np.pi * hz * t)[:, None]
+        lat = int(.12 * RATE)
+        return np.vstack([np.zeros((lat, 2)), out[: n - lat]]) if self.playing else out * 0

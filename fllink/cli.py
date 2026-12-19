@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from . import audio, effects, paths, plugindb, score
+from .sdk import FL
+
+
+def install() -> Path:
+    folder = paths.script_dir()
+    if not paths.user_data().is_dir():
+        raise SystemExit(f"FLs Datenordner fehlt: {paths.user_data()}. FL einmal starten oder FLLINK_USER_DATA setzen.")
+    folder.mkdir(parents=True, exist_ok=True)
+    paths.piano_roll_dir().mkdir(parents=True, exist_ok=True)
+    for name, target in (("FLLinkNotes.pyscript", paths.piano_roll_dir()), ("device_FLLink.py", folder)):
+        source = (Path(__file__).parent / "fl_script" / name).read_text(encoding="utf-8")
+        (target / name).write_text(source.replace("@@BASE@@", folder.as_posix()), encoding="utf-8")
+    return folder / "device_FLLink.py"
+
+
+def learn(fl: FL, first_track: int) -> Path:
+    """Load every effect once and write down what its parameters are called and show."""
+    report, n = {"fl": fl.info()}, 0
+    specs = {**effects.SPECS, "parametric_eq": effects.Spec("Fruity Parametric EQ 2", {
+        k: effects.Control((f"Band 1 {k}",)) for k in ("freq", "level", "width", "type", "order")})}
+    for kind, spec in specs.items():
+        try:
+            fx = fl.track(first_track + n // 8).add(spec.plugin)
+        except Exception as e:
+            print(f"FEHLT   {kind}: {e}")
+            report[kind] = {"plugin": spec.plugin, "error": str(e)}
+            continue
+        n += 1
+        names = fx.names()
+        found = {k: effects.match(c, names) for k, c in spec.controls.items()}
+        values = {}
+        for i, name in fx._names[:120]:
+            start = fx._read(i)["value"]
+            values[name] = [fx._write(i, v)["display"] for v in (0, .25, .5, .75, 1)]
+            fx._write(i, start)
+        fx.bypass()
+        missing = [k for k, v in found.items() if v is None]
+        print(f"{'OK     ' if not missing else 'LÜCKE  '} {kind}: {len(names)} Parameter" + (f", nicht zugeordnet: {missing}" if missing else ""))
+        report[kind] = {"plugin": spec.plugin, "found": found, "values": values}
+    path = paths.session_dir() / "effekte.json"
+    path.write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def doctor(fl: FL) -> None:
+    def step(name, fn):
+        try:
+            print(f"OK      {name}: {fn()}")
+            return True
+        except Exception as e:
+            print(f"FEHLER  {name}: {e}")
+            return False
+
+    step("Effekte in der Plugin-Datenbank", lambda: len(plugindb.effects()))
+    have = {n.lower() for n in plugindb.effects()}
+    missing = [s.plugin for s in effects.SPECS.values() if s.plugin.lower() not in have]
+    print(f"{'FEHLT ' if missing else 'OK    '}  FL-Effekte für die Befehle: {missing or 'alle da'}")
+    if step("Verbindung zu FL", lambda: {k: fl.info()[k] for k in ("api", "tempo", "song_bars")}):
+        step("Mixer lesen", lambda: [t["name"] for t in fl.scan()])
+        step("2 Takte aufnehmen", lambda: fl.listen(bars=(1, 3), hear=False).stats)
+
+
+def _approve_prompt():
+    state = {"all": False}
+
+    def approve(purpose, code):
+        if state["all"]:
+            return True
+        print("-" * 60 + f"\n{code}\n" + "-" * 60)
+        answer = input("Ausführen? [j]a / [n]ein / [a]lle: ").strip().lower()
+        state["all"] = answer == "a"
+        return answer in ("j", "ja", "y", "a", "")
+
+    return approve
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(prog="fllink")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("install", help="FL-Skript einrichten")
+    sub.add_parser("doctor", help="Verbindung, Plugins und Aufnahme prüfen")
+    sub.add_parser("scan", help="Mixer anzeigen")
+    s = sub.add_parser("learn", help="Alle Effekte einmal laden und ihre Parameter notieren (nur in einem leeren Projekt)")
+    s.add_argument("--track", type=int, default=20, help="erste freie Mixer-Spur")
+    s = sub.add_parser("plugins", help="Effekte suchen"); s.add_argument("search", nargs="?", default="")
+    s = sub.add_parser("listen", help="Aufnehmen und messen")
+    s.add_argument("bars", nargs="?", default="full", help="z. B. 17-25, sonst ganzer Song"); s.add_argument("--solo")
+    s = sub.add_parser("multitrack", help="Master und Einzelspuren aufnehmen und vergleichen")
+    s.add_argument("bars", help="z. B. 17-25"); s.add_argument("--folder", help="Ordner mit FLs Split-mixer-tracks-Export")
+    s = sub.add_parser("notes", help="Noten eines Bereichs zeigen")
+    s.add_argument("bars", nargs="?", default="full"); s.add_argument("--file", help=".flp oder .mid; sonst das offene Projekt")
+    s = sub.add_parser("run", help="Python-Datei mit `fl` ausführen"); s.add_argument("file")
+    s = sub.add_parser("restore", help="Snapshot laden"); s.add_argument("name", nargs="?", default="start")
+    s = sub.add_parser("astra", help="Astra mixen lassen"); s.add_argument("task", nargs="*")
+    s.add_argument("--effort", default="medium"); s.add_argument("--auto", action="store_true", help="Code ohne Nachfrage ausführen")
+    a = p.parse_args(argv)
+    if a.cmd == "install":
+        print(f"Installiert: {install()}\nJetzt in FL: Options > MIDI settings > Input 'FLLink' aktivieren, "
+              "Controller type 'FLLink' wählen. Danach: fllink doctor")
+        return
+    fl = FL()
+    if a.cmd == "notes":
+        bars = "full" if a.bars == "full" else tuple(float(x) for x in a.bars.split("-"))
+        print(score.load(a.file, bars) if a.file else fl.notes(bars))
+    elif a.cmd == "doctor":
+        doctor(fl)
+    elif a.cmd == "scan":
+        for t in fl.scan():
+            print(f"{t['index']:>3} {t['name']:<24} {t['volume_db'] if t['volume_db'] is not None else '?':>7} dB  {[f['plugin'] for f in t['fx']]}")
+    elif a.cmd == "learn":
+        if input("Das lädt 14 Effekte, die Skripte nicht wieder löschen können. Ist ein leeres Projekt offen? [j/n] ").lower() in ("j", "ja"):
+            print(f"Bericht: {learn(fl, a.track)}")
+    elif a.cmd == "plugins":
+        print("\n".join(fl.plugins(a.search)))
+    elif a.cmd == "listen":
+        bars = "full" if a.bars == "full" else tuple(float(x) for x in a.bars.split("-"))
+        c = fl.listen(bars, solo=a.solo)
+        print(c.path, json.dumps(c.stats, indent=2, ensure_ascii=False), sep="\n")
+    elif a.cmd == "multitrack":
+        bars = "full" if a.bars == "full" else tuple(float(x) for x in a.bars.split("-"))
+        m = fl.multitrack(bars, folder=a.folder)
+        print(json.dumps(m.summary(), indent=1, ensure_ascii=False))
+    elif a.cmd == "run":
+        exec(compile(Path(a.file).read_text(encoding="utf-8"), a.file, "exec"),
+             {"fl": fl, "measure": audio.measure, "difference": audio.difference})
+    elif a.cmd == "restore":
+        print(fl.restore(a.name))
+    elif a.cmd == "astra":
+        from .agent import Agent
+        fl.snapshot("start")
+        agent = Agent(fl, effort=a.effort, approve=None if a.auto else _approve_prompt())
+        task = " ".join(a.task) or input("Aufgabe: ")
+        try:
+            while task.strip():
+                print("\n" + agent.ask(task) + f"\n\n[bisher ca. {agent.cost():.2f} $]")
+                task = input("\nDu (leer = Ende): ")
+        except (KeyboardInterrupt, EOFError):
+            pass
+        finally:
+            agent.close()
+            print("\nAlles zurück auf Anfang: fllink restore start")
+
+
+if __name__ == "__main__":
+    main()
