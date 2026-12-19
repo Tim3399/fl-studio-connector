@@ -131,6 +131,14 @@ def plugins() -> str:
     return json.dumps(_session()["fl"].plugins(), ensure_ascii=False)
 
 
+@server.resource("fllink://style/theme", name="theme", title="Colour theme for mixer, channels and playlist",
+                 mime_type="application/json",
+                 description="Instrument groups with tag, colour (Apple HIG system colours, dark) and keywords; fl.style().")
+def style_theme() -> str:
+    from .style import theme
+    return json.dumps(theme(), ensure_ascii=False, indent=1)
+
+
 @server.prompt(name="mix", title="Work on the mix", description="Start a mixing task in the open FL project.")
 def mix(task: str) -> str:
     return (f"{task}\n\nWork in FL Studio through the tool run_python. Read fllink://docs/api first. "
