@@ -1,15 +1,24 @@
 [project]
 name = "fllink"
-version = "0.4.0"
+dynamic = ["version"]
 description = "Connects language models to FL Studio: control the open project, record inside FL, measure"
 requires-python = ">=3.11"
 license = "MIT"
+authors = [{ name = "Tim (Tim3399)", email = "51849321+Tim3399@users.noreply.github.com" }]
+maintainers = [{ name = "Tim (Tim3399)", email = "git@timratermann.de" }]
 dependencies = [
-  "numpy", "scipy", "soundfile", "pyloudnorm", "openai>=3",
+  "numpy", "scipy", "soundfile", "pyloudnorm",
   "soundcard>=0.4.6",
   "mido", "python-rtmidi; sys_platform != 'win32'",
   "mcp>=2.4",
 ]
+
+[project.optional-dependencies]
+plugin = ["cmake>=3.25", "ninja"]       # to build FLLink Tap from source
+test = ["pytest"]
+
+[project.urls]
+Homepage = "https://github.com/Tim3399/fl-studio-connector"
 
 [project.scripts]
 fllink = "fllink.cli:main"
@@ -17,3 +26,6 @@ fllink = "fllink.cli:main"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "fllink/__init__.py"

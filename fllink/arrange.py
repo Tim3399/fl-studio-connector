@@ -126,45 +126,107 @@ class Pattern(Labelled):
         return self._run(channel, {})["notes"]
 
     def _run(self, channel, request: dict) -> dict:
-        b, ch = self.fl.bridge, self.fl.channel(channel)
+        ch = self.fl.channel(channel)
+        b = self.fl.bridge
         b.call("patterns.jumpToPattern", self.index)
         b.batch([("channels.selectOneChannel", [ch.index, True]), ("ui.showWindow", [3]), ("ui.setFocused", [3])])
-        rid = uuid.uuid4().hex
-        (b.folder / "notes_request.json").write_text(json.dumps({"id": rid, **request}), encoding="utf-8")
-        session, armed = self.fl.info()["session"], b.folder / "notes_armed.txt"
-
-        def wait(seconds):
-            end = time.monotonic() + seconds
-            while time.monotonic() < end:
-                try:
-                    state = json.loads((b.folder / "notes_state.json").read_text(encoding="utf-8"))
-                except (OSError, ValueError):
-                    state = {}
-                if state.get("id") == rid:
-                    armed.write_text(session, encoding="utf-8")
-                    return state
-                time.sleep(0.05)
-
-        state = None
-        # The shortcut repeats the LAST script, so it is only safe after ours ran in this FL session.
-        if armed.is_file() and armed.read_text(encoding="utf-8") == session and self.fl.run_last_script():
-            state = wait(4)
-        if state is None:
-            print("\nIn FL: Piano Roll > Werkzeugmenü (Schraubenschlüssel/Pfeil) > Scripts > FLLinkNotes einmal starten. "
-                  "Danach geht es in dieser FL-Sitzung von selbst.", file=sys.stderr, flush=True)
-            state = wait(self.fl.notes_timeout)
-        if state is None:
-            (b.folder / "notes_request.json").write_text("{}", encoding="utf-8")
-            raise FLError("Das Piano-Roll-Skript FLLinkNotes wurde nicht ausgeführt. Es wurde nichts geändert.")
-        if state.get("error"):
-            raise FLError("Piano Roll: " + state["error"])
+        state = run_notes_script(self.fl, request)
         return {"notes": state["notes"], "before": state["before"]}
+
+
+def _note_dirs(fl) -> list:
+    """Where FLLinkNotes may read its request: its own folder (FL 26.1 allows only that), then the controller's."""
+    from . import paths
+    found = []
+    for d in (paths.piano_roll_dir(), fl.bridge.folder):
+        if d not in found:
+            found.append(d)
+    return found
+
+
+def run_notes_script(fl, request: dict, prompt: bool = True) -> dict:
+    """Hand a request to the piano-roll script FLLinkNotes and wait for its answer (notes_state.json)."""
+    b, rid, start = fl.bridge, uuid.uuid4().hex, time.time()
+    dirs = _note_dirs(fl)
+    for d in dirs:
+        try:
+            (d / "notes_request.json").write_text(json.dumps({"id": rid, **request}), encoding="utf-8")
+        except OSError:
+            pass
+    session, armed = fl.info()["session"], b.folder / "notes_armed.txt"
+
+    def wait(seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            for d in dirs:
+                f = d / "notes_state.json"
+                try:
+                    state = json.loads(f.read_text(encoding="utf-8"))
+                    fresh = f.stat().st_mtime >= start - 1
+                except (OSError, ValueError):
+                    continue
+                if state.get("id") == rid or (fresh and state.get("error") and not state.get("id")):
+                    if not state.get("error"):
+                        armed.write_text(session, encoding="utf-8")
+                    return state
+            time.sleep(0.05)
+
+    state = None
+    # The shortcut repeats the LAST script, so it is only safe after ours ran in this FL session.
+    if armed.is_file() and armed.read_text(encoding="utf-8") == session and fl.run_last_script():
+        state = wait(4)
+    if state is None and prompt:
+        print("\nIn FL: Piano roll > tools menu (wrench) > Scripts > FLLinkNotes, once. After that FLLink runs it "
+              "by itself in this FL session.", file=sys.stderr, flush=True)
+        state = wait(fl.notes_timeout)
+    if state is None:
+        for d in dirs:
+            try:
+                (d / "notes_request.json").write_text("{}", encoding="utf-8")
+            except OSError:
+                pass
+        raise FLError("The piano-roll script FLLinkNotes did not run, nothing was changed. Ask the user to start it "
+                      "once: Piano roll > tools menu > Scripts > FLLinkNotes. fl.piano_roll_status() shows the state. "
+                      "(Das Piano-Roll-Skript wurde nicht ausgeführt, es wurde nichts geändert.)")
+    if state.get("error"):
+        raise FLError("Piano roll script FLLinkNotes: " + state["error"])
+    return state
 
 
 class ProjectCommands:
     """Mixed into FL."""
     notes_timeout = 120
     run_last_script = staticmethod(hotkey.run_last_script)
+
+    def piano_roll_status(self) -> dict:
+        """Can FLLink write notes right now? installed (script in FL's piano-roll folder, its version), armed (it ran in
+        this FL session, so FLLink can repeat it with FL's "run last script" shortcut), and what the user must do."""
+        from . import paths
+        script = paths.piano_roll_dir() / "FLLinkNotes.pyscript"
+        text = script.read_text(encoding="utf-8") if script.is_file() else ""
+        version = int(m[1]) if (m := re.search(r"^VERSION = (\d+)", text, re.M)) else (1 if text else None)
+        armed_file = self.bridge.folder / "notes_armed.txt"
+        armed = armed_file.is_file() and armed_file.read_text(encoding="utf-8") == self.info()["session"]
+        todo = ("Run `fllink install`: FLLinkNotes is missing or too old." if not version or version < 2 else
+                "" if armed else "Ask the user once per FL session: Piano roll > tools menu > Scripts > FLLinkNotes.")
+        if not todo and sys.platform == "darwin":
+            todo = ("On macOS the shortcut needs FL to be allowed to receive keystrokes from FLLink's terminal "
+                    "(System Settings > Privacy > Accessibility) if it fails; else the user runs FLLinkNotes again.")
+        return {"installed": bool(version), "version": version, "armed": armed, "ready": bool(version and version >= 2 and armed),
+                "todo": todo}
+
+    def ensure_piano_roll_ready(self, timeout: float | None = None) -> dict:
+        """Arm the piano-roll script: if it has not run in this FL session, wait (up to notes_timeout) for the user to
+        start FLLinkNotes once, which only reads. Afterwards notes are written without the user. Returns the status."""
+        status = self.piano_roll_status()
+        if status["ready"] or not status["installed"] or status["version"] < 2:
+            return status
+        old, self.notes_timeout = self.notes_timeout, timeout or self.notes_timeout
+        try:
+            run_notes_script(self, {})
+        finally:
+            self.notes_timeout = old
+        return self.piano_roll_status()
 
     def project(self) -> dict:
         """Channels, used patterns and named playlist tracks with index, name and colour."""

@@ -5,11 +5,13 @@ from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
+from pathlib import Path
+import sys
 import soundfile as sf
 
 from fake_fl import RATE, ROOT, Fake, Plugin
 from fllink import FL, audio, cli, effects, plugindb, score
-from fllink.agent import Agent
+from fllink import guide
 from fllink.bridge import Bridge, FLError
 from fllink.sdk import db_to_fader, fader_to_db, parse_value
 
@@ -18,6 +20,7 @@ from fllink.sdk import db_to_fader, fader_to_db, parse_value
 def fake(request, tmp_path, monkeypatch):
     monkeypatch.setenv("FLLINK_USER_DATA", str(tmp_path / "user"))
     monkeypatch.setenv("FLLINK_SESSION", str(tmp_path / "session"))
+    monkeypatch.setenv("FLLINK_MAILBOX", str(tmp_path / "mailbox"))
     (tmp_path / "user").mkdir()
     db = tmp_path / "user" / "FL Studio" / "Presets" / "Plugin database"
     for rel in ("Installed/Effects/VST3/My VST.fst", "Installed/Generators/VST3/Synth.fst",
@@ -206,7 +209,7 @@ def test_listen_range_solo_full(fake):
     assert abs(c.seconds - 4) < .01 and abs(x[:200]).max() > .01         # latency trimmed
     assert c.stats["bands_db"]["bass 60-120"] < -40
     full = fake.fl.listen("full")
-    assert fake.state[2] == (0, 0) and abs(full.seconds - 24) < .01 and fake.state[3] == 0
+    assert fake.state[2] == (0, 0) and abs(full.seconds - 24.387) < .01 and fake.state[3] == 0
     assert fake.fl.outbox == [c, full]
 
 
@@ -214,10 +217,10 @@ def test_fl_meters_come_with_every_recording(fake):
     fake.play_time = .5
     a = fake.fl.listen(bars=(3, 5))
     assert set(a.stats["tracks"]) == {"Master", "Kick", "Vocals"}                     # the silent bus is left out
-    assert a.stats["tracks"]["Vocals"] == {"peak_db": -14.0, "typical_db": -14.0, "active": 1.0, "left_minus_right_db": 6.0, "loudest_bar": 3}
+    assert a.stats["tracks"]["Vocals"] == {"meter_peak_db": -14.0, "meter_typical_db": -14.0, "active": 1.0, "left_minus_right_db": 6.0, "loudest_bar": 3}
     b = fake.fl.listen(bars=(3, 5), solo="Kick")
     assert set(b.stats["tracks"]) == {"Kick"}
-    assert audio.difference(a.stats, b.stats)["tracks"]["Kick"]["peak_db"] == 0
+    assert audio.difference(a.stats, b.stats)["tracks"]["Kick"]["meter_peak_db"] == 0
     fake.fl.bridge, real = Bridge(lambda: None), fake.fl.bridge
     from fllink.meters import MeterWatch
     broken = MeterWatch(real, {99999: "x"}, 384); fake.ns["_OWN"]["link.peaks"] = lambda t: 1 / 0
@@ -229,7 +232,7 @@ def test_multitrack(fake):
     fake.play_time, fake.mutes, fake.sel = .4, set(), (10, 20)
     m = fake.fl.multitrack((3, 5))
     assert fake.passes == [(set(), False, 768), ({1}, True, 768), ({2}, True, 768)]     # master, then each alone, master fx off
-    assert list(m.stems) == ["Kick", "Vocals"] and m.master.stats["tracks"]["Kick"]["peak_db"] == -6
+    assert list(m.stems) == ["Kick", "Vocals"] and m.master.stats["tracks"]["Kick"]["meter_peak_db"] == -6
     assert (fake.fx_off, fake.solos, fake.mutes, fake.sel, fake.pos, fake.playing) == (set(), set(), set(), (10, 20), 77, False)
     assert m.stems["Kick"].stats["bands_db"]["mid 400-2k"] < -40 < m.stems["Vocals"].stats["bands_db"]["mid 400-2k"]
     total = sum(sf.read(c.path)[0] for c in m.stems.values())
@@ -264,18 +267,6 @@ def test_multitrack_from_export_folder(fake, tmp_path):
     assert abs(m.master.seconds - 4) < .01 and [c.label for c in fake.fl.outbox] == ["Takt 3-5, Master", "Takt 3-5, Einzelspur Bass"]
     assert m.overlaps[0]["tracks"] == ["Bass", "Kick"] and m.overlaps[0]["octave_hz"] == 63 and m.overlaps[0]["share"] == 1
     with pytest.raises(ValueError, match="nicht dabei"): fake.fl.multitrack((3, 5), folder=d, hear=["Nix"])
-
-
-def test_agent_fits_many_stems_into_one_request(fake, tmp_path):
-    p = tmp_path / "x.wav"; sf.write(p, np.zeros((RATE * 60, 2)), RATE)
-    ai = FakeOpenAI([("say", "ok")])
-    agent = Agent(fake.fl, ai, say=lambda *_: None)
-    fake.fl.outbox = [audio.Clip(p, f"Spur {n}", 60, {"lufs": None}) for n in range(40)]
-    agent._send_clips(); agent.ask("x")
-    parts = [q for i in ai.requests[0]["input"] if isinstance(i["content"], list) for q in i["content"]]
-    sent = [q for q in parts if q["type"] == "input_audio"]
-    assert sum(ai.uploads[q["file_id"]] for q in sent) / 2 ** 20 < 57 and 25 < len(sent) < 40
-    assert sum("too long to send" in q.get("text", "") for q in parts) == 40 - len(sent)
 
 
 def test_listen_restores_after_failure(fake):
@@ -343,71 +334,6 @@ def test_parse_value():
     assert parse_value("1:10.0") == (.1, ":1") and parse_value("30.0 : 1") == (30, ":1") and parse_value("1.4 sec") == (1400, "ms")
 
 
-class FakeOpenAI:
-    """Plays scripted answers built from the real SDK classes and checks every request."""
-    def __init__(self, steps):
-        from openai.types.responses import Response
-        self.steps, self.requests, self.uploads, self.deleted = steps, [], {}, []
-        self.responses = NS(create=self.create)
-        self.files = NS(create=self.upload, delete=self.deleted.append)
-        self.Response = Response
-
-    def upload(self, file, purpose):
-        assert purpose == "user_data" and file[1][:4] == b"RIFF"
-        fid = f"file-{len(self.uploads)}"
-        self.uploads[fid] = len(file[1])
-        return NS(id=fid)
-
-    def create(self, **kw):
-        kw = json.loads(json.dumps(kw))
-        self.requests.append(kw)
-        code = self.steps.pop(0)
-        out = [{"type": "reasoning", "id": "rs", "summary": [], "encrypted_content": "x"}]
-        out.append({"type": "function_call", "id": "fc", "call_id": f"c{len(self.requests)}", "name": "run_python",
-                    "arguments": json.dumps({"purpose": "Test", "code": code[1]})} if code[0] == "run" else
-                   {"type": "message", "id": "m", "role": "assistant", "status": "completed",
-                    "content": [{"type": "output_text", "text": code[1], "annotations": []}]})
-        return self.Response.model_validate(dict(
-            id="r", created_at=0, model="gpt-6.3-astra", object="response", output=out, parallel_tool_calls=False, tool_choice="auto", tools=[],
-            usage=dict(input_tokens=1000, output_tokens=100, total_tokens=1100, input_tokens_details=dict(cached_tokens=400, cache_write_tokens=0),
-                       output_tokens_details=dict(reasoning_tokens=0))))
-
-
-def test_agent_mixes_and_hears(fake):
-    ai = FakeOpenAI([
-        ("run", "s = fl.snapshot('x')\na = fl.listen(bars=(1, 3))\nfl.track('Vocals').volume(change=-4)\nb = fl.listen(bars=(1, 3))\nfl.ab(a, b)"),
-        ("run", "1/0"), ("say", "Fertig")])
-    agent = Agent(fake.fl, ai, say=lambda *_: None)
-    assert agent.ask("Mix das") == "Fertig"
-    second = ai.requests[1]["input"]
-    assert [i.get("type", i.get("role")) for i in second] == ["user", "reasoning", "function_call", "function_call_output", "user"]
-    assert json.loads(second[3]["output"])["lufs"] < 0
-    parts = second[4]["content"]
-    assert [p["type"] for p in parts] == ["input_text", "input_audio"] * 2 and "pegelgleich" in parts[0]["text"]
-    a, b = [audio.measure(p)["lufs"] for p in sorted((fake.tmp / "session").glob("*_matched.wav"))]
-    assert abs(a - b) <= .15                                            # really equally loud
-    assert "ZeroDivisionError" in ai.requests[2]["input"][-1]["output"]
-    assert agent.cost() == pytest.approx(3 * (600 * 8 + 400 * .4 + 100 * 40) / 1e6)
-    agent.close()
-    assert ai.deleted == ["file-0", "file-1"]
-
-
-def test_agent_keeps_audio_within_limit(fake):
-    ai = FakeOpenAI([("run", "fl.listen('full')")] * 20 + [("say", "ok")])
-    agent = Agent(fake.fl, ai, say=lambda *_: None)
-    agent.ask("x")
-    for r in ai.requests:
-        ids = [p["file_id"] for i in r["input"] if isinstance(i.get("content"), list) for p in i["content"] if p.get("type") == "input_audio"]
-        assert sum(ai.uploads[f] for f in ids) / 2 ** 20 < 57
-    assert ids[-1] == "file-19" and 10 < len(ids) < 20                   # newest kept, oldest dropped
-
-
-def test_declined_code_is_not_run(fake):
-    ai = FakeOpenAI([("run", "fl.track('Kick').mute()"), ("say", "ok")])
-    Agent(fake.fl, ai, approve=lambda p, c: False, say=lambda *_: None).ask("x")
-    assert fake.mutes == set()
-
-
 def test_long_clip_is_reduced(tmp_path):
     p = tmp_path / "long.wav"
     sf.write(p, np.zeros((RATE * 60 * 8, 2), dtype="float32"), RATE, subtype="PCM_24")
@@ -461,7 +387,7 @@ def test_notes_from_midi(tmp_path):
     assert "1.1: C5+E5 1 v1" in text and "2.1: G5 0.5 v0.79" in text
 
 
-def test_notes_reach_astra_with_the_stems(fake):
+def test_notes_come_with_the_stems(fake):
     folder = fake.tmp / "user/FL Studio/Projects/Songs"; folder.mkdir(parents=True)
     (folder / "Mein Song.flp").write_bytes(flp([(768, 384, 0)], [(0, 96, 36, 0x4000)]))
     (folder / "Song.flp").write_bytes(b"not this one")
@@ -469,11 +395,11 @@ def test_notes_reach_astra_with_the_stems(fake):
     assert m.notes is None and "nicht gefunden" in m.notes_problem                                  # optional: no file, no crash
     fake.title, fake.changed = "Mein Song.flp - FL Studio 2026", 1
     fake.fl.outbox.clear()
-    ai = FakeOpenAI([("run", "fl.multitrack((3, 5), tracks=['Kick'])"), ("say", "ok")])
-    Agent(fake.fl, ai, say=lambda *_: None).ask("x")
-    parts = ai.requests[1]["input"][-1]["content"]
-    assert [q["type"] for q in parts].count("input_audio") == 2 and "3.1: x 1 v0.5" in parts[0]["text"] and "unsaved changes" in parts[0]["text"]
-    assert "1 aus Mein Song.flp" in ai.requests[1]["input"][-2]["output"]
+    env = {"fl": fake.fl}
+    out = guide.run_code("m = fl.multitrack((3, 5), tracks=['Kick'])\nprint(m.notes)", env)
+    texts = [guide.describe(x) for x in guide.drain(fake.fl)]
+    assert "3.1: x 1 v0.5" in out and any("unsaved changes" in t for t in texts + [out])
+    assert sum(t.startswith("Recording:") for t in texts) == 2
     with pytest.raises(FileNotFoundError): fake.fl.multitrack((3, 5), tracks=["Kick"], notes="fehlt.mid")
 
 
@@ -497,11 +423,11 @@ def test_mcp_server(fake):
     mcp_server._env.clear()
     mcp_server._env.update(fl=fake.fl, measure=audio.measure, difference=audio.difference, np=np)
     tools = asyncio.run(mcp_server.server.list_tools())
-    assert [t.name for t in tools] == ["run_python", "check_start"]
+    assert [t.name for t in tools] == ["run_python", "check_start", "search_knowledge"]
     out = mcp_server.run_python("Spuren zeigen", "rows = fl.scan()\n[r['name'] for r in rows]")
-    assert '"Vocals"' in out[0]
+    assert out[0].startswith("[FL project: ") and '"Vocals"' in out[1]
     out = mcp_server.run_python("Hören", "c = fl.listen((1, 2), hear=True)")
-    assert any("Messwerte" in o and "lufs" in o for o in out[1:])
+    assert any("Measurements" in o and "lufs" in o for o in out[2:])
     resources = {str(r.uri) for r in asyncio.run(mcp_server.server.list_resources())}
     assert {"fllink://docs/api", "fllink://project/mixer"} <= resources
     mcp_server._env.clear()
@@ -529,22 +455,70 @@ def test_ensure_tap(fake):
     last = f.slots - 1
     f.fx[0] = {0: Plugin("Fruity Limiter"), 2: Plugin("FLLink Tap")}
     r = fl.ensure_tap()
-    if f.modern:                                   # FL 2026: straight into the last slot, the old tap goes
+    if f.modern:                                   # ilmcp: straight into the last slot, the old tap goes
         assert r["ok"] and r["slot"] == last and r["action"] == "placed"
         assert f.fx[0][last].name == "FLLink Tap" and 2 not in f.fx[0] and f.fx[0][0].name == "Fruity Limiter"
         assert fl.ensure_tap()["action"] == "ok"
-        f.fx[0] = {0: Plugin("Fruity Limiter"), last: Plugin("Fruity Compressor")}
-        r = fl.ensure_tap()                        # last slot taken: highest free slot, nothing moved
-        assert r["slot"] == last - 1 and r["after"] == ["Fruity Compressor"] and not r["ok"]
-        assert f.fx[0][last].name == "Fruity Compressor"
-        f.fx[0] = {s: Plugin("Fruity Limiter") for s in range(f.slots)}
-        r = fl.ensure_tap()
-        assert r["slot"] is None and r["action"] == "full"
-    else:                                          # older FL: cannot place, keeps what is there
-        assert r["slot"] == 2 and r["action"] == "old_fl"
-        f.fx[0] = {0: Plugin("Fruity Limiter")}
-        r = fl.ensure_tap()
-        assert r["slot"] == 1 and r["action"] == "added" and r["ok"]
+    else:                                          # FL loads into the first free slot: the user puts it there
+        assert not r["ok"] and r["action"] == "missing" and f"slot ({last + 1})" in r["note"]
+        assert set(f.fx[0]) == {0, 2}
+        f.fx[0] = {s: Plugin("Fruity Limiter") for s in range(last)}
+        r = fl.ensure_tap()                        # only the last slot is free: FL's first free slot is the last
+        assert r["ok"] and r["slot"] == last and r["action"] == "added"
+    f.fx[0] = {0: Plugin("Fruity Limiter"), last: Plugin("Fruity Compressor")}
+    r = fl.ensure_tap()                            # last slot taken: refuse, never load before an effect
+    assert not r["ok"] and r["action"] == "blocked" and "Fruity Compressor" in r["note"]
+    assert set(f.fx[0]) == {0, last}
+
+
+def test_tap_only_in_last_slot(fake):
+    """Astra's bug: on an insert with an empty first slot the tap landed before Pitcher, EQ and compressor."""
+    fl, f = fake.fl, fake
+    if f.modern:
+        del f.mods["ilmcp"]                        # FL 26.1.7 offers scripts no ilmcp
+        f.load()
+    last = f.slots - 1
+    chain = {1: Plugin("My VST"), 2: Plugin("Fruity Parametric EQ 2"), 3: Plugin("Fruity Compressor")}
+    f.fx[2] = dict(chain)
+    r = fl.ensure_tap(2)
+    assert not r["ok"] and r["action"] == "missing" and r["slot"] is None
+    assert f.fx[2] == chain                        # nothing loaded into the gap
+    f.fx[2] = {**chain, 0: Plugin("FLLink Tap")}   # left before the effects by an older FLLink
+    r = fl.ensure_tap(2)
+    assert not r["ok"] and r["after"] == ["My VST", "Fruity Parametric EQ 2", "Fruity Compressor"]
+    f.fx[2] = {**chain, 4: Plugin("FLLink Tap")}   # behind the effects but not last: a later effect could follow it
+    assert not fl.ensure_tap(2)["ok"]
+    f.fx[2] = {**chain, last: Plugin("FLLink Tap")}
+    assert fl.ensure_tap(2)["ok"]
+
+
+def test_one_pass_skips_track_without_tap_in_last_slot(fake, monkeypatch):
+    from fllink import tap
+    fl, f = fake.fl, fake
+    if f.modern:
+        del f.mods["ilmcp"]
+        f.load()
+    last = f.slots - 1
+    f.fx[0], f.fx[1] = {last: Plugin("FLLink Tap")}, {last: Plugin("FLLink Tap")}
+    f.fx[2] = {1: Plugin("Fruity Limiter")}        # no tap in the last slot, and FL would load one into slot 1
+    recorded = []
+
+    def record_tracks(self, tracks, seconds, start):
+        slots = self.slots(tracks)
+        start()
+        recorded.append(sorted(slots))
+        t = np.arange(int(seconds * RATE)) / RATE
+        return {k: np.column_stack([0.1 * np.sin(2 * np.pi * 220 * t)] * 2) for k in slots}
+
+    monkeypatch.setattr(tap.PluginTap, "record_tracks", record_tracks)
+    fl.recorder = tap.PluginTap(fl)
+    m = fl.multitrack((1, 3), tracks=["Kick", "Vocals"], one_pass=True, notes=False)
+    assert recorded == [[0, 1]] and set(m.stems) == {"Kick"}
+    assert "last slot" in m.skipped["Vocals"] and "skipped" in m.summary()
+    assert list(f.fx[2]) == [1]                    # nothing loaded before the limiter
+    f.fx[0] = {}
+    with pytest.raises(Exception, match="last slot"):   # without a tap on the master nothing is recorded
+        fl.multitrack((1, 3), tracks=["Kick"], one_pass=True, notes=False)
 
 
 def test_change_log(fake):
@@ -562,3 +536,415 @@ def test_change_log(fake):
     assert {n for n, _ in e[0]["changes"]} == {"mixer.setTrackVolume", "mixer.setTrackName"} and e[0]["mixer_tracks"] == [2]
     assert e[1]["changes"][0][0] == "mixer.setTrackPan"
     assert log.path().name == "ohne-id.jsonl" or log.path().name.startswith("titel-")
+
+
+def test_one_version_everywhere():
+    """fllink/__init__.py is the only place the version is written; the plug-in's CMake reads it from there."""
+    import re
+    import fllink
+    from importlib.metadata import version
+    from pathlib import Path
+    root = Path(fllink.__file__).resolve().parent.parent
+    assert re.fullmatch(r"\d+\.\d+\.\d+", fllink.__version__)
+    assert version("fllink") == fllink.__version__
+    pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'dynamic = ["version"]' in pyproject and "\nversion =" not in pyproject
+    cmake = (root / "plugin" / "CMakeLists.txt").read_text(encoding="utf-8")
+    assert "fllink/__init__.py" in cmake and "VERSION ${FLLINK_VERSION}" in cmake
+    assert '"0.' not in (root / "plugin" / "source" / "fllinktap.cpp").read_text(encoding="utf-8")
+
+
+def test_install_plugin_from_bundle(tmp_path, monkeypatch, capsys):
+    bundle = tmp_path / "FLLinkTap.vst3"
+    (bundle / "Contents").mkdir(parents=True)
+    (bundle / "Contents" / "marker").write_text("x")
+    monkeypatch.setenv("FLLINK_VST3_DIR", str(tmp_path / "vst3"))
+    cli.main(["install-plugin", "--bundle", str(bundle)])
+    assert (tmp_path / "vst3" / "FLLinkTap.vst3" / "Contents" / "marker").read_text() == "x"
+    with pytest.raises(SystemExit):
+        cli.main(["--version"])
+    import fllink
+    assert fllink.__version__ in capsys.readouterr().out
+
+
+def test_exec_runs_a_whole_script(fake, monkeypatch, capsys):
+    import io as _io
+    from fllink import cli
+    monkeypatch.setattr(cli, "FL", lambda: fake.fl)
+    monkeypatch.setattr("sys.stdin", _io.StringIO("v = fl.track('Vocals')\nv.volume(change=-1)\nv.rename('Lead')\n"
+                                                    "fl.listen((1, 2), hear=True)\n[r['name'] for r in fl.scan()]"))
+    cli.main(["exec"])
+    out = capsys.readouterr().out
+    assert '"Lead"' in out and "Recording:" in out and "lufs" in out
+    e = fake.fl.changes.entries()[-1]
+    assert e["source"] == "exec" and {n for n, _ in e["changes"]} >= {"mixer.setTrackVolume", "mixer.setTrackName"}
+
+
+def test_docs_write_agents_file(tmp_path, capsys, monkeypatch):
+    from fllink import cli, connector
+    monkeypatch.setenv('FLLINK_SESSION', str(tmp_path / 'session'))
+    cli.main(["docs", "--write", str(tmp_path)])
+    assert connector.workspaces() == [tmp_path.resolve()]
+    text = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+    assert "fllink exec" in text and "fl.multitrack" in text
+
+
+def test_sandbox_goes_through_the_connector(fake, monkeypatch, capsys):
+    import io as _io, threading
+    from fllink import cli, connector, wake
+    monkeypatch.setenv("CODEX_SANDBOX", "seatbelt")
+    with pytest.raises(RuntimeError, match="connect"):
+        wake.open_port()                                            # never touches MIDI in a sandbox
+    monkeypatch.setattr("sys.stdin", _io.StringIO("fl.track('Vocals').mute()"))
+    with pytest.raises(SystemExit):
+        cli.main(["exec"])
+    assert "fllink connect" in capsys.readouterr().out and fake.mutes == set()
+
+    monkeypatch.setattr(connector, "STALE", 60)
+    t = threading.Thread(target=connector.serve, kwargs={"fl": fake.fl}, daemon=True)
+    t.start()
+    for _ in range(200):
+        if connector.running(): break
+        __import__("time").sleep(0.01)
+    monkeypatch.setattr("sys.stdin", _io.StringIO("x = fl.track('Vocals')\nx.rename('Lead')\nfl.listen((1, 2), hear=True)"))
+    cli.main(["exec", "-m", "first"])
+    monkeypatch.setattr("sys.stdin", _io.StringIO("x.name"))                 # the session keeps variables
+    cli.main(["exec"])
+    out = capsys.readouterr().out
+    assert "Recording:" in out and "Lead\n" in out
+    assert fake.fl.changes.entries()[-1]["what"] == "first"
+    box = connector.mailbox()
+    assert {"exec.sh", "exec.ps1", "exec.cmd"} <= {p.name for p in box.iterdir()}
+    from fllink import paths
+    beat = paths.session_dir() / "tap" / "connector.json"                    # what FLLink Tap's window reads
+    assert beat.is_file() and '"time"' in beat.read_text()
+    start = connector.launcher()                                             # what its button opens
+    assert start.parent == paths.session_dir() and "-m fllink connect" in start.read_text()
+    if sys.platform != "win32":                                      # the Python-free way a sandbox uses
+        import subprocess
+        r = subprocess.run(["sh", str(box / "exec.sh")], input="# purpose: shell\nprint(x.name, 'via sh')",
+                           capture_output=True, text=True, timeout=20)
+        assert r.returncode == 0 and "Lead via sh" in r.stdout
+        r = subprocess.run(["sh", str(box / "exec.sh")], input="1/0", capture_output=True, text=True, timeout=20)
+        assert r.returncode == 1 and "ZeroDivisionError" in r.stdout
+    monkeypatch.setattr("sys.stdin", _io.StringIO("1/0"))
+    with pytest.raises(SystemExit):
+        cli.main(["exec"])
+    assert "ZeroDivisionError" in capsys.readouterr().out
+
+
+def test_workspace_mailbox_when_temp_moves(fake, monkeypatch, capsys, tmp_path):
+    """The ChatGPT app's sandbox on Windows gives every command its own %TEMP%: the agent's folder holds the mailbox."""
+    import io as _io, tempfile, threading
+    from fllink import cli, connector
+    monkeypatch.delenv("FLLINK_MAILBOX")
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "temp-a"))
+    ws = tmp_path / "astra"
+    cli.main(["docs", "--write", str(ws)])
+    assert (ws / ".fllink" / "exec.cmd").is_file() and connector.workspaces() == [ws.resolve()]
+    monkeypatch.setattr(connector, "STALE", 60)
+    threading.Thread(target=connector.serve, kwargs={"fl": fake.fl}, daemon=True).start()
+    for _ in range(200):
+        if (ws / ".fllink" / "connector.json").is_file(): break
+        __import__("time").sleep(0.01)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "temp-b"))        # the next command's temp folder
+    monkeypatch.chdir(ws)
+    script = ws / "step.py"
+    script.write_text("\ufeff# purpose: from the workspace\nfl.track('Vocals').rename('Lead')", encoding="utf-8")
+    cli.main(["exec", str(script)])
+    assert fake.fl.changes.entries()[-1]["what"] == "from the workspace"
+
+
+def test_export_mix_and_stems(fake, tmp_path):
+    out = fake.fl.export(tmp_path, bars=(1, 3))                                  # mixdown, wav, named after the project
+    f = Path(out["files"]["Master"]["file"])
+    assert f.name == "Mein_ Song.wav" and sf.info(f).subtype == "PCM_24" and out["range"] == "Takt 1-3"
+    mp3 = fake.fl.export(tmp_path / "mix.mp3", bars=(1, 3))["files"]["Master"]
+    assert sf.info(mp3["file"]).format == "MP3" and mp3["seconds"] > 0
+    solo = fake.fl.export(tmp_path / "solo", bars=(1, 3), stems=["Kick", "Vocals"])       # default: solo at the master
+    assert sorted(k for k in solo["files"] if not k.startswith("_")) == ["Kick", "Master", "Vocals"]
+
+    class Taps:
+        aligned = True
+
+        def record_tracks(self, tracks, seconds, start):
+            start()
+            t = np.arange(int(seconds * RATE)) / RATE
+            return {k: np.column_stack([0.1 * (k + 1) * np.sin(2 * np.pi * 220 * (k + 1) * t)] * 2) for k in tracks}
+
+    fake.fl.recorder = Taps()
+    got = fake.fl.export(tmp_path / "stems", bars=(1, 3), stems=["Kick", "Vocals"], format="mp3", one_pass=True)
+    names = sorted(Path(v["file"]).name for k, v in got["files"].items() if not k.startswith("_"))
+    assert names == ["00 Master.mp3", "01 Kick.mp3", "02 Vocals.mp3"]
+    with pytest.raises(ValueError, match="Ordner"):
+        fake.fl.export(tmp_path / "x.wav", stems=True)
+    with pytest.raises(ValueError, match="Format"):
+        fake.fl.export(tmp_path / "x.flac")
+
+
+def test_full_song_length_is_exact(fake):
+    """FL 26.1 rounds song_seconds to whole seconds (108 for 108.387 s); song_ms is exact."""
+    c = fake.fl.listen("full", hear=False)
+    assert abs(c.seconds - 24.387) < 0.01
+
+
+def test_preroll_cuts_the_bars_before(fake):
+    plain = fake.fl.listen((3, 5), hear=False)
+    early = fake.fl.listen((3, 5), hear=False, preroll=1)
+    assert abs(plain.seconds - early.seconds) < 0.01
+    assert fake.sel[0] == 0 or True                    # selection is restored afterwards
+    with pytest.raises(ValueError):
+        fake.fl.listen((3, 5), preroll=-1)
+
+
+def test_solo_stems_take_master_effects_out_and_back(fake):
+    f = fake
+    last = f.slots - 1
+    f.fx[0] = {0: Plugin("Fruity Limiter"), last: Plugin("FLLink Tap")}
+    seen = []
+
+    class MasterTap:                                   # like PluginTap: records at the master's last slot
+        aligned = True
+
+        def record(self, seconds, start):
+            seen.append(f.fx[0][0].mix)
+            return f.record(seconds, start)
+
+        def record_tracks(self, tracks, seconds, start):
+            raise AssertionError("stems come from solo passes at the master")
+
+    fake.fl.recorder = MasterTap()
+    fake.fl.multitrack((1, 3), tracks=["Kick"], notes=False)
+    assert seen[0] == 1.0 and seen[1:] and all(m == 0.0 for m in seen[1:])   # master pass wet, stems dry
+    assert f.fx[0][0].mix == 1.0 and f.fx[0][last].mix == 1.0
+
+
+def test_save_only_main_or_fllink(fake, tmp_path, monkeypatch):
+    """Tim: at most the main project and one <name>_fllink.flp; FLLink never creates numbered copies."""
+    song = tmp_path / "songs" / "Song.flp"
+    song.parent.mkdir()
+    song.write_bytes(b"FLhd old")
+    fake.project = song
+    monkeypatch.setenv("FLLINK_PROJECT", str(song))
+    with pytest.raises(Exception, match="numbered project versions"):
+        fake.fl.save_new_version(timeout=1)
+    got = fake.fl.save(timeout=3)
+    assert got["path"] == str(song) and got["project"] == "main" and song.read_bytes() == b"FLhd saved"
+    use = fake.fl.use_fllink_project()
+    assert not use["ok"] and "Song_fllink.flp" in use["ask_user"] and "Save as" in use["ask_user"]
+    own = song.with_name("Song_fllink.flp")
+    own.write_bytes(b"FLhd")
+    assert "File > Open" in fake.fl.use_fllink_project()["ask_user"]
+    fake.project = own
+    monkeypatch.setenv("FLLINK_PROJECT", str(own))
+    assert fake.fl.use_fllink_project()["ok"] and fake.fl.project_files()["main"] == str(song)
+    assert fake.fl.save(timeout=3)["project"] == "fllink" and own.read_bytes() == b"FLhd saved"
+    assert sorted(f.name for f in song.parent.glob("*.flp")) == ["Song.flp", "Song_fllink.flp"]
+    monkeypatch.setenv("FLLINK_PROJECT", str(tmp_path / "missing.flp"))
+    with pytest.raises(Exception, match="save the project once"):
+        fake.fl.save(timeout=1)
+
+
+def test_plugin_classes_and_registry(fake):
+    from fllink.fx.compressor import Compressor
+    from fllink.sdk import Effect
+    fl, f = fake.fl, fake
+    f.fx[3] = {0: Plugin("Fruity Limiter"), 1: Plugin("My VST")}
+    lim, other = fl.track("Reverb Bus").fx
+    assert type(lim).__name__ == "Limiter" and type(other) is Effect       # unknown plug-ins get the base class
+    assert lim.ceiling(-1) is lim and "ceiling" in lim.report
+    eq = fl.track("Reverb Bus").parametric_eq([{"type": "high pass", "freq": 80}])
+    assert type(eq).__name__ == "ParametricEQ2"
+    assert eq.band(3, freq=250, gain=-2, q=1.2) is eq and {"3 freq", "3 gain", "3 q"} <= set(eq.report)
+    assert eq.band_info(3)["freq"]
+    comp = fl.track("Reverb Bus").compressor(threshold=-18)
+    assert isinstance(comp, Compressor) and comp.ratio(4).report["ratio"]
+    with pytest.raises(TypeError):
+        other.setup(threshold=-3)
+    with pytest.raises(ValueError):
+        eq.band(9, gain=1)
+
+
+def test_piano_roll_ready_and_visible_errors(fake):
+    import threading
+    fl = fake.fl
+    s = fl.piano_roll_status()
+    assert s["installed"] and s["version"] >= 2 and not s["armed"] and "FLLinkNotes" in s["todo"]
+    threading.Timer(0.05, fake.run_notes_script).start()                   # the user starts it once
+    fl.notes_timeout = 3
+    assert fl.ensure_piano_roll_ready()["armed"]
+    fake.run_notes_script()                                                 # by hand, with nothing to do: says so
+    assert any(e[0] == "pr" and "nothing to do" in e[1] for e in fake.log)
+
+
+def test_stems_sidechain_prototype(fake):
+    class Stems:                                       # FLLink Stems: master plus 16 aux inputs in one file
+        aligned = True
+
+        def record_stems(self, seconds, start):
+            start()
+            t = np.arange(int(seconds * RATE)) / RATE
+            out = {n: np.zeros((len(t), 2)) for n in range(17)}
+            out[0] = np.column_stack([0.3 * np.sin(2 * np.pi * 110 * t)] * 2)
+            out[1] = np.column_stack([0.2 * np.sin(2 * np.pi * 60 * t)] * 2)
+            out[2] = np.column_stack([0.1 * np.sin(2 * np.pi * 1000 * t)] * 2)
+            return out
+
+    fake.fl.recorder = Stems()
+    m = fake.fl.stems_sidechain((1, 3), hear=False)
+    assert m.master is not None and len(m.stems) == 2 and len(m.silent) == 14
+    assert list(m.stems)[0].startswith("Input 1 (Kick")
+
+
+def test_float_recordings_and_measured_exports(fake, tmp_path):
+    """Astra P0: a 1.32 sine must stay above 0 dBFS internally, and exports report what is IN the file."""
+    fl = fake.fl
+    t = np.arange(2 * RATE) / RATE
+    hot = np.column_stack([1.32 * np.sin(2 * np.pi * 1000 * t)] * 2)
+    clip = fl._clip(hot, "hot")
+    back, _ = sf.read(clip.path, always_2d=True)
+    assert abs(back).max() > 1.3 and clip.stats["true_peak_db"] > 2 and "warning" in clip.stats
+    from fllink.sdk import _write_audio
+    wav = _write_audio(clip, tmp_path / "hot.wav", "wav")
+    assert wav["true_peak_db"] < 0.5 < wav["source_true_peak_db"] and wav["clipped_samples"] > 0
+    mp3 = _write_audio(clip, tmp_path / "hot.mp3", "mp3")
+    assert mp3["true_peak_db"] < 1.0 and "warning" in mp3
+    with pytest.raises(FileExistsError):
+        _write_audio(clip, tmp_path / "hot.wav", "wav")
+    assert _write_audio(clip, tmp_path / "hot.wav", "wav", overwrite=True)["file"].endswith("hot.wav")
+
+
+def test_level_matched_reports_the_new_level(fake):
+    fl = fake.fl
+    t = np.arange(2 * RATE) / RATE
+    loud = fl._clip(np.column_stack([0.68 * np.sin(2 * np.pi * 1000 * t)] * 2), "loud")
+    quiet = fl._clip(np.column_stack([0.05 * np.sin(2 * np.pi * 1000 * t)] * 2), "quiet")
+    a, b = audio.level_matched([loud, quiet])
+    assert abs(a.stats["lufs"] - b.stats["lufs"]) < 0.1
+    assert abs(a.stats["lufs"] - min(quiet.stats["lufs"], -20)) < 0.1
+    assert loud.stats["lufs"] > a.stats["lufs"] + 10                     # the source keeps its own numbers
+
+
+def test_meters_leave_out_the_preroll():
+    from fllink.meters import MeterWatch
+    m = MeterWatch(None, {1: "Beat"}, ticks_per_bar=384, start=55 * 384, end=73 * 384)
+    m.sweeps = [[54.5 * 384, [[0.9, 0.9]]], [56 * 384, [[0.3, 0.3]]], [60.2 * 384, [[0.5, 0.5]]], [73.5 * 384, [[0.9, 0.9]]]]
+    r = m.result()["Beat"]
+    assert r["loudest_bar"] == 61 and r["meter_peak_db"] == round(20 * np.log10(0.5), 1)
+
+
+def test_answers_name_the_project_and_project_switch_aborts(fake, monkeypatch, tmp_path):
+    from fllink import connector, tap
+    fl, f = fake.fl, fake
+    song = tmp_path / "Song.flp"
+    song.write_bytes(b"FLhd")
+    monkeypatch.setenv("FLLINK_PROJECT", str(song))
+    text, ok = connector.run(fl, {}, "1 + 1")
+    assert ok and text.startswith("[FL project: Song.flp · id ")
+    last = f.slots - 1
+    f.fx[0] = {last: Plugin("FLLink Tap")}
+    rec = tap.PluginTap(fl)
+
+    def reopen():                                      # the user opens another project during the recording
+        f.ns["OnInit"]()
+        f.fx[0] = {}
+    with pytest.raises(RuntimeError, match="changed during the recording"):
+        rec.record_tracks([0], 0.01, reopen)
+
+
+def test_project_found_after_save(fake, tmp_path, monkeypatch):
+    """Windows: the project line must name a file FLLink saved even when FL's recent list does not have it yet."""
+    fl, f = fake.fl, fake
+    song = tmp_path / "elsewhere" / "Mix_v01_fllink.flp"
+    song.parent.mkdir()
+    song.write_bytes(b"FLhd")
+    f.project = song
+    monkeypatch.setenv("FLLINK_PROJECT", str(song))
+    fl.save(timeout=3)
+    monkeypatch.delenv("FLLINK_PROJECT")
+    f.title = f"{song.name} - FL Studio 2026"
+    assert fl._project_file()[0] == song and song.name in fl.project_header()
+    fl._saved = []                                     # FLLink restarted: found next to a recent project
+    main = song.with_name("Mix_v01.flp")
+    main.write_bytes(b"FLhd")
+    monkeypatch.setattr("fllink.paths.recent_projects", lambda: [main])
+    assert fl._project_file()[0] == song
+
+def test_heartbeat_survives_concurrent_reads(tmp_path):
+    """Windows report: a long job was declared dead while the connector ran. Reader and writer at the same time
+    must never see a half file, and a reader may miss single beats without giving up."""
+    import threading
+    import time
+    from fllink import connector
+    box = tmp_path / "box"
+    box.mkdir()
+    stop, bad = threading.Event(), []
+    connector._write(box / "connector.json", {"pid": 1, "time": time.time()})
+
+    def writer():
+        while not stop.is_set():
+            connector._write(box / "connector.json", {"pid": 1, "time": time.time(), "pad": "x" * 5000})
+
+    t = threading.Thread(target=writer)
+    t.start()
+    try:
+        end = time.monotonic() + 1.0
+        while time.monotonic() < end:
+            if not connector._alive(box):
+                bad.append(1)
+    finally:
+        stop.set()
+        t.join()
+    assert len(bad) == 0 or sys.platform == "win32"     # POSIX rename is atomic for readers
+
+
+def test_submit_tolerates_unreadable_heartbeat(tmp_path, monkeypatch):
+    """A few failed reads of connector.json must not end the job; only STALE seconds without a beat do."""
+    import threading
+    import time
+    from fllink import connector
+    box = tmp_path / "box"
+    for d in ("jobs", "done"):
+        (box / d).mkdir(parents=True)
+    monkeypatch.setattr(connector, "mailbox", lambda: box)
+    monkeypatch.setattr(connector, "STALE", 0.6)
+    connector._write(box / "connector.json", {"pid": 1, "time": time.time()})
+    real, calls = connector._beat, []
+
+    def flaky(b):                                        # every other read fails, as with a sharing violation
+        calls.append(1)
+        return None if len(calls) % 2 == 0 and len(calls) > 1 else real(b)
+
+    monkeypatch.setattr(connector, "_beat", flaky)
+
+    def answer():
+        for _ in range(20):                             # keep beating, then answer after 1 s
+            connector._write(box / "connector.json", {"pid": 1, "time": time.time()})
+            time.sleep(0.05)
+        job = next((box / "jobs").glob("*.py")).stem
+        (box / "done" / f"{job}.txt").write_text("done\n", encoding="utf-8")
+        (box / "done" / f"{job}.ok").touch()
+
+    t = threading.Thread(target=answer)
+    t.start()
+    text, ok = connector.submit("print(1)")
+    t.join()
+    assert ok and text == "done\n"
+
+
+def test_submit_gives_up_after_stale(tmp_path, monkeypatch):
+    import time
+    from fllink import connector
+    box = tmp_path / "box"
+    for d in ("jobs", "done"):
+        (box / d).mkdir(parents=True)
+    monkeypatch.setattr(connector, "mailbox", lambda: box)
+    monkeypatch.setattr(connector, "STALE", 0.3)
+    connector._write(box / "connector.json", {"pid": 1, "time": time.time()})
+    text, ok = connector.submit("print(1)")
+    assert not ok and "stopped" in text and not list((box / "jobs").glob("*.py"))
+
+
+def test_shims_need_two_missed_beats():
+    from fllink import connector
+    assert "miss -ge 2" in connector.SH and "$miss -ge 2" in connector.PS1

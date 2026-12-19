@@ -154,8 +154,8 @@ class Fake:
         cm, cc, cp, cl = map(colors, ("mixer", "channel", "pattern", "playlist"))
         def steps(i): return f.steps.setdefault((f.pattern, i), set())
 
-        mod("midi", __file__=str(f.tmp / "FL" / "Shared" / "Python" / "Lib" / "midi.py"))
-        mod("general", getChangedFlag=lambda: f.changed, getVersion=lambda: 45, getRecPPB=lambda: 384, getRecPPQ=lambda: 96)
+        mod("midi", __file__=str(f.tmp / "FL" / "Shared" / "Python" / "Lib" / "midi.py"), FPT_Save=92, FPT_SaveNew=93)
+        mod("general", getProjectTitle=lambda: "Mein: Song", getChangedFlag=lambda: f.changed, getVersion=lambda: 45, getRecPPB=lambda: 384, getRecPPQ=lambda: 96)
         mod("channels", channelCount=lambda g: 2, getTargetFxTrack=lambda c, g: c + 1, getChannelName=lambda c, g: f.chan[c],
             setChannelName=lambda c, n, g: f.chan.__setitem__(c, n), getChannelColor=cc["get"], setChannelColor=cc["set"],
             setTargetFxTrack=lambda c, t, g: f.log.append(("link", c, t)), selectOneChannel=lambda c, g: setattr(f, "selected", c),
@@ -170,7 +170,17 @@ class Fake:
             selectionClear=lambda: setattr(f, "sel", (0, 0)), selectionSet=lambda a, b, *r: setattr(f, "sel", (a, b)),
             addAutoTimeMarker=lambda t, n: f.log.append(("marker", t, n)))
         mod("ui", getProgTitle=lambda: f.title, launchAudioEditor=launch, setFocused=lambda w: f.log.append(("focus", w)), showWindow=lambda w: f.log.append(("show", w)))
-        mod("transport", getSongLength=lambda m: {1: 24, 3: 12}[m], isPlaying=lambda: int(f.playing), isRecording=lambda: 0,
+        def save(cmd, value):                   # FL saves after the callback, next to the open project
+            def write():
+                p = f.project
+                if cmd == 93:
+                    n = 2
+                    while (p.parent / f"{p.stem}_{n}.flp").exists(): n += 1
+                    p = p.parent / f"{p.stem}_{n}.flp"
+                p.write_bytes(b"FLhd saved")
+            f.later.append(write)
+            return 1
+        mod("transport", getSongLength=lambda m: {0: 24387, 1: 24, 2: 48 * 96, 3: 12}[m], globalTransport=save, isPlaying=lambda: int(f.playing), isRecording=lambda: 0,
             getLoopMode=lambda: f.loop, setLoopMode=lambda: setattr(f, "loop", 1 - f.loop), getSongPos=lambda m: f.pos,
             setSongPos=lambda p, m: setattr(f, "pos", p), start=lambda: setattr(f, "playing", not f.playing),
             stop=lambda: setattr(f, "playing", False), record=lambda: f.log.append("RECORD"))
@@ -232,7 +242,13 @@ class Fake:
         src = (self.tmp / "user/FL Studio/Settings/Piano roll scripts/FLLinkNotes.pyscript").read_text(encoding="utf-8")
         sys.modules["flpianoroll"] = m
         try:
-            ns = {}
+            own = (self.tmp / "user/FL Studio/Settings/Piano roll scripts").resolve()
+
+            def sandboxed_open(path, *args, **kw):          # FL 26.1: a script may open files in its own folder only
+                if Path(path).resolve().parent != own:
+                    raise PermissionError(13, "Permission denied", str(path))
+                return open(path, *args, **kw)
+            ns = {"open": sandboxed_open, "print": lambda *a: self.log.append(("pr", " ".join(map(str, a))))}
             exec(compile(src, "<string>", "exec"), ns); ns["apply"]()
         finally:
             del sys.modules["flpianoroll"]

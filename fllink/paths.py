@@ -38,6 +38,21 @@ def plugin_db() -> Path:
     return user_data() / "FL Studio" / "Presets" / "Plugin database"
 
 
+def recent_projects() -> list[Path]:
+    """The .flp files in FL's recent-files list, which also knows projects outside FL Studio/Projects."""
+    import re
+    try:
+        text = (user_data() / "FL Studio" / "Settings" / "Browser" / "Recent files.scr").read_bytes()
+    except OSError:
+        return []
+    found = []
+    for raw in re.findall(rb"(?:[A-Za-z]:\\|/)[^\x00-\x1f\"]*?\.flp", text):
+        p = Path(raw.decode("utf-8", "replace"))
+        if p not in found and "Backup" not in p.parts and p.is_file():
+            found.append(p)
+    return found
+
+
 def exchange_dir() -> Path:
     """Where host and FL swap command.json and response.json. It must be the script's own folder:
     FL 26.1.7's Python refuses open() anywhere else (checked on macOS: ~/FLLink, /tmp and Settings fail)."""

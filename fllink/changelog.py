@@ -2,7 +2,7 @@
 
 Every write that goes through the bridge is recorded: mixer and plug-in settings, names, routing, notes, loaded
 plug-ins. Reads, playback and FLLink's own recording steps (solo, mute and selection that it puts back, arming the tap)
-are left out. An action is one run_python call, one code block of Astra or one CLI command; writes outside an action
+are left out. An action is one run_python call, one `fllink exec` script or one CLI command; writes outside an action
 are logged one batch at a time.
 
 The project id comes from the FLLink Tap on the master: the plug-in keeps a random id in the project file and shows it
@@ -57,7 +57,7 @@ class ChangeLog:
 
     @contextlib.contextmanager
     def action(self, source: str, what: str = "", code: str | None = None):
-        """Group the writes of one step: source is astra, mcp, cli or python."""
+        """Group the writes of one step: source is exec, mcp, cli or python."""
         if self._action is not None:                     # nested: the outer action collects
             yield
             return
@@ -85,11 +85,11 @@ class ChangeLog:
     # ---- storage ----
     def project_id(self) -> str:
         """The id the FLLink Tap on the master keeps in the project."""
-        from .tap import NAME
+        from .tap import TAPS
         self._busy = True
         try:
             for s in self.fl.bridge.call("link.slots", 0):
-                if s["plugin"] == NAME:
+                if s["plugin"] in TAPS:
                     shown = self.fl.bridge.call("link.param", PROJECT_PARAM, 0, s["slot"])[3]
                     if shown and re.fullmatch(r"[0-9a-f]{16}", str(shown).strip()):
                         return str(shown).strip()

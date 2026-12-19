@@ -18,10 +18,16 @@
 // The audio thread never allocates, locks or touches files.
 //
 // The window (tapeditor.cpp) shows a status light, L/R meters and the latest recording.
+//
+// FLLink Stems (prototype) is the same plug-in with kStemBuses extra stereo inputs (aux buses). In FL the mixer tracks
+// routed or sidechained into the track it sits on can be mapped to these inputs (wrapper: Processing > Auto map
+// inputs). It then records the main input plus every aux input in ONE file of 2 * (1 + kStemBuses) channels, so a
+// whole song's stems come from one playback. The .json says "channels".
 #include "tapeditor.h"
 
 #include "base/source/fstreamer.h"
 #include "pluginterfaces/base/ibstream.h"
+#include "pluginterfaces/base/ustring.h"
 #include "pluginterfaces/vst/ivstparameterchanges.h"
 #include "pluginterfaces/vst/ivstprocesscontext.h"
 #include "public.sdk/source/main/pluginfactory.h"
@@ -43,7 +49,8 @@ namespace FLLink {
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 
-static constexpr int kVersion = 2;
+static constexpr int kVersion = 3;
+static constexpr int32 kStemBuses = 16;
 enum ParamIds : ParamID { kRecord = 0, kTake = 1, kTrack = 2, kProject = 3, kNumParams };
 
 // Shows a fixed text instead of a number: the project id.
@@ -72,6 +79,7 @@ static std::string newId ()
 	return buf;
 }
 static const FUID kTapUID (0x4F4C4C4B, 0x54617031, 0x8A4C1B2E, 0x5D0E7A11);
+static const FUID kStemsUID (0x4F4C4C4B, 0x5374656D, 0x8A4C1B2E, 0x5D0E7A12);
 
 // Single producer (audio thread), single consumer (writer thread).
 template <typename T>
@@ -112,6 +120,7 @@ struct Event
 	int32 frames;     // Block
 	int32 flags;      // Block: 1 = transport playing
 	int32 take, track;
+	int32 channels;   // interleaved channels per frame
 	int64 projectTime;
 	double rate;
 };
@@ -120,6 +129,12 @@ class Tap : public SingleComponentEffect
 {
 public:
 	static FUnknown* create (void*) { return static_cast<IAudioProcessor*> (new Tap); }
+	static FUnknown* createStems (void*)
+	{
+		auto* t = new Tap;
+		t->aux = kStemBuses;
+		return static_cast<IAudioProcessor*> (t);
+	}
 
 	tresult PLUGIN_API initialize (FUnknown* context) SMTG_OVERRIDE
 	{
@@ -128,12 +143,20 @@ public:
 			return r;
 		addAudioInput (STR16 ("Input"), SpeakerArr::kStereo);
 		addAudioOutput (STR16 ("Output"), SpeakerArr::kStereo);
+		for (int32 b = 1; b <= aux; ++b)
+		{
+			char ascii[32];
+			std::snprintf (ascii, sizeof ascii, "Track %d", (int)b);
+			Steinberg::UString128 label;
+			label.fromAscii (ascii);
+			addAudioInput (label, SpeakerArr::kStereo, kAux, BusInfo::kDefaultActive);
+		}
 		parameters.addParameter (STR16 ("Record"), nullptr, 1, 0, ParameterInfo::kCanAutomate, kRecord);
 		parameters.addParameter (STR16 ("Take"), nullptr, 9999, 0, ParameterInfo::kCanAutomate, kTake);
 		parameters.addParameter (STR16 ("Track"), nullptr, 999, 0, ParameterInfo::kCanAutomate, kTrack);
 		projectId = newId ();                // replaced by setState when the project already has one
 		parameters.addParameter (new TextParam (STR16 ("Project"), kProject, &projectId));
-		audio.allocate (1 << 21);            // 2M floats: ~21 s of stereo at 48 kHz before the writer must catch up
+		audio.allocate (aux ? (1 << 24) : (1 << 21));   // ~21 s (Tap) or ~10 s (Stems) at 48 kHz before the writer must catch up
 		events.allocate (1 << 14);
 		running = true;
 		writer = std::thread ([this] { writeLoop (); });
@@ -158,9 +181,12 @@ public:
 	tresult PLUGIN_API setBusArrangements (SpeakerArrangement* inputs, int32 numIns, SpeakerArrangement* outputs,
 	                                       int32 numOuts) SMTG_OVERRIDE
 	{
-		if (numIns == 1 && numOuts == 1 && inputs[0] == SpeakerArr::kStereo && outputs[0] == SpeakerArr::kStereo)
-			return SingleComponentEffect::setBusArrangements (inputs, numIns, outputs, numOuts);
-		return kResultFalse;
+		if (numIns != 1 + aux || numOuts != 1 || outputs[0] != SpeakerArr::kStereo)
+			return kResultFalse;
+		for (int32 i = 0; i < numIns; ++i)
+			if (inputs[i] != SpeakerArr::kStereo)
+				return kResultFalse;
+		return SingleComponentEffect::setBusArrangements (inputs, numIns, outputs, numOuts);
 	}
 
 	tresult PLUGIN_API canProcessSampleSize (int32 size) SMTG_OVERRIDE
@@ -249,13 +275,13 @@ public:
 			else
 			{
 				to = switchAt < 0 ? 0 : switchAt;
-				write (in, inCh, 0, to, projectTime, flags);
+				write (data, 0, to, projectTime, flags);
 				stop ();
 				return kResultOk;
 			}
 		}
 		if (recording)
-			write (in, inCh, from, to, projectTime < 0 ? -1 : projectTime + from, flags);
+			write (data, from, to, projectTime < 0 ? -1 : projectTime + from, flags);
 		return kResultOk;
 	}
 
@@ -286,7 +312,7 @@ public:
 private:
 	void start (int64 projectTime)
 	{
-		Event e {Event::Start, 0, 0, take, track, projectTime, rate};
+		Event e {Event::Start, 0, 0, take, track, channels (), projectTime, rate};
 		overflow = !events.push (&e, 1);
 		recording = true;
 		ui.recording = true;
@@ -294,36 +320,51 @@ private:
 
 	void stop ()
 	{
-		Event e {Event::Stop, 0, 0, take, track, -1, rate};
+		Event e {Event::Stop, 0, 0, take, track, channels (), -1, rate};
 		while (!events.push (&e, 1))         // never lose the end marker; the writer drains within ms
 			std::this_thread::yield ();
 		recording = false;
 		ui.recording = false;
 	}
 
-	void write (float** in, int32 inCh, int32 from, int32 to, int64 projectTime, int32 flags)
+	int32 channels () const { return 2 * (1 + aux); }
+
+	// Interleaves the main input and, for FLLink Stems, every aux input (silence where FL gives no buffer).
+	void write (ProcessData& data, int32 from, int32 to, int64 projectTime, int32 flags)
 	{
-		int32 n = to - from;
+		int32 n = to - from, c = channels ();
 		if (n <= 0)
 			return;
-		float frame[2 * 64];
-		if (audio.free () < (size_t)n * 2 || events.free () < 2)
+		if (audio.free () < (size_t)n * c || events.free () < 2)
 		{
 			overflow = true;
 			return;
 		}
+		float frame[2 * (1 + kStemBuses) * 16];
 		for (int32 i = from; i < to;)
 		{
-			int32 k = std::min (64, to - i);
-			for (int32 j = 0; j < k; ++j)
+			int32 k = std::min (16, to - i);
+			for (int32 bus = 0; bus <= aux; ++bus)
 			{
-				frame[2 * j] = inCh > 0 ? in[0][i + j] : 0.f;
-				frame[2 * j + 1] = inCh > 1 ? in[1][i + j] : frame[2 * j];
+				float** in = nullptr;
+				int32 inCh = 0;
+				if (bus < data.numInputs && data.inputs[bus].channelBuffers32)
+				{
+					in = data.inputs[bus].channelBuffers32;
+					inCh = data.inputs[bus].numChannels;
+				}
+				for (int32 j = 0; j < k; ++j)
+				{
+					float l = (inCh > 0 && in[0]) ? in[0][i + j] : 0.f;
+					float r = (inCh > 1 && in[1]) ? in[1][i + j] : l;
+					frame[c * j + 2 * bus] = l;
+					frame[c * j + 2 * bus + 1] = r;
+				}
 			}
-			audio.push (frame, (size_t)k * 2);
+			audio.push (frame, (size_t)k * c);
 			i += k;
 		}
-		Event e {Event::Block, n, flags, take, track, projectTime, rate};
+		Event e {Event::Block, n, flags, take, track, c, projectTime, rate};
 		events.push (&e, 1);
 	}
 
@@ -338,14 +379,14 @@ private:
 		return p / "FLLink" / "tap";
 	}
 
-	void writeJson (const std::filesystem::path& base, double r, int64 frames, bool over, bool done)
+	void writeJson (const std::filesystem::path& base, double r, int64 frames, bool over, bool done, int32 ch)
 	{
 		auto tmp = base;
 		tmp += ".json.tmp";
 		if (FILE* f = std::fopen (tmp.string ().c_str (), "wb"))
 		{
-			std::fprintf (f, "{\"version\": %d, \"rate\": %.0f, \"frames\": %lld, \"overflow\": %s, \"done\": %s}",
-			              kVersion, r, (long long)frames, over ? "true" : "false", done ? "true" : "false");
+			std::fprintf (f, "{\"version\": %d, \"rate\": %.0f, \"frames\": %lld, \"channels\": %d, \"overflow\": %s, \"done\": %s}",
+			              kVersion, r, (long long)frames, (int)ch, over ? "true" : "false", done ? "true" : "false");
 			std::fclose (f);
 			auto json = base;
 			json += ".json";
@@ -362,6 +403,7 @@ private:
 		std::filesystem::path base;
 		int64 frames = 0;
 		double fileRate = 0;
+		int32 fileChannels = 2;
 		auto close = [&] (bool done) {
 			if (wav)
 				std::fclose (wav);
@@ -370,7 +412,7 @@ private:
 			wav = idx = nullptr;
 			if (!base.empty ())
 			{
-				writeJson (base, fileRate, frames, overflow.load (), done);
+				writeJson (base, fileRate, frames, overflow.load (), done, fileChannels);
 				ui.takeFrames = frames;
 				ui.takeRate = fileRate;
 			}
@@ -393,15 +435,16 @@ private:
 					base = folder () / name;
 					frames = 0;
 					fileRate = e.rate;
+					fileChannels = e.channels;
 					auto p = base;
 					wav = std::fopen ((p += ".f32").string ().c_str (), "wb");
 					p = base;
 					idx = std::fopen ((p += ".idx").string ().c_str (), "wb");
-					writeJson (base, fileRate, 0, false, false);
+					writeJson (base, fileRate, 0, false, false, fileChannels);
 				}
 				else if (e.kind == Event::Block)
 				{
-					chunk.resize ((size_t)e.frames * 2);
+					chunk.resize ((size_t)e.frames * e.channels);
 					size_t got = 0;
 					while (got < chunk.size ())           // samples are pushed before their event
 						got += audio.pop (chunk.data () + got, chunk.size () - got);
@@ -433,15 +476,19 @@ private:
 	std::thread writer;
 	std::atomic<bool> running {false}, overflow {false};
 	bool recording = false;
-	int32 take = 0, track = 0;
+	int32 take = 0, track = 0, aux = 0;
 	double rate = 48000;
 	std::string projectId;
 };
 
 } // namespace FLLink
 
-BEGIN_FACTORY ("FLLink", "https://github.com/Tim3399/fl-studio-connector", "", Steinberg::PFactoryInfo::kUnicode)
+BEGIN_FACTORY ("FLLink", "https://github.com/Tim3399/fl-studio-connector", "mailto:git@timratermann.de",
+               Steinberg::PFactoryInfo::kUnicode)
 DEF_CLASS2 (INLINE_UID_FROM_FUID (FLLink::kTapUID), Steinberg::PClassInfo::kManyInstances, kVstAudioEffectClass,
-            "FLLink Tap", Steinberg::Vst::kDistributable, Steinberg::Vst::PlugType::kFxAnalyzer, "0.2.0",
+            "FLLink Tap", Steinberg::Vst::kDistributable, Steinberg::Vst::PlugType::kFxAnalyzer, FLLINK_VERSION_STR,
             kVstVersionString, FLLink::Tap::create)
+DEF_CLASS2 (INLINE_UID_FROM_FUID (FLLink::kStemsUID), Steinberg::PClassInfo::kManyInstances, kVstAudioEffectClass,
+            "FLLink Stems", Steinberg::Vst::kDistributable, Steinberg::Vst::PlugType::kFxAnalyzer, FLLINK_VERSION_STR,
+            kVstVersionString, FLLink::Tap::createStems)
 END_FACTORY
