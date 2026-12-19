@@ -1,4 +1,4 @@
-"""FLLink as an MCP server: one tool, `run_python`, plus the documentation as resources and a prompt.
+"""FLLink as an MCP server: a Python runner, a start check and offline knowledge, plus the documentation as resources and a prompt.
 
 Deliberately no tool per function: the model writes one Python snippet that does many steps against
 the open FL Studio project. For apps that can run shell commands, `fllink exec` does the same without MCP.
@@ -16,11 +16,14 @@ from mcp.server.mcpserver import Audio, MCPServer
 from . import audio
 from .guide import INSTRUCTIONS, describe, drain, run_code
 from .effects import reference
+from .knowledge import TOPICS, search
 
 GUIDE = """FLLink controls the FL Studio project that is open on this computer.
 If you can run shell commands, prefer `fllink exec` (a whole script per call; `fllink docs` prints the API):
 it is the recommended way, and this MCP server is the optional fallback for apps without a shell.
-Everything here goes through the single tool run_python. Put many steps into one call: the namespace keeps
+Use search_knowledge for local mixing and mastering advice, even with FL closed. Read fllink://knowledge/index
+for the topic list. The articles are suggestions. Verify them against the user's goals and the audio.
+Use run_python for session work. Put many steps into one call: the namespace keeps
 `fl` and your variables between calls. Read the resource fllink://docs/api once before the first call.
 
 Recordings: fl.listen and fl.multitrack record inside FL with the FLLink Tap plug-in and come back as
@@ -73,6 +76,33 @@ def check_start() -> str:
     return ("OK: " if r["ok"] else "Not ready: ") + r["note"]
 
 
+@server.tool(description="Search English mixing and mastering articles with English or German terms. Empty query lists "
+                         "topics. Pass a topic slug to read its full article. Works offline without FL Studio.")
+def search_knowledge(query: str = "") -> str:
+    slug = query.strip().lower().removeprefix("fllink://knowledge/")
+    if slug in TOPICS:
+        title, body = TOPICS[slug]
+        return f"# {title}\n\n{body}"
+    return search(query)
+
+
+@server.resource("fllink://knowledge/index", name="knowledge-index", title="Mixing and mastering topics",
+                 mime_type="text/markdown", description="Offline listening tests and FLLink workflows.")
+def knowledge_index() -> str:
+    return search("")
+
+
+def _register_article(slug: str, title: str) -> None:
+    @server.resource(f"fllink://knowledge/{slug}", name=f"knowledge-{slug}", title=title,
+                     mime_type="text/markdown", description=title)
+    def article() -> str:
+        return search_knowledge(slug)
+
+
+for _slug, (_title, _) in TOPICS.items():
+    _register_article(_slug, _title)
+
+
 @server.resource("fllink://project/log", name="log", title="Change log of the project", mime_type="application/json",
                  description="What FLLink changed in the open project, one entry per step, oldest first.")
 def project_log() -> str:
@@ -105,7 +135,8 @@ def plugins() -> str:
 
 @server.prompt(name="mix", title="Work on the mix", description="Start a mixing task in the open FL project.")
 def mix(task: str) -> str:
-    return (f"{task}\n\nWork in FL Studio through the tool run_python. Read fllink://docs/api first. Call "
+    return (f"{task}\n\nWork in FL Studio through the tool run_python. Read fllink://docs/api first. "
+            "Use search_knowledge for relevant listening tests. Call "
             "check_start once, begin with fl.scan() and fl.listen('full', hear=False), take fl.snapshot(...) before "
             "every change, change little at a time and compare with fl.ab.")
 

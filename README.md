@@ -10,7 +10,7 @@ it needs: scan, change ten tracks, record, compare, undo. One call, one result, 
 to register. `fllink docs` gives the model the whole API. See [Connect your AI app](#connect-your-ai-app).
 
 **Optional: MCP**, for clients that cannot run commands, such as Claude Desktop: `fllink mcp`. It is a thin wrapper
-around the same runner (one tool `run_python`), so nothing is lost, but it adds a server process and a client
+around the same runner (`run_python`), so nothing is lost, but it adds a server process and a client
 configuration. Prefer `fllink exec` wherever the app allows it.
 
 **In your own Python:** `from fllink import FL`.
@@ -316,6 +316,12 @@ Use MCP only for apps that cannot run shell commands. `fllink exec` is simpler a
 configuration, and the same runner. `fllink mcp` starts an MCP server over stdio. On purpose it offers one main tool,
 `run_python`, which also takes a whole script, instead of dozens of single tools. In addition:
 
+- Tool `search_knowledge` works offline with FL closed. Pass an empty query to list topics, search for
+  `Kick und Bass` or `true peak`, then pass a result's slug or URI to read the full article. Search accepts
+  English and German keywords. Articles are written in English.
+- Resource `fllink://knowledge/index` links to the bundled mixing and mastering articles under
+  `fllink://knowledge/<slug>`. To extend the library, add a topic and search terms in `fllink/knowledge.py`.
+  Include a symptom, a listening test, a reversible intervention and a way to check the result.
 - Tool `check_start`: the start check (FLLink Tap must sit in the master's last slot).
 - Resources `fllink://docs/api` (every command and the recommended way to work), `fllink://docs/effects`, and live
   `fllink://project/mixer`, `fllink://project/plugins` and `fllink://project/log`.
