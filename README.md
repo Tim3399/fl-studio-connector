@@ -196,11 +196,11 @@ exports the mixdown; with `stems=True` (or a list of tracks) a folder gets the m
 file, each track soloed and recorded at the master (one playback per track). `preroll=1` starts a bar early so reverb
 and delay tails from before the range are in it.
 
-Project files: at most two per song, the main project and one integration project `<name>_int.flp`. Work
+Project files: at most two per song, the main project and one FLLink project `<name>_fllink.flp`. Work
 happens in the main project, with `fl.snapshot()`/`fl.restore()` as undo; `fl.save()` overwrites the open file and
 returns the path it checked on disk. FL's API cannot save to a chosen path (only `midi.FPT_Save` and `FPT_SaveNew`,
 which would create numbered copies such as `Song_2.flp`), so FLLink never creates project files:
-`fl.use_int_project()` checks whether the int project is open and otherwise returns the sentence asking the user to
+`fl.use_fllink_project()` checks whether the FLLink project is open and otherwise returns the sentence asking the user to
 save or open it by hand. `fl.save_new_version()` is refused. Snapshots do not bring back plug-ins.
 
 ## Names, colours, notes, playlist

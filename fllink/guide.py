@@ -110,9 +110,9 @@ fl.export("~/Music/stems", stems=True)          master and every playing track t
                                                 one solo playback per track; stems=["Bass"] some; format="mp3";
                                                 preroll=1; returns the files with LUFS and peak
 fl.save()                         overwrites the OPEN project file and returns its checked path. At most TWO files
-                                  per song: the main project and <name>_int.flp. Work in the main project (snapshot
+                                  per song: the main project and <name>_fllink.flp. Work in the main project (snapshot
                                   as undo). Never create other copies; fl.save_new_version() is refused.
-fl.use_int_project()              ok if <name>_int.flp is open, else "ask_user": pass that sentence to the user (FLLink
+fl.use_fllink_project()              ok if <name>_fllink.flp is open, else "ask_user": pass that sentence to the user (FLLink
                                   cannot create or open project files), then check the [FL project: ...] line again
 fl.ab(before, after)              both clips at equal loudness plus the measured difference
 fl.changes.entries()              the project's change log: every change FLLink made, with source and code
