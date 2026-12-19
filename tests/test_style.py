@@ -12,7 +12,9 @@ def test_classify():
     assert style.classify("Lead Vox") == "vocals" and style.classify("Bass Guitar") == "guitar"   # tie: last word
     assert style.classify("Vocal Reverb") == "vocals"          # an instrument word beats a return word
     assert style.classify("Reverb Bus") == "returns" and style.classify("Insert 7") is None
-    assert style.classify("DR Something") == "drums"           # an existing tag decides
+    assert style.classify("DR Something") == "drums"           # a tag decides when the words do not
+    assert style.classify("SY Hook | Lead") == "vocals" and style.classify("BA Kick | 808") == "drums"   # rerun fixes
+    assert style.styled_name("vocals", "SY Hook | Lead") == "VX Hook | Lead"
     assert style.classify("Insert 3", "Snare") == "drums"      # later names count when the first says nothing
 
 

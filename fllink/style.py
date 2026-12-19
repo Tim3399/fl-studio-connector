@@ -64,19 +64,20 @@ def _words(text: str) -> list[str]:
 
 def classify(*names: str) -> str | None:
     """Group for the given names, the first one counting most (track name before channels before plug-ins):
-    an existing tag, else the keywords. In "Group | Detail" names the part before "|" decides ("Kick | 808" is
+    the keywords, else an existing tag (so a rerun of fl.style() corrects an earlier wrong tag). In "Group | Detail" names the part before "|" decides ("Kick | 808" is
     drums, "Hook | Lead" vocals); the whole name only counts when that part names no instrument ("Bus | Drums").
     On a tie the later word wins, as names end in the instrument ("Lead Vox", "Synth Bass", "Bass Guitar").
     Returns/bus words only decide when no instrument word does ("Vocal Reverb" stays with the vocals)."""
     for name in names:
-        if m := _TAG.match(name or ""):
-            return _BY_TAG[m[1]]
-    for name in names:
-        head = _keywords((name or "").split("|", 1)[0]) if "|" in (name or "") else None
+        base = _base(name)
+        head = _keywords(base.split("|", 1)[0]) if "|" in base else None
         if head and head != "returns":
             return head
-        if group := _keywords(name or ""):
+        if group := _keywords(base):
             return group
+    for name in names:                      # a tag only decides when the words do not: a rerun corrects old guesses
+        if m := _TAG.match(name or ""):
+            return _BY_TAG[m[1]]
     return None
 
 
