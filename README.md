@@ -231,6 +231,9 @@ print(m)                                                 # levels, bands, stereo
 - With `one_pass=True` FLLink records the master and all tracks in **one** playback. It puts FLLink Tap into the last
   slot of every recorded track once (it stays there and passes audio through). Stems are taken after the track's
   effects, scaled by its fader, without pan.
+- The tap must sit behind every effect of a track, or it would measure the dry input. FL 26.1 loads plug-ins into the
+  first free slot, so if a slot before an effect is empty FLLink does not load the tap there: the track is left out and
+  `m.skipped` says why (drag FLLink Tap into the last slot once, or close the gap). FLLink never moves plug-ins.
 - Without `folder` and `one_pass`, FL plays the range once for the master and once per track, and each track is
   recorded at its own insert. 16 tracks of 8 bars at 120 BPM take a little over 4 minutes. Tracks that are silent in
   the range are skipped.

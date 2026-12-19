@@ -455,22 +455,67 @@ def test_ensure_tap(fake):
     last = f.slots - 1
     f.fx[0] = {0: Plugin("Fruity Limiter"), 2: Plugin("FLLink Tap")}
     r = fl.ensure_tap()
-    if f.modern:                                   # FL 2026: straight into the last slot, the old tap goes
+    if f.modern:                                   # ilmcp: straight into the last slot, the old tap goes
         assert r["ok"] and r["slot"] == last and r["action"] == "placed"
         assert f.fx[0][last].name == "FLLink Tap" and 2 not in f.fx[0] and f.fx[0][0].name == "Fruity Limiter"
         assert fl.ensure_tap()["action"] == "ok"
         f.fx[0] = {0: Plugin("Fruity Limiter"), last: Plugin("Fruity Compressor")}
-        r = fl.ensure_tap()                        # last slot taken: highest free slot, nothing moved
-        assert r["slot"] == last - 1 and r["after"] == ["Fruity Compressor"] and not r["ok"]
-        assert f.fx[0][last].name == "Fruity Compressor"
+        r = fl.ensure_tap()                        # last slot taken: never load the tap before an effect
+        assert not r["ok"] and r["action"] == "blocked" and "Fruity Compressor" in r["note"]
+        assert set(f.fx[0]) == {0, last}
         f.fx[0] = {s: Plugin("Fruity Limiter") for s in range(f.slots)}
         r = fl.ensure_tap()
-        assert r["slot"] is None and r["action"] == "full"
-    else:                                          # older FL: cannot place, keeps what is there
-        assert r["slot"] == 2 and r["action"] == "old_fl"
+        assert r["slot"] is None and r["action"] == "full" and not r["ok"]
+    else:                                          # FL loads into the first free slot
+        assert r["slot"] == 2 and r["action"] == "ok" and r["ok"]
         f.fx[0] = {0: Plugin("Fruity Limiter")}
         r = fl.ensure_tap()
         assert r["slot"] == 1 and r["action"] == "added" and r["ok"]
+
+
+def test_tap_never_before_effects(fake):
+    """Astra's bug: on an insert with an empty first slot the tap landed before Pitcher, EQ and compressor."""
+    fl, f = fake.fl, fake
+    if f.modern:
+        del f.mods["ilmcp"]                        # FL 26.1.7 offers scripts no ilmcp
+        f.load()
+    chain = {1: Plugin("My VST"), 2: Plugin("Fruity Parametric EQ 2"), 3: Plugin("Fruity Compressor")}
+    f.fx[2] = dict(chain)
+    r = fl.ensure_tap(2)
+    assert not r["ok"] and r["action"] == "blocked" and "My VST" in r["note"] and "slot 1" in r["note"]
+    assert f.fx[2] == chain                        # nothing loaded into the gap
+    f.fx[2] = {0: Plugin("FLLink Tap"), 2: Plugin("Fruity Compressor")}   # left before an effect by an older FLLink
+    r = fl.ensure_tap(2)
+    assert not r["ok"] and r["action"] == "blocked" and r["after"] == ["Fruity Compressor"]
+    assert list(f.fx[2]) == [0, 2]
+    f.fx[2] = {**chain, 0: Plugin("FLLink Tap")}   # the first free slot lies behind the effects: a new tap goes there
+    r = fl.ensure_tap(2)
+    assert r["ok"] and r["slot"] == 4 and r["action"] == "added" and "delete" in r["note"]
+    assert fl.ensure_tap(2)["action"] == "ok"
+
+
+def test_one_pass_skips_track_without_tap_behind_effects(fake, monkeypatch):
+    from fllink import tap
+    fl, f = fake.fl, fake
+    if f.modern:
+        del f.mods["ilmcp"]
+        f.load()
+    f.fx[2] = {1: Plugin("Fruity Limiter")}        # slot 1 empty: the tap would sit before the limiter
+    recorded = []
+
+    def record_tracks(self, tracks, seconds, start):
+        slots = self.slots(tracks)
+        start()
+        recorded.append(sorted(slots))
+        t = np.arange(int(seconds * RATE)) / RATE
+        return {k: np.column_stack([0.1 * np.sin(2 * np.pi * 220 * t)] * 2) for k in slots}
+
+    monkeypatch.setattr(tap.PluginTap, "record_tracks", record_tracks)
+    fl.recorder = tap.PluginTap(fl)
+    m = fl.multitrack((1, 3), tracks=["Kick", "Vocals"], one_pass=True, notes=False)
+    assert recorded == [[0, 1]] and set(m.stems) == {"Kick"}
+    assert "Fruity Limiter" in m.skipped["Vocals"] and "skipped" in m.summary()
+    assert list(f.fx[2]) == [1]                    # nothing loaded before the limiter
 
 
 def test_change_log(fake):

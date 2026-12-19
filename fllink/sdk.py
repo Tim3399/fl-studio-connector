@@ -8,7 +8,7 @@ import re
 import struct
 import time
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import soundfile as sf
@@ -267,12 +267,14 @@ class Multitrack:
     silent: list[str]
     notes: "score.Notes | None" = None
     notes_problem: str = ""
+    skipped: dict = field(default_factory=dict)     # track -> why FLLink Tap could not record it after its effects
 
     def summary(self) -> dict:
         keys = ("lufs", "true_peak_db", "bands_db", "stereo")
         return {"master": self.master.stats if self.master else None,
                 "stems": {n: {k: c.stats.get(k) for k in keys} for n, c in self.stems.items()},
                 "overlaps": self.overlaps[:20], "silent": self.silent,
+                **({"skipped": self.skipped} if self.skipped else {}),
                 "notes": self.notes_problem or (f"{sum(len(p['notes']) for p in self.notes.parts)} aus {self.notes.file.name}" if self.notes else "nicht angefordert")}
 
     def __repr__(self):
@@ -348,12 +350,9 @@ class FL(ProjectCommands):
 
     def ensure_tap(self, track: "str | int" = 0) -> dict:
         """Start check: FLLink Tap in the last slot of the master (or the named track), without moving other plug-ins.
-        Returns ok, slot, action, after (plug-ins behind the tap, missing from recordings) and a note."""
+        Returns ok, slot, action, after (effects behind the tap) and a note. Recordings only use a tap with ok=True."""
         from . import tap
-        found = tap.ensure(self, self.track(track).index)
-        if isinstance(self.recorder, tap.PluginTap) and found["slot"] is not None:
-            self.recorder._slots[self.track(track).index] = found["slot"]
-        return found
+        return tap.ensure(self, self.track(track).index)
 
     def scan(self) -> list[dict]:
         """Every mixer track in use with level, pan, EQ, effects, channels and sends."""
@@ -532,6 +531,8 @@ class FL(ProjectCommands):
                 files[label] = _write_audio(clip, path / f"{n:02d} {_safe(label)}.{fmt}", fmt)
             if m.silent:
                 files["_silent"] = m.silent
+            if m.skipped:
+                files["_skipped"] = m.skipped
         return {"format": fmt, "range": where, "files": files}
 
     def multitrack(self, bars: "tuple[float, float]", tracks: "list[str | int] | None" = None, hear: "bool | list[str]" = True,
@@ -546,8 +547,9 @@ class FL(ProjectCommands):
         With `folder` the files come from FL's export with "Split mixer tracks" and no playback is needed.
         hear=["Kick", "Bass"] reports only these tracks; all of them are measured.
         notes=True adds the notes from the saved project if it is found, notes="song.mid" or a .flp names the file.
-        one_pass=True records the master and all tracks in ONE playback with the FLLink Tap plug-in. It loads the tap into
-        the last slot of every recorded track once (it stays, passes audio unchanged). Stems are taken after the
+        one_pass=True records the master and all tracks in ONE playback with the FLLink Tap plug-in. It loads the tap behind
+        the effects of every recorded track once (it stays, passes audio unchanged). A track where the tap cannot sit
+        behind every effect is left out and named in .skipped with the reason, never measured before its effects. Stems are taken after the
         track's effects and scaled by its fader; pan is not applied. The master keeps its effects."""
         if bars == "full" and folder is None and not (one_pass and hasattr(self.recorder, "record_tracks")):
             raise ValueError("Der ganze Song als Einzelspuren dauert zu lange. Takte angeben oder folder= nutzen.")
@@ -556,7 +558,7 @@ class FL(ProjectCommands):
         wanted = [self.track(t).index for t in tracks] if tracks else None
         if one_pass and hasattr(self.recorder, "record_tracks"):
             return self._with_notes(self._one_pass(bars, wanted, hear), bars, notes, hear)
-        stems, quiet = {}, []
+        stems, quiet, skipped = {}, [], {}
         with self._section(bars) as (record, seconds, rows, i):
             x, meters, offset = record()
             self._check(x)
@@ -584,7 +586,11 @@ class FL(ProjectCommands):
                 for index, label in parts:
                     time.sleep(self.pause)                    # let the previous track's reverb die away
                     if own:
-                        y = record(index, offset, tracks=[index])[0][index]
+                        try:
+                            y = record(index, offset, tracks=[index])[0][index]
+                        except RuntimeError as e:             # no tap behind this track's effects
+                            skipped[label] = str(e)
+                            continue
                         db = volume.get(index)
                         stems[label] = y * (10 ** (db / 20) if isinstance(db, (int, float)) else 1.0)
                     else:
@@ -592,7 +598,9 @@ class FL(ProjectCommands):
             finally:
                 if bypass:
                     self.bridge.call("mixer.enableTrackSlots", 0, True)
-        return self._with_notes(self._bundle(bars, x, stems, hear, quiet, {"tracks": meters}), bars, notes, hear)
+        result = self._bundle(bars, x, stems, hear, quiet, {"tracks": meters})
+        result.skipped = skipped
+        return self._with_notes(result, bars, notes, hear)
 
     pause = 0.5
 
@@ -603,6 +611,7 @@ class FL(ProjectCommands):
                      for r in rows if r["index"] != 0 and (r["index"] in wanted if wanted else r["channels"] and not r["muted"])}
             found, meters, _ = record(tracks=[0, *parts])
         x = found.pop(0)
+        skipped = {parts[t][0]: why for t, why in getattr(self.recorder, "problems", {}).items() if t in parts}
         self._check(x)
         stems, quiet = {}, []
         for index, y in found.items():
@@ -613,7 +622,9 @@ class FL(ProjectCommands):
                 quiet.append(label)
             else:
                 stems[label] = y
-        return self._bundle(bars, x, stems, hear, quiet, {"tracks": meters})
+        result = self._bundle(bars, x, stems, hear, quiet, {"tracks": meters})
+        result.skipped = skipped
+        return result
 
     def _with_notes(self, result: "Multitrack", bars, notes, hear) -> "Multitrack":
         if notes is False:
