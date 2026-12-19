@@ -29,7 +29,7 @@ def color(value) -> int:
     raise ValueError(f"Farbe {value!r}: '#RRGGBB', (r, g, b) oder ein Name aus {sorted(COLORS)}")
 
 
-def pitch(value: "int | str") -> int:
+def pitch(value: int | str) -> int:
     """60 or 'C5', named as in FL's piano roll (C5 = MIDI 60)."""
     if isinstance(value, str):
         m = re.fullmatch(r"([a-hA-H])([#b]*)(\d+)", value.strip())
@@ -273,7 +273,7 @@ class ProjectCommands:
         """Add a named time marker to the playlist, such as "Drop"."""
         self.bridge.call("arrangement.addAutoTimeMarker", self._ticks(bar), name)
 
-    def select(self, bars: "tuple[float, float] | None") -> None:
+    def select(self, bars: tuple[float, float] | None) -> None:
         """Select a range in the playlist, which playback then loops. None clears it."""
         self.bridge.call("arrangement.selectionClear")
         if bars:

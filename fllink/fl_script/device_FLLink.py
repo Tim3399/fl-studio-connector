@@ -238,7 +238,7 @@ def OnMidiMsg(event):
     if event.data2 == 0:
         return
     try:
-        with open(BASE + "/command.json", "r", encoding="utf-8") as f:
+        with open(BASE + "/command.json", encoding="utf-8") as f:
             cmd = json.load(f)
     except Exception:
         return                               # half written: the host wakes us again

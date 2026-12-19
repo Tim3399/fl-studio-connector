@@ -6,7 +6,8 @@ import os
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from . import paths
 
@@ -33,7 +34,7 @@ class Bridge:
         rid = uuid.uuid4().hex
         tmp = self.folder / "command.tmp"
         tmp.write_text(json.dumps({"id": rid, "ops": ops}), encoding="utf-8")
-        for attempt in range(50):            # Windows refuses while FL reads the old file
+        for _ in range(50):                 # Windows refuses while FL reads the old file
             try:
                 os.replace(tmp, self.folder / "command.json")
                 break

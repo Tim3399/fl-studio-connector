@@ -18,6 +18,7 @@ from .arrange import Labelled, ProjectCommands
 from .bridge import Bridge, FLError
 from .effects import EffectCommands
 from .meters import MeterWatch
+import itertools
 
 _K = 2.9974                                   # FL's fader curve: 0.8 is 0 dB, 1.0 is +5.6 dB
 _UNITY = math.exp(0.8 * _K) - 1
@@ -57,7 +58,7 @@ class Effect:
     spec = None                                               # an effects.Spec: setup() sets its controls by name
     commands = ""
 
-    def __init__(self, fl: "FL", track: "Track", slot: int, plugin: str):
+    def __init__(self, fl: FL, track: Track, slot: int, plugin: str):
         self.fl, self.track, self.slot, self.plugin = fl, track, slot, plugin
         self._names: list[tuple[int, str]] | None = None
         self._lags = False
@@ -185,7 +186,7 @@ class Effect:
         for _ in range(rounds):
             if best[1] == goal:
                 break
-            pair = next(((p, q) for p, q in zip(points, points[1:]) if min(p[1], q[1]) <= goal <= max(p[1], q[1])), None)
+            pair = next(((p, q) for p, q in itertools.pairwise(points) if min(p[1], q[1]) <= goal <= max(p[1], q[1])), None)
             if pair is None:
                 break
             (lo, *_), (hi, *_) = pair
@@ -194,7 +195,7 @@ class Effect:
             best = min([best, *points], key=lambda p: abs(p[1] - goal))
         return finish(best[0], best[2])
 
-    def setup(self, **values) -> "Effect":
+    def setup(self, **values) -> Effect:
         """Set controls of this plug-in's spec in real units, e.g. setup(threshold=-18, ratio=4). None is skipped.
         What FL now shows goes to .report, what it did not take to .problems; print() shows both."""
         if self.spec is None:
@@ -271,7 +272,7 @@ class Track(EffectCommands, Labelled):
             time.sleep(0.25)
         raise FLError(f"FL hat {plugin!r} nicht geladen. Sind alle Slots voll oder fragt das Plugin nach einer Lizenz?")
 
-    def send(self, target: "str | int", level: float = 0.8) -> None:
+    def send(self, target: str | int, level: float = 0.8) -> None:
         """Route to another mixer track. 0.8 is 0 dB, 0 makes a silent sidechain link."""
         t = self.fl.track(target).index
         self.fl.bridge.batch([("mixer.setRouteTo", [self.index, t, True, False]),
@@ -281,11 +282,11 @@ class Track(EffectCommands, Labelled):
 
 @dataclass
 class Multitrack:
-    master: "audio.Clip | None"
+    master: audio.Clip | None
     stems: dict[str, audio.Clip]
     overlaps: list[dict]
     silent: list[str]
-    notes: "score.Notes | None" = None
+    notes: score.Notes | None = None
     notes_problem: str = ""
     skipped: dict = field(default_factory=dict)     # track -> why FLLink Tap could not record it after its effects
 
@@ -307,7 +308,7 @@ def _safe(name: str) -> str:
     return name[:80] or "Track"
 
 
-def _write_audio(clip: "audio.Clip", target: Path, fmt: str, overwrite: bool = False) -> dict:
+def _write_audio(clip: audio.Clip, target: Path, fmt: str, overwrite: bool = False) -> dict:
     """WAV 24 bit or MP3 320 kbit/s (libsndfile's LAME, which soundfile ships). The numbers returned are measured
     on the written file, not taken from the recording: PCM and MP3 clip above 0 dBFS and MP3 changes peaks."""
     if target.exists() and not overwrite:
@@ -376,7 +377,7 @@ class FL(ProjectCommands):
     def info(self) -> dict:
         return self.bridge.call("link.info")
 
-    def ensure_tap(self, track: "str | int" = 0) -> dict:
+    def ensure_tap(self, track: str | int = 0) -> dict:
         """Start check: FLLink Tap in the last slot of the master (or the named track), without moving other plug-ins.
         Returns ok, slot, action, after (effects behind the tap) and a note. Recordings only use a tap with ok=True."""
         from . import tap
@@ -386,7 +387,7 @@ class FL(ProjectCommands):
         """Every mixer track in use with level, pan, EQ, effects, channels and sends."""
         return self.bridge.call("link.scan")
 
-    def track(self, ref: "str | int") -> Track:
+    def track(self, ref: str | int) -> Track:
         if isinstance(ref, int):
             return Track(self, ref, self.bridge.call("mixer.getTrackName", ref))
         if ref.lower() == "master":
@@ -413,9 +414,8 @@ class FL(ProjectCommands):
         """Set FL up to play `bars` and give a function that records one pass. Puts everything back afterwards.
         Its solo, mute, selection and tap steps are undone here, so the change log leaves them out.
         preroll: bars played before the range and cut off, so reverbs, delays and compressors are already running."""
-        with self.changes.quiet():
-            with self._section_steps(bars, preroll) as found:
-                yield found
+        with self.changes.quiet(), self._section_steps(bars, preroll) as found:
+            yield found
 
     @contextmanager
     def _section_steps(self, bars, preroll: float = 0):
@@ -445,7 +445,7 @@ class FL(ProjectCommands):
         unsolo += [("mixer.soloTrack", [r["index"], 1, 3]) for r in rows if r["solo"]]
         selection = b.batch([("arrangement.selectionStart", []), ("arrangement.selectionEnd", [])])
 
-        def record(solo: int | None = None, offset: int | None = None, tracks: "list[int] | None" = None,
+        def record(solo: int | None = None, offset: int | None = None, tracks: list[int] | None = None,
                    inputs: bool = False):
             """(audio, meters, latency). Give the latency of the first pass to line later ones up with it.
             tracks=[...] records these mixer tracks in the same pass (FLLink Tap only): audio is then {index: array}."""
@@ -472,7 +472,7 @@ class FL(ProjectCommands):
                 found = offset
             else:
                     found = 0 if getattr(self.recorder, "aligned", False) else audio.latency(x, 0.4)
-            n, skip = int(seconds * audio.RATE), int(round(pre * audio.RATE))
+            n, skip = int(seconds * audio.RATE), round(pre * audio.RATE)
             if tracks or inputs:
                 return {t: y[skip:][:n] for t, y in x.items()}, meters.result(), 0
             return x[found + skip:][:n], meters.result(), found
@@ -520,7 +520,7 @@ class FL(ProjectCommands):
             raise FLError("Die Aufnahme ist stumm. In FL 'FL Studio ASIO' als Gerät wählen (andere ASIO-Treiber "
                           "umgehen die Aufnahme) oder FLLINK_AUDIO_DEVICE auf FLs Ausgabegerät setzen.")
 
-    def listen(self, bars: "tuple[float, float] | str" = "full", solo: "str | int | None" = None,
+    def listen(self, bars: tuple[float, float] | str = "full", solo: str | int | None = None,
                label: str | None = None, hear: bool = True, preroll: float = 0) -> audio.Clip:
         """Play and record. bars=(17, 25) is bar 17 up to the start of bar 25, "full" is the whole song.
         Recording runs in real time. hear=False only measures and reports nothing.
@@ -543,8 +543,8 @@ class FL(ProjectCommands):
         except FLError:
             return ""
 
-    def export(self, path: "str | Path", bars: "tuple[float, float] | str" = "full", format: str | None = None,
-               stems: "bool | list[str | int]" = False, one_pass: bool = False, preroll: float = 0,
+    def export(self, path: str | Path, bars: tuple[float, float] | str = "full", format: str | None = None,
+               stems: bool | list[str | int] = False, one_pass: bool = False, preroll: float = 0,
                overwrite: bool = False) -> dict:
         """Render audio to files, through FLLink Tap, without FL's export dialog. Plays in real time.
 
@@ -590,9 +590,9 @@ class FL(ProjectCommands):
                 files["_skipped"] = m.skipped
         return {"format": fmt, "range": where, "files": files}
 
-    def multitrack(self, bars: "tuple[float, float]", tracks: "list[str | int] | None" = None, hear: "bool | list[str]" = True,
-                   folder: "str | Path | None" = None, max_minutes: float = 10,
-                   notes: "bool | str | Path" = True, one_pass: bool = False, preroll: float = 0) -> "Multitrack":
+    def multitrack(self, bars: tuple[float, float], tracks: list[str | int] | None = None, hear: bool | list[str] = True,
+                   folder: str | Path | None = None, max_minutes: float = 10,
+                   notes: bool | str | Path = True, one_pass: bool = False, preroll: float = 0) -> Multitrack:
         """The master plus every instrument on its own, lined up, measured and compared for overlaps.
 
         FLLink Tap sits only on the master, in its last slot. FL plays the section once for the master and once per
@@ -657,15 +657,15 @@ class FL(ProjectCommands):
 
     pause = 0.5
 
-    def stems_sidechain(self, bars: "tuple[float, float] | str", hear: "bool | list[str]" = True,
-                        preroll: float = 0) -> "Multitrack":
+    def stems_sidechain(self, bars: tuple[float, float] | str, hear: bool | list[str] = True,
+                        preroll: float = 0) -> Multitrack:
         """PROTOTYPE: master and up to 16 stems in ONE playback through "FLLink Stems" in the master's last slot.
         In FL the tracks must reach the master's plug-in inputs: route or sidechain them to the master, then in
         FLLink Stems' wrapper Processing > Auto map inputs. Input n is the n-th lowest track routed into the master;
         the labels say which track that probably is. Check them by ear before trusting them."""
         if not hasattr(self.recorder, "record_stems"):
             raise FLError("Needs FLLink Tap's recorder (not system capture).")
-        with self._section(bars, preroll) as (record, seconds, rows, i):
+        with self._section(bars, preroll) as (record, _seconds, rows, _i):
             found, meters, _ = record(inputs=True)
         x = found.pop(0)
         self._check(x)
@@ -681,8 +681,8 @@ class FL(ProjectCommands):
                 stems[label] = y
         return self._bundle(bars, x, stems, hear, quiet, {"tracks": meters})
 
-    def _one_pass(self, bars, wanted, hear, preroll=0) -> "Multitrack":
-        with self._section(bars, preroll) as (record, seconds, rows, i):
+    def _one_pass(self, bars, wanted, hear, preroll=0) -> Multitrack:
+        with self._section(bars, preroll) as (record, _seconds, rows, _i):
             names = [r["name"] for r in rows]
             parts = {r["index"]: (r["name"] if names.count(r["name"]) == 1 else f"{r['name']} ({r['index']})", r)
                      for r in rows if r["index"] != 0 and (r["index"] in wanted if wanted else r["channels"] and not r["muted"])}
@@ -703,7 +703,7 @@ class FL(ProjectCommands):
         result.skipped = skipped
         return result
 
-    def _with_notes(self, result: "Multitrack", bars, notes, hear) -> "Multitrack":
+    def _with_notes(self, result: Multitrack, bars, notes, hear) -> Multitrack:
         if notes is False:
             return result
         try:
@@ -714,7 +714,7 @@ class FL(ProjectCommands):
             result.notes_problem = f"keine Noten: {e}"
         return result
 
-    def notes(self, bars: "tuple[float, float] | str" = "full", file: "str | Path | None" = None, hear: bool = False) -> score.Notes:
+    def notes(self, bars: tuple[float, float] | str = "full", file: str | Path | None = None, hear: bool = False) -> score.Notes:
         """The notes that play in the range, per channel, from the saved project or a .flp/.mid file. print() shows them."""
         stale = False
         if file is None:
@@ -726,7 +726,7 @@ class FL(ProjectCommands):
             self.outbox.append(f"{_where(bars)}. {found}")
         return found
 
-    def _project_file(self) -> "tuple[Path, bool]":
+    def _project_file(self) -> tuple[Path, bool]:
         """The saved file of the open project and whether FL has unsaved changes. FLLINK_PROJECT overrides."""
         i = self.info()
         if os.environ.get("FLLINK_PROJECT"):
@@ -807,18 +807,18 @@ class FL(ProjectCommands):
             try:
                 if file.stat().st_mtime_ns != before:
                     time.sleep(0.3)                         # FL may still be writing
-                    self._saved = [file] + [f for f in getattr(self, "_saved", []) if f != file][:9]
+                    self._saved = [file, *[f for f in getattr(self, "_saved", []) if f != file][:9]]
                     return {"path": str(file), "project": p["open"], "bytes": file.stat().st_size}
             except OSError:
                 pass
             time.sleep(0.1)
         raise FLError(f"FL did not save {file.name} within {timeout:g} s. Is a dialog open in FL?")
 
-    def _from_folder(self, folder: Path, bars, tracks, hear) -> "Multitrack":
+    def _from_folder(self, folder: Path, bars, tracks, hear) -> Multitrack:
         files = sorted(folder.glob("*.wav"))
         if not files:
             raise ValueError(f"Keine .wav-Dateien in {folder}")
-        shared = os.path.commonprefix([f.stem for f in files]) if len(files) > 1 else ""
+        shared = os.path.commonprefix([f.stem for f in files]) if len(files) > 1 else ""  # noqa: RUF071 - text prefix
         shared = shared[: max(shared.rfind(c) for c in "_- ") + 1]          # cut the song name at a separator only
         i = self.info()
         per_bar = i["ppb"] / i["ppq"] * 60 / i["tempo"]
@@ -839,7 +839,7 @@ class FL(ProjectCommands):
             raise ValueError("In diesem Bereich ist in keiner Datei etwas zu hören.")
         return self._bundle(bars, master, stems, hear, [], {})
 
-    def _bundle(self, bars, master, stems: dict, hear, quiet: list, extra: dict) -> "Multitrack":
+    def _bundle(self, bars, master, stems: dict, hear, quiet: list, extra: dict) -> Multitrack:
         where = _where(bars)
         clips = {n: self._clip(x, f"{where}, Einzelspur {n}") for n, x in stems.items() if abs(x).max(initial=0) >= 1e-4}
         result = Multitrack(self._clip(master, f"{where}, Master", **extra) if master is not None else None, clips,
@@ -879,7 +879,7 @@ class FL(ProjectCommands):
         (paths.session_dir() / f"{safe}.json").write_text(json.dumps(snap), encoding="utf-8")
         return snap
 
-    def restore(self, snap: "dict | str | Path") -> dict:
+    def restore(self, snap: dict | str | Path) -> dict:
         """Set everything back. Plugins added since are bypassed, because scripts cannot remove them."""
         if not isinstance(snap, dict):
             p = Path(snap) if str(snap).endswith(".json") else paths.session_dir() / f"{snap}.json"

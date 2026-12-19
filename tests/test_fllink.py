@@ -1,7 +1,6 @@
 import ast
 import json
 import math
-from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
@@ -10,7 +9,7 @@ import sys
 import soundfile as sf
 
 from fake_fl import RATE, ROOT, Fake, Plugin
-from fllink import FL, audio, cli, effects, plugindb, score
+from fllink import FL, audio, cli, score
 from fllink import guide
 from fllink.bridge import Bridge, FLError
 from fllink.sdk import db_to_fader, fader_to_db, parse_value
@@ -237,7 +236,7 @@ def test_multitrack(fake):
     assert m.stems["Kick"].stats["bands_db"]["mid 400-2k"] < -40 < m.stems["Vocals"].stats["bands_db"]["mid 400-2k"]
     total = sum(sf.read(c.path)[0] for c in m.stems.values())
     assert abs(total - sf.read(m.master.path)[0]).max() < 1e-4                          # stems line up and add up to the master
-    assert m.overlaps == [] and [c.label for c in fake.fl.outbox][0].endswith("Master") and len(fake.fl.outbox) == 3
+    assert m.overlaps == [] and next(c.label for c in fake.fl.outbox).endswith("Master") and len(fake.fl.outbox) == 3
     json.loads(repr(m))
     fake.fl.outbox.clear()
     fake.fl.multitrack((3, 5), tracks=["Vocals"], hear=False)
@@ -353,7 +352,7 @@ def flp(clips, notes, stride=88, ppq=96, name="Bass"):
     body = blob(199, b"26.1.5.5384\0") + bytes([17, 4, 18, 4]) + struct.pack("<BH", 64, 0) + blob(203, (name + "\0").encode("utf-16-le"))
     body += b"\xac" + (104 - 0).to_bytes(3, "little") + bytes([64]) + struct.pack("<h", 9)      # an unknown long event must be skipped
     body += struct.pack("<Bh", 104, 3) + struct.pack("<BH", 65, 1)
-    body += blob(224, b"".join(struct.pack("<IHHIHHBBBBBBBB", t, fl, 0, l, k, 0, 120, 0, 64, 0, 64, 64, 128, 128) for t, l, k, fl in notes))
+    body += blob(224, b"".join(struct.pack("<IHHIHHBBBBBBBB", t, fl, 0, l, k, 0, 120, 0, 64, 0, 64, 64, 128, 128) for t, l, k, fl in notes))  # noqa: E741
     body += struct.pack("<BH", 99, 0)
     body += blob(233, b"".join((struct.pack("<IHHIHH", s, 20480, 20481, n, 499, 0) + bytes(8) + struct.pack("<II", cut, cut + n)).ljust(stride, b"\0") for s, n, cut in clips))
     return b"FLhd" + struct.pack("<IHHH", 6, 0, 1, ppq) + b"FLdt" + struct.pack("<I", len(body)) + body
@@ -398,7 +397,7 @@ def test_notes_come_with_the_stems(fake):
     env = {"fl": fake.fl}
     out = guide.run_code("m = fl.multitrack((3, 5), tracks=['Kick'])\nprint(m.notes)", env)
     texts = [guide.describe(x) for x in guide.drain(fake.fl)]
-    assert "3.1: x 1 v0.5" in out and any("unsaved changes" in t for t in texts + [out])
+    assert "3.1: x 1 v0.5" in out and any("unsaved changes" in t for t in [*texts, out])
     assert sum(t.startswith("Recording:") for t in texts) == 2
     with pytest.raises(FileNotFoundError): fake.fl.multitrack((3, 5), tracks=["Kick"], notes="fehlt.mid")
 
@@ -522,7 +521,7 @@ def test_one_pass_skips_track_without_tap_in_last_slot(fake, monkeypatch):
 
 
 def test_change_log(fake):
-    fl, f = fake.fl, fake
+    fl, _f = fake.fl, fake
     log = fl.changes
     with log.action("mcp", "Vocals leiser", "fl.track('Vocals').volume(-3)"):
         fl.track("Vocals").volume(-3)
@@ -590,7 +589,8 @@ def test_docs_write_agents_file(tmp_path, capsys, monkeypatch):
 
 
 def test_sandbox_goes_through_the_connector(fake, monkeypatch, capsys):
-    import io as _io, threading
+    import io as _io
+    import threading
     from fllink import cli, connector, wake
     monkeypatch.setenv("CODEX_SANDBOX", "seatbelt")
     with pytest.raises(RuntimeError, match="connect"):
@@ -635,7 +635,8 @@ def test_sandbox_goes_through_the_connector(fake, monkeypatch, capsys):
 
 def test_workspace_mailbox_when_temp_moves(fake, monkeypatch, capsys, tmp_path):
     """The ChatGPT app's sandbox on Windows gives every command its own %TEMP%: the agent's folder holds the mailbox."""
-    import io as _io, tempfile, threading
+    import tempfile
+    import threading
     from fllink import cli, connector
     monkeypatch.delenv("FLLINK_MAILBOX")
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "temp-a"))
@@ -793,7 +794,7 @@ def test_stems_sidechain_prototype(fake):
     fake.fl.recorder = Stems()
     m = fake.fl.stems_sidechain((1, 3), hear=False)
     assert m.master is not None and len(m.stems) == 2 and len(m.silent) == 14
-    assert list(m.stems)[0].startswith("Input 1 (Kick")
+    assert next(iter(m.stems)).startswith("Input 1 (Kick")
 
 
 def test_float_recordings_and_measured_exports(fake, tmp_path):

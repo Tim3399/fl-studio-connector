@@ -139,7 +139,7 @@ def _db(power: float) -> float:
     return round(10 * math.log10(max(power, 1e-12)), 1)
 
 
-def measure(audio: "np.ndarray | str | Path | Clip", rate: int = RATE) -> dict:
+def measure(audio: np.ndarray | str | Path | Clip, rate: int = RATE) -> dict:
     """Loudness, true peak, spectrum and stereo image. Bands are dB relative to the whole signal."""
     import pyloudnorm as pyln
     if isinstance(audio, Clip):

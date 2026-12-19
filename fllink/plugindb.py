@@ -19,7 +19,7 @@ def _builtin_db() -> list[Path]:
     if sys.platform == "darwin":
         roots += sorted(Path("/Applications").glob("FL Studio 20*.app/Contents/Resources/FL"), reverse=True)
     elif sys.platform == "win32":
-        base = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Image-Line"
+        base = Path(os.environ.get("PROGRAMFILES", r"C:\Program Files")) / "Image-Line"
         roots += sorted(base.glob("FL Studio*"), reverse=True)
     return [r / "Data" / "Patches" / "Plugin database" for r in roots]
 
