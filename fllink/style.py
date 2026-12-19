@@ -31,18 +31,19 @@ GROUPS: list[tuple[str, str, str, int, tuple[str, ...]]] = [
       "massive", "sylenth", "flute", "brass", "horn", "horns", "sax", "trumpet")),
     ("pads", "PD", "Pads", 0x00DAC3,         # Mint
      ("pad", "pads", "string", "strings", "atmo", "atmos", "ambient", "ambience", "drone", "texture", "orchestra",
-      "violin", "cello", "viola", "choir")),
+      "violin", "cello", "viola")),
     ("guitar", "GT", "Guitar", 0xB78A66,     # Brown
      ("guitar", "gtr", "git", "acoustic", "uke", "ukulele")),
     ("vocals", "VX", "Vocals", 0xFF375F,     # Pink
      ("vocal", "vocals", "vox", "voc", "voice", "adlib", "adlibs", "bgv", "backing", "harmony", "harmonies", "rap",
-      "singer", "gesang", "stimme", "chant", "hook", "dub", "double", "dbl")),
+      "singer", "gesang", "stimme", "chant", "hook", "dub", "double", "dbl", "duet", "spoken", "verse", "chorus",
+      "choir")),
     ("fx", "FX", "FX", 0x30D158,             # Green
      ("fx", "sfx", "riser", "rise", "sweep", "impact", "uplifter", "downlifter", "noise", "whoosh", "transition",
       "reverse", "rev", "fall", "boom", "foley")),
     ("returns", "RT", "Returns/Bus", 0x8E8E93,  # Gray
      ("reverb", "verb", "delay", "bus", "return", "send", "aux", "group", "parallel", "room", "hall", "plate",
-      "echo", "chorus", "sidechain", "sc")),
+      "echo", "sidechain", "sc")),
 ]
 THEME = "system"
 _BY_KEY = {g[0]: g for g in GROUPS}
@@ -62,14 +63,26 @@ def _words(text: str) -> list[str]:
 
 
 def classify(*names: str) -> str | None:
-    """Group for the given names, the first one counting most: an existing tag, else the keywords.
+    """Group for the given names, the first one counting most (track name before channels before plug-ins):
+    an existing tag, else the keywords. In "Group | Detail" names the part before "|" decides ("Kick | 808" is
+    drums, "Hook | Lead" vocals); the whole name only counts when that part names no instrument ("Bus | Drums").
     On a tie the later word wins, as names end in the instrument ("Lead Vox", "Synth Bass", "Bass Guitar").
     Returns/bus words only decide when no instrument word does ("Vocal Reverb" stays with the vocals)."""
     for name in names:
         if m := _TAG.match(name or ""):
             return _BY_TAG[m[1]]
     for name in names:
-        words = _words(name or "")
+        head = _keywords((name or "").split("|", 1)[0]) if "|" in (name or "") else None
+        if head and head != "returns":
+            return head
+        if group := _keywords(name or ""):
+            return group
+    return None
+
+
+def _keywords(text: str) -> str | None:
+    words = _words(text)
+    if words:
         hits = {}
         for key, _, _, _, keywords in GROUPS:
             at = [i for i, w in enumerate(words) for k in keywords if w == k or (len(k) >= 4 and w.startswith(k))]

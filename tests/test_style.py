@@ -16,6 +16,16 @@ def test_classify():
     assert style.classify("Insert 3", "Snare") == "drums"      # later names count when the first says nothing
 
 
+def test_classify_group_before_bar():
+    """Names from the live test (WHYK_Mix_v01): the part before "|" decides, then the whole name."""
+    expect = {"Kick | 808": "drums", "Hook | Lead": "vocals", "Duet | Lead": "vocals", "Spoken | Lead": "vocals",
+              "Perc | Bell": "drums", "Spoken | Echo": "vocals", "Verse | Lead": "vocals", "Chorus | Double": "vocals",
+              "Choir | Pad": "vocals", "Bass | Sub": "bass", "FX | Riser": "fx", "Bus | Drums": "drums",
+              "Reverb | Hall": "returns", "Insert 9 | 808": "bass"}
+    assert {n: style.classify(n) for n in expect} == expect
+    assert style.classify("Hook | Lead", "Synth", "Fruity Reeverb 2") == "vocals"   # track name before channel/plug-in
+
+
 fake = fake_fixture
 
 
