@@ -179,8 +179,22 @@ def save(new):
     return transport.globalTransport(midi.FPT_SaveNew if new else midi.FPT_Save, 1)
 
 
+def api():
+    """Every public name in FL's script modules, to see what this FL version offers (fllink api)."""
+    out = {}
+    for name in ("arrangement", "channels", "device", "general", "launchMapPages", "mixer", "patterns", "playlist",
+                 "plugins", "screen", "transport", "ui", "ilmcp", "midi"):
+        try:
+            module = __import__(name)
+        except Exception as e:
+            out[name] = "unavailable: %s" % e
+            continue
+        out[name] = sorted(n for n in dir(module) if not n.startswith("_"))
+    return out
+
+
 _OWN = {"link.info": info, "link.track": track, "link.scan": scan, "link.project": project, "link.targets": targets, "link.peaks": peaks, "link.params": params,
-        "link.param": param, "link.slots": _slots, "link.place": place, "link.clear": clear, "link.save": save}
+        "link.param": param, "link.slots": _slots, "link.place": place, "link.clear": clear, "link.save": save, "link.api": api}
 
 
 def _resolve(name):
