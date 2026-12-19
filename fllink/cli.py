@@ -118,8 +118,9 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--write", metavar="DIR")
     a = p.parse_args(argv)
     if a.cmd == "install":
-        from .connector import write_shims
+        from .connector import launcher, write_shims
         write_shims()                                   # exec.sh / exec.cmd exist before the first `fllink connect`
+        print(f"Connector starten: {launcher()} (oder der Knopf in FLLink Tap)")
         print(f"Installiert: {install()}\nJetzt in FL: Options > MIDI settings > Input 'FLLink' aktivieren, "
               "Controller type 'FLLink' wählen. Danach: fllink doctor")
         return

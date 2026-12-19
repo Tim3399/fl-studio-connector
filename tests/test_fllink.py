@@ -564,6 +564,11 @@ def test_sandbox_goes_through_the_connector(fake, monkeypatch, capsys):
     assert fake.fl.changes.entries()[-1]["what"] == "first"
     box = connector.mailbox()
     assert {"exec.sh", "exec.ps1", "exec.cmd"} <= {p.name for p in box.iterdir()}
+    from fllink import paths
+    beat = paths.session_dir() / "tap" / "connector.json"                    # what FLLink Tap's window reads
+    assert beat.is_file() and '"time"' in beat.read_text()
+    start = connector.launcher()                                             # what its button opens
+    assert start.parent == paths.session_dir() and "-m fllink connect" in start.read_text()
     if sys.platform != "win32":                                      # the Python-free way a sandbox uses
         import subprocess
         r = subprocess.run(["sh", str(box / "exec.sh")], input="# purpose: shell\nprint(x.name, 'via sh')",
