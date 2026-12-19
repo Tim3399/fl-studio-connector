@@ -63,7 +63,10 @@ the recording.
 
 The plug-in's window shows that everything works: a status light (red "Nimmt auf" while recording, green "Verbunden mit
 FLLink" when FLLink talked to FL within the last 30 s, grey "Bereit" otherwise), L/R meters with peak hold, and the
-latest recording with its range, length, LUFS, true peak and file. FLLink writes `~/FLLink/tap/status.json` for it.
+latest recording with its range, length, LUFS, true peak and file. FLLink writes `~/FLLink/tap/status.json` for it. The
+bottom row shows whether the connector runs ("Connector läuft"). When it does not, the button "Connector starten" opens
+`~/FLLink/connect.command` (macOS, in Terminal) or `%USERPROFILE%\FLLink\connect.cmd` (Windows), which `fllink install`
+and `fllink connect` write. So after starting FL you can start the connector from the plug-in.
 
 ![FLLink Tap](docs/fllink-tap.jpg)
 

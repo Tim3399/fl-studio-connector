@@ -130,6 +130,24 @@ def write_shims(box: Path | None = None) -> None:
     os.chmod(box / "exec.sh", 0o755)
 
 
+def launcher() -> Path:
+    """~/FLLink/connect.command (macOS: opens in Terminal) or connect.cmd (Windows): starts the connector in its own
+    window. FLLink Tap's button opens this file, so the plug-in needs to know no program paths."""
+    from . import paths
+    py = Path(sys.executable)
+    if sys.platform == "win32":
+        console = py.with_name("python.exe") if py.name.lower() == "pythonw.exe" else py
+        path = paths.session_dir() / "connect.cmd"
+        path.write_text(f'@title FLLink connector\r\n@"{console}" -m fllink connect\r\n'
+                        f'@if errorlevel 1 pause\r\n', encoding="utf-8")
+    else:
+        path = paths.session_dir() / ("connect.command" if sys.platform == "darwin" else "connect.sh")
+        path.write_text(f'#!/bin/sh\n# FLLink connector: leave this window open while you work with FL Studio.\n'
+                        f'exec "{py}" -m fllink connect\n', encoding="utf-8")
+        os.chmod(path, 0o755)
+    return path
+
+
 def _header(code: str) -> dict:
     found = {}
     for line in code.splitlines()[:3]:
@@ -190,6 +208,7 @@ def serve(fl=None, once: bool = False) -> None:
         raise SystemExit(f"FLLink connector already runs (process {other.get('pid')}).")
     fl = fl or FL()
     write_shims(box)
+    launcher()
     env: dict = {}
     try:
         info = fl.info()
@@ -207,9 +226,15 @@ def serve(fl=None, once: bool = False) -> None:
     if threading.current_thread() is threading.main_thread():
         signal.signal(signal.SIGTERM, _end)
 
+    from . import paths
+    seen = paths.session_dir() / "tap" / "connector.json"            # FLLink Tap shows whether the connector runs
+    seen.parent.mkdir(parents=True, exist_ok=True)
+
     def heartbeat():                                         # also during a long recording
         while not stop.is_set():
-            _write(state, {"pid": os.getpid(), "time": time.time(), "jobs": str(box / "jobs")})
+            beat = {"pid": os.getpid(), "time": time.time(), "jobs": str(box / "jobs")}
+            _write(state, beat)
+            _write(seen, beat)
             stop.wait(BEAT)
 
     threading.Thread(target=heartbeat, daemon=True).start()
@@ -238,6 +263,7 @@ def serve(fl=None, once: bool = False) -> None:
         pass
     finally:
         stop.set()
-        if (_read(state) or {}).get("pid") == os.getpid():
-            state.unlink(missing_ok=True)
+        for f in (state, seen):
+            if (_read(f) or {}).get("pid") == os.getpid():
+                f.unlink(missing_ok=True)
         print("FLLink connector stopped.", flush=True)
