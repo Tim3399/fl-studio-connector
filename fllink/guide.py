@@ -109,9 +109,11 @@ fl.export("~/Music/mix.mp3", bars=(17, 25))       render to a file without FL's 
 fl.export("~/Music/stems", stems=True)          master and every playing track to their own files ("full" by default),
                                                 one solo playback per track; stems=["Bass"] some; format="mp3";
                                                 preroll=1; returns the files with LUFS and peak
-fl.save_new_version()             FL's "Save new version": a NEW .flp next to the current one, never overwrites; returns
-                                  the path it found on disk. No free "save as": FL's API takes no path. fl.save()
-                                  overwrites. Snapshots do not restore plug-ins: save a version before big changes.
+fl.save()                         overwrites the OPEN project file and returns its checked path. At most TWO files
+                                  per song: the main project and <name>_int.flp. Work in the main project (snapshot
+                                  as undo). Never create other copies; fl.save_new_version() is refused.
+fl.use_int_project()              ok if <name>_int.flp is open, else "ask_user": pass that sentence to the user (FLLink
+                                  cannot create or open project files), then check the [FL project: ...] line again
 fl.ab(before, after)              both clips at equal loudness plus the measured difference
 fl.changes.entries()              the project's change log: every change FLLink made, with source and code
 s = fl.snapshot("name"); fl.restore(s)

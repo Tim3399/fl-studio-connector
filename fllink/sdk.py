@@ -736,7 +736,7 @@ class FL(ProjectCommands):
             title = _fl_window_title() or title
         recent = paths.recent_projects()
         known = [f for f in getattr(self, "_saved", []) if f.is_file()]       # versions FLLink saved itself
-        near = [d / name for d in {f.parent for f in known + recent}           # a new version next to a known file
+        near = [d / name for d in {f.parent for f in known + recent}           # a file named in the title, next to a known one
                 for name in re.findall(r"[^\\/:*?\"<>|]+?\.flp", title, re.I) if (d / name).is_file()]
         file = score.find_project(title, [paths.user_data() / "FL Studio" / "Projects"], known + near + recent)
         if file is None:
@@ -758,48 +758,61 @@ class FL(ProjectCommands):
         return "[FL project: " + " · ".join(parts) + "]"
 
     # ---- saving ----
+    # At most two project files per song: the main project and ONE integration project "<main>_int.flp" (Tim's
+    # rule). Work happens in the main project (snapshot/restore as safety net); the int project only if the user
+    # wants changes kept apart. FL's API saves only to the open file (FPT_Save) or to a new numbered one
+    # (FPT_SaveNew, "Song_2.flp"), never to a chosen path, so FLLink never creates files: the user saves the int
+    # project once by hand, FLLink then only overwrites the file that is open.
+    def project_files(self) -> dict:
+        """{"main": path, "int": path, "open": "main" or "int", "int_exists": bool} for the open project."""
+        try:
+            file, unsaved = self._project_file()
+        except ValueError:
+            raise FLError("The project has no file FLLink can find. Ask the user to save it once (Ctrl+S).") from None
+        is_int = file.stem.lower().endswith("_int")
+        main = file.with_name(file.stem[:-4] + file.suffix) if is_int else file
+        integ = main.with_name(main.stem + "_int" + main.suffix)
+        return {"main": str(main), "int": str(integ), "open": "int" if is_int else "main",
+                "int_exists": integ.is_file(), "unsaved": unsaved}
+
+    def use_int_project(self) -> dict:
+        """Check that the integration project is open. FLLink cannot create or open it, so when it is not open the
+        answer carries "ask_user": the exact sentence to pass to the user. Check again afterwards."""
+        p = self.project_files()
+        if p["open"] == "int":
+            return {**p, "ok": True}
+        name = Path(p["int"]).name
+        ask = (f"Please open {p['int']} in FL (File > Open)." if p["int_exists"] else
+               f"Please save the project once as {name} in the same folder (File > Save as...), "
+               f"then keep working in it.")
+        return {**p, "ok": False, "ask_user": ask}
+
     def save_new_version(self, timeout: float = 30) -> dict:
-        """FL's "Save new version": writes the project to a NEW file next to the current one (FL numbers it, such as
-        "Song_2.flp"), never overwriting a file. Returns {"path": the new file, checked on disk, "previous": ...}.
-        FL's scripting API takes no path, so a free "save as" is not possible. Snapshots (fl.snapshot) do not store
-        plug-ins, so a saved version is the way back to a state with other plug-ins."""
-        return self._save(True, timeout)
+        """Not offered: numbered copies ("Song_2.flp") are not allowed. See save() and use_int_project()."""
+        raise FLError("FLLink does not create numbered project versions: at most the main project and one "
+                      "<name>_int.flp may exist. Work in the main project and save with fl.save(); use fl.snapshot() "
+                      "as undo. For a separate copy call fl.use_int_project() and pass its ask_user text to the user.")
 
     def save(self, timeout: float = 30) -> dict:
-        """FL's "Save": overwrites the project's current file. Prefer save_new_version(). Returns the checked path."""
-        return self._save(False, timeout)
-
-    def _save(self, new: bool, timeout: float) -> dict:
-        try:
-            file, _ = self._project_file()
-        except ValueError:
-            raise FLError("The project has no file FLLink can find, and saving an untitled project opens FL's dialog. "
-                          "Ask the user to save it once (Ctrl+S); FLLink cannot choose a path.") from None
+        """FL's "Save": overwrites the open project file (main or _int), never creates another one. Returns the
+        checked path and which of the two it was."""
+        p = self.project_files()
+        file = Path(p["main"] if p["open"] == "main" else p["int"])
         if not file.is_file():
             raise FLError(f"{file} does not exist. Ask the user to save the project once by hand.")
-        folder = file.parent
-        before = {f: f.stat().st_mtime_ns for f in folder.glob("*.flp")}
-        self.bridge.call("link.save", new, timeout=timeout)
+        before = file.stat().st_mtime_ns
+        self.bridge.call("link.save", False, timeout=timeout)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            changed = []
-            for f in folder.glob("*.flp"):
-                try:
-                    if before.get(f) != f.stat().st_mtime_ns:
-                        changed.append(f)
-                except OSError:
-                    pass
-            if new:
-                changed = [f for f in changed if f not in before]
-            elif file not in changed:
-                changed = []
-            if changed:
-                path = max(changed, key=lambda f: f.stat().st_mtime_ns) if new else file
-                self._saved = [path] + [f for f in getattr(self, "_saved", []) if f != path][:9]
-                time.sleep(0.3)                             # FL may still be writing
-                return {"path": str(path), "previous": str(file), "bytes": path.stat().st_size}
+            try:
+                if file.stat().st_mtime_ns != before:
+                    time.sleep(0.3)                         # FL may still be writing
+                    self._saved = [file] + [f for f in getattr(self, "_saved", []) if f != file][:9]
+                    return {"path": str(file), "project": p["open"], "bytes": file.stat().st_size}
+            except OSError:
+                pass
             time.sleep(0.1)
-        raise FLError(f"FL saved nothing in {folder} within {timeout:g} s. Is a dialog open in FL?")
+        raise FLError(f"FL did not save {file.name} within {timeout:g} s. Is a dialog open in FL?")
 
     def _from_folder(self, folder: Path, bars, tracks, hear) -> "Multitrack":
         files = sorted(folder.glob("*.wav"))

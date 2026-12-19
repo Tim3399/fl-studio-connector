@@ -196,10 +196,12 @@ exports the mixdown; with `stems=True` (or a list of tracks) a folder gets the m
 file, each track soloed and recorded at the master (one playback per track). `preroll=1` starts a bar early so reverb
 and delay tails from before the range are in it.
 
-Saving: `fl.save_new_version()` runs FL's "Save new version", which writes a new numbered `.flp` next to the current
-one and never overwrites; FLLink returns the path it found on disk. `fl.save()` overwrites the current file. A free
-"save as" is not possible: FL's API offers only these two (`midi.FPT_Save`, `FPT_SaveNew`), without a path, and the
-project must have been saved once by hand. Snapshots do not bring back plug-ins, so save a version before big changes.
+Project files: at most two per song, the main project and one integration project `<name>_int.flp`. Work
+happens in the main project, with `fl.snapshot()`/`fl.restore()` as undo; `fl.save()` overwrites the open file and
+returns the path it checked on disk. FL's API cannot save to a chosen path (only `midi.FPT_Save` and `FPT_SaveNew`,
+which would create numbered copies such as `Song_2.flp`), so FLLink never creates project files:
+`fl.use_int_project()` checks whether the int project is open and otherwise returns the sentence asking the user to
+save or open it by hand. `fl.save_new_version()` is refused. Snapshots do not bring back plug-ins.
 
 ## Names, colours, notes, playlist
 

@@ -175,7 +175,8 @@ def clear(t, slot, name):
 
 def save(new):
     """FL's own "Save" (new=False) or "Save new version" (new=True). Neither takes a path. The host checks first that
-    the project already has a file, because saving an untitled project opens a dialog."""
+    the project already has a file, because saving an untitled project opens a dialog. The host only sends new=False:
+    numbered copies are not allowed (at most the main project and <name>_int.flp)."""
     return transport.globalTransport(midi.FPT_SaveNew if new else midi.FPT_Save, 1)
 
 
