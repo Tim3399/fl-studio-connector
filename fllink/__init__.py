@@ -1,3 +1,7 @@
 from .sdk import FL
 
-__all__ = ["FL"]
+# The single source of the version: pyproject.toml (hatch), the FLLink Tap plug-in (plugin/CMakeLists.txt),
+# the integration branch int-<version> and the release tag v<version> are all checked against this line by CI.
+__version__ = "0.5.0"
+
+__all__ = ["FL", "__version__"]

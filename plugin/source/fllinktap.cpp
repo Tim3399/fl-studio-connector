@@ -442,6 +442,6 @@ private:
 
 BEGIN_FACTORY ("FLLink", "https://github.com/Tim3399/fl-studio-connector", "", Steinberg::PFactoryInfo::kUnicode)
 DEF_CLASS2 (INLINE_UID_FROM_FUID (FLLink::kTapUID), Steinberg::PClassInfo::kManyInstances, kVstAudioEffectClass,
-            "FLLink Tap", Steinberg::Vst::kDistributable, Steinberg::Vst::PlugType::kFxAnalyzer, "0.2.0",
+            "FLLink Tap", Steinberg::Vst::kDistributable, Steinberg::Vst::PlugType::kFxAnalyzer, FLLINK_VERSION_STR,
             kVstVersionString, FLLink::Tap::create)
 END_FACTORY

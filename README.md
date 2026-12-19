@@ -10,12 +10,16 @@ FLLink can be used three ways:
   documentation as resources.
 - **Python**: `from fllink import FL`, or `fllink run script.py`.
 
-**Status:** version 0.4. The test suite runs against a simulated FL. On a Mac with FL Studio 2026 (26.1.7) the
+**Status:** version 0.5. The test suite runs against a simulated FL. On a Mac with FL Studio 2026 (26.1.7) the
 connection, recording, mixer, effects, snapshots, patterns and multitrack recording were tested live. The piano-roll
 notes, the MCP server against a live FL, Astra with the real API, and everything on Windows have not been tested live
 yet. Try it on a copy of your project first.
 
 ## Setup
+
+Ready-made packages for macOS (universal) and Windows (64-bit) are on the
+[Releases](https://github.com/Tim3399/fl-studio-connector/releases) page; [docs/INSTALL.md](docs/INSTALL.md) installs
+one in four commands. The steps below install from a checkout of this repository.
 
 Requirements: Python 3.11 or newer, FL Studio 2025 or newer (2026 recommended). Astra also needs an OpenAI API key.
 
@@ -249,3 +253,18 @@ Notes, clips and names match flpkit on six sample projects from FL 20 to 26.1.
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+## Versions, branches and releases
+
+- The version is written once, in `fllink/__init__.py`. The Python package (`pyproject.toml`) and the plug-in
+  (`plugin/CMakeLists.txt`) read it from there.
+- Nobody pushes to `main`. Work goes to the integration branch `int-<version>` (for example `int-0.5.0`), whose name
+  must match the version, and reaches `main` only through a pull request.
+- GitHub Actions ([ci.yml](.github/workflows/ci.yml)) runs on every push to `int-*`, on pull requests into `main` and on
+  `main`: the tests on macOS and Windows, the Python package, FLLink Tap for macOS (universal, ad-hoc signed) and
+  Windows (x64), and an install of each package into a clean environment.
+- A pull request into `main` fails if its version is already released. Each merge into `main` publishes the GitHub
+  Release `v<version>` with `FLLink-<version>-macOS.zip` and `FLLink-<version>-Windows.zip`, so every state of `main`
+  is tested and ready to install.
+- Next version: create `int-<next>` from `main` and raise `__version__` in its first commit.
+

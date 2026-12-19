@@ -1,6 +1,6 @@
 [project]
 name = "fllink"
-version = "0.4.0"
+dynamic = ["version"]
 description = "Connects language models to FL Studio: control the open project, record inside FL, measure"
 requires-python = ">=3.11"
 license = "MIT"
@@ -17,3 +17,6 @@ fllink = "fllink.cli:main"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "fllink/__init__.py"

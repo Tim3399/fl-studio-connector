@@ -98,12 +98,15 @@ def _approve_prompt():
 
 
 def main(argv: list[str] | None = None) -> None:
+    from . import __version__
     p = argparse.ArgumentParser(prog="fllink")
+    p.add_argument("--version", action="version", version=f"fllink {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("install", help="FL-Skript einrichten")
     sub.add_parser("mcp", help="MCP-Server (stdio) mit dem Tool run_python starten")
     s = sub.add_parser("install-plugin", help="Plugin FLLink Tap bauen und installieren")
     s.add_argument("--rebuild", action="store_true")
+    s.add_argument("--bundle", help="fertiges FLLinkTap.vst3 installieren, z. B. aus dem Release-Paket")
     sub.add_parser("doctor", help="Verbindung, Plugins und Aufnahme prüfen")
     s = sub.add_parser("log", help="Änderungslog des offenen Projekts zeigen")
     s.add_argument("--json", action="store_true", help="roh, eine Zeile pro Schritt")
@@ -134,7 +137,7 @@ def main(argv: list[str] | None = None) -> None:
         return
     if a.cmd == "install-plugin":
         from . import tap
-        print(f"Installiert: {tap.install(tap.build() if a.rebuild else None)}\nJetzt in FL: Options > Manage plugins > "
+        print(f"Installiert: {tap.install(tap.build() if a.rebuild else Path(a.bundle) if a.bundle else None)}\nJetzt in FL: Options > Manage plugins > "
               "Find plugins, dann ist 'FLLink Tap' als Effekt verfügbar.")
         return
     fl = FL()

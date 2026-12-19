@@ -562,3 +562,32 @@ def test_change_log(fake):
     assert {n for n, _ in e[0]["changes"]} == {"mixer.setTrackVolume", "mixer.setTrackName"} and e[0]["mixer_tracks"] == [2]
     assert e[1]["changes"][0][0] == "mixer.setTrackPan"
     assert log.path().name == "ohne-id.jsonl" or log.path().name.startswith("titel-")
+
+
+def test_one_version_everywhere():
+    """fllink/__init__.py is the only place the version is written; the plug-in's CMake reads it from there."""
+    import re
+    import fllink
+    from importlib.metadata import version
+    from pathlib import Path
+    root = Path(fllink.__file__).resolve().parent.parent
+    assert re.fullmatch(r"\d+\.\d+\.\d+", fllink.__version__)
+    assert version("fllink") == fllink.__version__
+    pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'dynamic = ["version"]' in pyproject and "\nversion =" not in pyproject
+    cmake = (root / "plugin" / "CMakeLists.txt").read_text(encoding="utf-8")
+    assert "fllink/__init__.py" in cmake and "VERSION ${FLLINK_VERSION}" in cmake
+    assert '"0.' not in (root / "plugin" / "source" / "fllinktap.cpp").read_text(encoding="utf-8")
+
+
+def test_install_plugin_from_bundle(tmp_path, monkeypatch, capsys):
+    bundle = tmp_path / "FLLinkTap.vst3"
+    (bundle / "Contents").mkdir(parents=True)
+    (bundle / "Contents" / "marker").write_text("x")
+    monkeypatch.setenv("FLLINK_VST3_DIR", str(tmp_path / "vst3"))
+    cli.main(["install-plugin", "--bundle", str(bundle)])
+    assert (tmp_path / "vst3" / "FLLinkTap.vst3" / "Contents" / "marker").read_text() == "x"
+    with pytest.raises(SystemExit):
+        cli.main(["--version"])
+    import fllink
+    assert fllink.__version__ in capsys.readouterr().out

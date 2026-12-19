@@ -91,6 +91,8 @@ def build() -> Path:
     cmake = shutil.which("cmake") or str(Path(sys.executable).parent / "cmake")
     out = ROOT / "build" / "plugin"
     ninja = shutil.which("ninja") or next((str(p) for p in [Path(sys.executable).parent / "ninja"] if p.exists()), None)
+    if sys.platform == "win32" and not os.environ.get("VSCMD_VER"):
+        ninja = None                                # outside a VS developer shell Ninja finds no compiler
     gen = ["-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}"] if ninja else []
     subprocess.run([cmake, "-S", str(ROOT / "plugin"), "-B", str(out), *gen, "-DCMAKE_BUILD_TYPE=Release"], check=True)
     subprocess.run([cmake, "--build", str(out), "--config", "Release", "--target", "FLLinkTap"], check=True)
