@@ -5,6 +5,7 @@ from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
+from pathlib import Path
 import sys
 import soundfile as sf
 
@@ -602,3 +603,28 @@ def test_workspace_mailbox_when_temp_moves(fake, monkeypatch, capsys, tmp_path):
     script.write_text("\ufeff# purpose: from the workspace\nfl.track('Vocals').rename('Lead')", encoding="utf-8")
     cli.main(["exec", str(script)])
     assert fake.fl.changes.entries()[-1]["what"] == "from the workspace"
+
+
+def test_export_mix_and_stems(fake, tmp_path):
+    out = fake.fl.export(tmp_path, bars=(1, 3))                                  # mixdown, wav, named after the project
+    f = Path(out["files"]["Master"]["file"])
+    assert f.name == "Mein_ Song.wav" and sf.info(f).subtype == "PCM_24" and out["range"] == "Takt 1-3"
+    mp3 = fake.fl.export(tmp_path / "mix.mp3", bars=(1, 3))["files"]["Master"]
+    assert sf.info(mp3["file"]).format == "MP3" and mp3["seconds"] > 0
+
+    class Taps:
+        aligned = True
+
+        def record_tracks(self, tracks, seconds, start):
+            start()
+            t = np.arange(int(seconds * RATE)) / RATE
+            return {k: np.column_stack([0.1 * (k + 1) * np.sin(2 * np.pi * 220 * (k + 1) * t)] * 2) for k in tracks}
+
+    fake.fl.recorder = Taps()
+    got = fake.fl.export(tmp_path / "stems", bars=(1, 3), stems=["Kick", "Vocals"], format="mp3")
+    names = sorted(Path(v["file"]).name for k, v in got["files"].items() if not k.startswith("_"))
+    assert names == ["00 Master.mp3", "01 Kick.mp3", "02 Vocals.mp3"]
+    with pytest.raises(ValueError, match="Ordner"):
+        fake.fl.export(tmp_path / "x.wav", stems=True)
+    with pytest.raises(ValueError, match="Format"):
+        fake.fl.export(tmp_path / "x.flac")

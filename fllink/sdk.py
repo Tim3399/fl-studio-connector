@@ -279,6 +279,26 @@ class Multitrack:
         return json.dumps(self.summary(), ensure_ascii=False)
 
 
+def _safe(name: str) -> str:
+    """A file name on macOS and Windows."""
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(name)).strip(" .")
+    return name[:80] or "Track"
+
+
+def _write_audio(clip: "audio.Clip", target: Path, fmt: str) -> dict:
+    """WAV 24 bit or MP3 320 kbit/s (libsndfile's LAME, which soundfile ships)."""
+    x, rate = sf.read(clip.path, dtype="float32", always_2d=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if fmt == "mp3":                                     # MP3 has no headroom above 0 dBFS: clip like a DAW export
+        sf.write(target, x.clip(-1.0, 1.0), rate, format="MP3", subtype="MPEG_LAYER_III",
+                 compression_level=0.0, bitrate_mode="CONSTANT")
+    else:
+        sf.write(target, x, rate, subtype="PCM_24")
+    s = clip.stats
+    return {"file": str(target), "seconds": round(clip.seconds, 2), "lufs": s.get("lufs"),
+            "true_peak_db": s.get("true_peak_db")}
+
+
 def _fl_window_title() -> str:
     """Windows only: FL's main window title, such as "Song.flp - FL Studio 2026", which names the project."""
     import sys
@@ -474,6 +494,46 @@ class FL(ProjectCommands):
             self.outbox.append(clip)
         return clip
 
+    def _title(self) -> str:
+        try:
+            return str(self.bridge.call("general.getProjectTitle") or "")
+        except FLError:
+            return ""
+
+    def export(self, path: "str | Path", bars: "tuple[float, float] | str" = "full", format: str | None = None,
+               stems: "bool | list[str | int]" = False, one_pass: bool = True) -> dict:
+        """Render audio to files, through FLLink Tap, without FL's export dialog. Plays in real time.
+
+        path: a file for the mixdown ("mix.mp3"), or a folder when stems are wanted.
+        bars: (17, 25) is bar 17 up to the start of bar 25; "full" is the whole song.
+        format: "wav" (24 bit) or "mp3" (320 kbit/s); by default from the file name, else wav.
+        stems=True writes the master and every track that plays, each to its own file; stems=["Bass", "Kick"] only
+        these. Stems are taken after the track's effects and scaled by its fader; pan is not applied.
+        one_pass=True records all stems in ONE playback (loads FLLink Tap into the last slot of each track once).
+        Returns the written files with length, LUFS and true peak."""
+        path = Path(path).expanduser()
+        fmt = (format or (path.suffix[1:] if path.suffix and not stems else "wav")).lower()
+        if fmt not in ("wav", "mp3"):
+            raise ValueError(f"Format {fmt!r} gibt es nicht: 'wav' oder 'mp3'.")
+        where = _where(bars) if bars != "full" else "ganzer Song"
+        if not stems:
+            clip = self.listen(bars, label=f"Export, {where}", hear=False)
+            target = path if path.suffix else path / f"{_safe(self._title() or 'FLLink Export')}.{fmt}"
+            files = {"Master": _write_audio(clip, target, fmt)}
+        else:
+            if path.suffix:
+                raise ValueError("Für Einzelspuren einen Ordner angeben, keine Datei.")
+            m = self.multitrack(bars, tracks=None if stems is True else list(stems), hear=False, notes=False,
+                                one_pass=one_pass, max_minutes=60)
+            if m.master is None:
+                raise FLError("Keine Aufnahme des Masters.")
+            files = {"Master": _write_audio(m.master, path / f"00 Master.{fmt}", fmt)}
+            for n, (label, clip) in enumerate(m.stems.items(), 1):
+                files[label] = _write_audio(clip, path / f"{n:02d} {_safe(label)}.{fmt}", fmt)
+            if m.silent:
+                files["_silent"] = m.silent
+        return {"format": fmt, "range": where, "files": files}
+
     def multitrack(self, bars: "tuple[float, float]", tracks: "list[str | int] | None" = None, hear: "bool | list[str]" = True,
                    folder: "str | Path | None" = None, max_minutes: float = 10,
                    notes: "bool | str | Path" = True, one_pass: bool = False) -> "Multitrack":
@@ -489,7 +549,7 @@ class FL(ProjectCommands):
         one_pass=True records the master and all tracks in ONE playback with the FLLink Tap plug-in. It loads the tap into
         the last slot of every recorded track once (it stays, passes audio unchanged). Stems are taken after the
         track's effects and scaled by its fader; pan is not applied. The master keeps its effects."""
-        if bars == "full" and folder is None:
+        if bars == "full" and folder is None and not (one_pass and hasattr(self.recorder, "record_tracks")):
             raise ValueError("Der ganze Song als Einzelspuren dauert zu lange. Takte angeben oder folder= nutzen.")
         if folder is not None:
             return self._with_notes(self._from_folder(Path(folder), bars, tracks, hear), bars, notes, hear)
