@@ -38,6 +38,14 @@ def plugin_db() -> Path:
     return user_data() / "FL Studio" / "Presets" / "Plugin database"
 
 
+def exchange_dir() -> Path:
+    """Where host and FL swap command.json and response.json. Kept out of Documents:
+    macOS guards Documents per app, and iCloud or OneDrive would sync every command."""
+    d = Path(os.environ["FLLINK_EXCHANGE"]).expanduser() if os.environ.get("FLLINK_EXCHANGE") else session_dir() / "bridge"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def session_dir() -> Path:
     d = Path(os.environ.get("FLLINK_SESSION", Path.home() / "FLLink"))
     d.mkdir(parents=True, exist_ok=True)
