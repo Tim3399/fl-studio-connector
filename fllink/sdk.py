@@ -384,6 +384,15 @@ class FL(ProjectCommands, StyleCommands):
         from . import tap
         return tap.ensure(self, self.track(track).index)
 
+    def tap_window(self, open_on_job: bool | None = None) -> dict:
+        """Open FLLink Tap's window on the master now. open_on_job=True/False switches whether the connector opens it
+        by itself when a job starts after a quiet spell (default on). Returns the setting and the slot."""
+        from . import tap
+        data = tap.set_open_on_job(open_on_job) if open_on_job is not None else tap.settings()
+        if open_on_job is not False:
+            data["slot"] = tap.open_window(self)
+        return data
+
     def scan(self) -> list[dict]:
         """Every mixer track in use with level, pan, EQ, effects, channels and sends."""
         return self.bridge.call("link.scan")

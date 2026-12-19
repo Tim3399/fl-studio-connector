@@ -86,6 +86,8 @@ fl.ensure_piano_roll_ready()                   piano-roll script FLLinkNotes; FL
 fl.playlist_track(1).mute(); fl.marker(17, "Drop"); fl.select((17, 25)); fl.play(17); fl.stop()
 fl.ensure_tap()                   start check: FLLink Tap (records inside FL) must sit in the master's LAST slot.
                                   If it is not ok, recording refuses: tell the user its note (load or drag it there).
+fl.tap_window(open_on_job=None)  open FLLink Tap's window now; open_on_job=False stops the connector opening it
+                                  when a job starts after 30 s of quiet (default on).
 c = fl.listen(bars=(17, 25))      plays and records that range (real time); its measurements and WAV path come back
 c = fl.listen("full")             the whole song, in real time
 c = fl.listen(bars=(17,25), solo="Vocals")     one track alone

@@ -43,6 +43,7 @@ and 26.1. Notes, clips and channel names matched. Only three of them contain not
 | Colour, tag and sort mixer, channels and playlist by instrument group (HIG system colours) | `style.py`, `FL.style` |
 | Start check that puts the tap into the master's last slot without reordering | `tap.ensure`, `FL.ensure_tap`, `fllink check`, MCP `check_start` |
 | Plug-in window: status, transport, meters, LUFS, correlation, clips, FLLink's current job, slot check (Apple HIG colours and sizes) | `plugin/source/tapeditor.cpp`, job status from `connector.serve` |
+| Open the tap's window when FLLink starts working (after 30 s quiet; `fl.tap_window`, `fllink tap-window on/off`) | `tap.open_window`, `connector.serve` |
 | Log per project of what the AI changed | `changelog.py`, `fllink log` |
 | Public project: all documentation in English, MIT licence | this file, `README.md`, `LICENSE` |
 

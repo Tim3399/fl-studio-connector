@@ -964,3 +964,31 @@ def test_submit_gives_up_after_stale(tmp_path, monkeypatch):
 def test_shims_need_two_missed_beats():
     from fllink import connector
     assert "miss -ge 2" in connector.SH and "$miss -ge 2" in connector.PS1
+
+
+def test_tap_window_opens_when_work_starts(fake, monkeypatch):
+    """The connector opens FLLink Tap's window (wherever it sits on the master) when a job starts after a quiet spell."""
+    from fllink import connector, tap
+    f, last = fake, fake.slots - 1
+    f.fx[0] = {0: Plugin("Fruity Limiter"), last: Plugin("FLLink Tap")}
+    box = connector.mailbox()
+
+    def job(code):
+        (box / "jobs").mkdir(parents=True, exist_ok=True)
+        (box / "jobs" / f"{len(f.log)}-{code[:3]}.py").write_text(code, encoding="utf-8")
+        connector.serve(fl=f.fl, once=True)
+
+    monkeypatch.setattr(tap, "last_job_end", 0.0)
+    job("# purpose: first\nx = 1")
+    assert f.log.count(("editor", 0, last)) == 1
+    job("x = 2")                                          # still working: no second pop-up
+    assert f.log.count(("editor", 0, last)) == 1
+    monkeypatch.setattr(tap, "IDLE", -1)
+    job("x = 3")                                          # after a quiet spell: opens again
+    assert f.log.count(("editor", 0, last)) == 2
+    assert f.fl.tap_window(open_on_job=False) == {"open_on_job": False}
+    job("x = 4")
+    assert f.log.count(("editor", 0, last)) == 2
+    assert f.fl.tap_window(open_on_job=True) == {"open_on_job": True, "slot": last}
+    assert f.log.count(("editor", 0, last)) == 3
+    assert not any(e["what"] == "" and "focusEditor" in str(e) for e in f.fl.changes.entries())

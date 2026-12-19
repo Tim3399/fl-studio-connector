@@ -60,6 +60,45 @@ def status(**fields) -> None:
         pass                                       # only a display; never let it break a command
 
 
+# ---- open the window when FLLink starts working ----
+
+IDLE = 30.0                     # a job after this many quiet seconds counts as the start of new work
+last_job_end = 0.0              # when the connector finished its last job; 0: none yet
+
+
+def _settings_path() -> Path:
+    return folder() / "settings.json"
+
+
+def settings() -> dict:
+    """The plug-in window's settings: {"open_on_job": bool} (default True)."""
+    try:
+        data = json.loads(_settings_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    return {"open_on_job": bool(data.get("open_on_job", True))}
+
+
+def set_open_on_job(on: bool) -> dict:
+    data = settings()
+    data["open_on_job"] = bool(on)
+    path = _settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return data
+
+
+def open_window(fl, track: int = 0) -> int | None:
+    """Open (or bring to the front) the window of FLLink Tap on a mixer track, the master by default, wherever the tap
+    sits. FL's mixer.focusEditor opens a closed plug-in window too (live test, FL 2026 on Windows, 19 Dec 2026).
+    Returns the 0-based slot, or None when the track has no tap."""
+    taps = [s["slot"] for s in fl.bridge.call("link.slots", track) if s["plugin"] in TAPS]
+    if not taps:
+        return None
+    fl.bridge.call("mixer.focusEditor", track, taps[-1])
+    return taps[-1]
+
+
 def report(clip, where: str) -> None:
     """Show a recording in the plug-in's window: range, length, file, loudness and true peak."""
     s = clip.stats
