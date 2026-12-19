@@ -254,6 +254,10 @@ print(m)                                                 # levels, bands, stereo
   16 tracks of 8 bars at 120 BPM take a little over 4 minutes. Tracks that are silent in the range are skipped.
 - `one_pass=True` is an option for one playback: it needs FLLink Tap in the **last** slot of every recorded track.
   Tracks without it are left out and `m.skipped` says why; their stems have no pan and no bus effects.
+- Prototype, to be tested live: `fl.stems_sidechain((17, 25))` records the master and up to 16 stems in **one**
+  playback. Put **FLLink Stems** (built with FLLink Tap, 16 extra stereo inputs) into the master's last slot instead of
+  FLLink Tap, route or sidechain the tracks to the master, and in its wrapper choose Processing > Auto map inputs.
+  Input n is then the n-th lowest track routed into the master; FLLink labels each input with that guess.
 - With `folder`: export WAV from FL with "Split mixer tracks" on, including the master. That is faster than real time
   and works for the whole song, but needs a new export after every change.
 - Stems contain their own effects and their reverb sends, but not the master's effects.

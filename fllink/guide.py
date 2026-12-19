@@ -93,6 +93,8 @@ m = fl.multitrack((17, 25))       the master AND every instrument alone, lined u
                                   slot of each track; tracks without it are left out and m.skipped says why. Tell the
                                   user; never treat them as measured. No pan or bus effects in those stems.
                                   The notes of the section come along as text if the saved project is found.
+fl.stems_sidechain((17, 25))      PROTOTYPE, only when the user set up "FLLink Stems" on the master: master and up to 16
+                                  stems in one playback; labels are guesses ("Input 3 (Bass?)"), check them.
 fl.notes((17, 25))                only the notes: what each channel plays and when. Use them to tell whether parts really
                                   sound together, which register they share, and the key. file="x.mid" reads another file.
 c.stats                           every recording is already measured, do not compute these yourself: lufs,

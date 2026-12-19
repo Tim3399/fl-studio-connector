@@ -437,7 +437,8 @@ class FL(ProjectCommands):
         unsolo += [("mixer.soloTrack", [r["index"], 1, 3]) for r in rows if r["solo"]]
         selection = b.batch([("arrangement.selectionStart", []), ("arrangement.selectionEnd", [])])
 
-        def record(solo: int | None = None, offset: int | None = None, tracks: "list[int] | None" = None):
+        def record(solo: int | None = None, offset: int | None = None, tracks: "list[int] | None" = None,
+                   inputs: bool = False):
             """(audio, meters, latency). Give the latency of the first pass to line later ones up with it.
             tracks=[...] records these mixer tracks in the same pass (FLLink Tap only): audio is then {index: array}."""
             meters = MeterWatch(b, {r["index"]: r["name"] for r in rows}, i["ppb"])
@@ -450,7 +451,9 @@ class FL(ProjectCommands):
             if solo:
                 b.call("mixer.soloTrack", solo, 1, 3)
             try:
-                if tracks:
+                if inputs:
+                    x = self.recorder.record_stems(pre + seconds + 0.4, start_song)
+                elif tracks:
                     x = self.recorder.record_tracks(tracks, pre + seconds + 0.4, start_song)
                 else:
                     x = self.recorder.record(pre + seconds + 0.4, start_song)
@@ -462,7 +465,7 @@ class FL(ProjectCommands):
             else:
                     found = 0 if getattr(self.recorder, "aligned", False) else audio.latency(x, 0.4)
             n, skip = int(seconds * audio.RATE), int(round(pre * audio.RATE))
-            if tracks:
+            if tracks or inputs:
                 return {t: y[skip:][:n] for t, y in x.items()}, meters.result(), 0
             return x[found + skip:][:n], meters.result(), found
 
@@ -632,6 +635,30 @@ class FL(ProjectCommands):
         return self._with_notes(result, bars, notes, hear)
 
     pause = 0.5
+
+    def stems_sidechain(self, bars: "tuple[float, float] | str", hear: "bool | list[str]" = True,
+                        preroll: float = 0) -> "Multitrack":
+        """PROTOTYPE: master and up to 16 stems in ONE playback through "FLLink Stems" in the master's last slot.
+        In FL the tracks must reach the master's plug-in inputs: route or sidechain them to the master, then in
+        FLLink Stems' wrapper Processing > Auto map inputs. Input n is the n-th lowest track routed into the master;
+        the labels say which track that probably is. Check them by ear before trusting them."""
+        if not hasattr(self.recorder, "record_stems"):
+            raise FLError("Needs FLLink Tap's recorder (not system capture).")
+        with self._section(bars, preroll) as (record, seconds, rows, i):
+            found, meters, _ = record(inputs=True)
+        x = found.pop(0)
+        self._check(x)
+        feeding = sorted(r["index"] for r in rows if r["index"] != 0 and any(d == 0 for d, _ in r.get("sends", [])))
+        names = {r["index"]: r["name"] for r in rows}
+        stems, quiet = {}, []
+        for n, y in found.items():
+            guess = names.get(feeding[n - 1]) if n - 1 < len(feeding) else None
+            label = f"Input {n}" + (f" ({guess}?)" if guess else "")
+            if len(y) == 0 or abs(y).max() < 1e-4:
+                quiet.append(label)
+            else:
+                stems[label] = y
+        return self._bundle(bars, x, stems, hear, quiet, {"tracks": meters})
 
     def _one_pass(self, bars, wanted, hear, preroll=0) -> "Multitrack":
         with self._section(bars, preroll) as (record, seconds, rows, i):

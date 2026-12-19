@@ -762,3 +762,22 @@ def test_piano_roll_ready_and_visible_errors(fake):
     assert fl.ensure_piano_roll_ready()["armed"]
     fake.run_notes_script()                                                 # by hand, with nothing to do: says so
     assert any(e[0] == "pr" and "nothing to do" in e[1] for e in fake.log)
+
+
+def test_stems_sidechain_prototype(fake):
+    class Stems:                                       # FLLink Stems: master plus 16 aux inputs in one file
+        aligned = True
+
+        def record_stems(self, seconds, start):
+            start()
+            t = np.arange(int(seconds * RATE)) / RATE
+            out = {n: np.zeros((len(t), 2)) for n in range(17)}
+            out[0] = np.column_stack([0.3 * np.sin(2 * np.pi * 110 * t)] * 2)
+            out[1] = np.column_stack([0.2 * np.sin(2 * np.pi * 60 * t)] * 2)
+            out[2] = np.column_stack([0.1 * np.sin(2 * np.pi * 1000 * t)] * 2)
+            return out
+
+    fake.fl.recorder = Stems()
+    m = fake.fl.stems_sidechain((1, 3), hear=False)
+    assert m.master is not None and len(m.stems) == 2 and len(m.silent) == 14
+    assert list(m.stems)[0].startswith("Input 1 (Kick")

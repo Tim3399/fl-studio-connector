@@ -21,6 +21,8 @@ from scipy.signal import resample_poly
 from . import audio
 
 NAME = "FLLink Tap"
+STEMS = "FLLink Stems"          # prototype: the tap with 16 extra inputs, for stems in one playback
+TAPS = (NAME, STEMS)
 RECORD, TAKE, TRACK = 0, 1, 2
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -156,27 +158,27 @@ def ensure(fl, track: int = 0, info: dict | None = None, slots: list | None = No
     count = i.get("slots") or 10
     last = count - 1
     rack = {s["slot"]: s["plugin"] for s in (slots if slots is not None else b.call("link.slots", track))}
-    taps = sorted(s for s, name in rack.items() if name == NAME)
+    taps = sorted(s for s, name in rack.items() if name in TAPS)
     where = _where(track)
     howto = (f"Load {NAME} into the last slot ({last + 1}) of {where} by hand (FL: click the slot, choose {NAME}) "
              "or drag it there; it stays. FLLink does not move plug-ins, because that would lose their settings.")
 
     def result(slot, action, note):
-        after = [rack[s] for s in sorted(rack) if slot is not None and s > slot and rack[s] != NAME]
+        after = [rack[s] for s in sorted(rack) if slot is not None and s > slot and rack[s] not in TAPS]
         return {"ok": slot == last, "slot": slot, "visual": None if slot is None else slot + 1, "action": action,
                 "after": after, "note": note}
 
     def wait(slot):
         for _ in range(40):                       # large plug-ins take a moment to appear
             now = {s["slot"]: s["plugin"] for s in b.call("link.slots", track)}
-            if now.get(slot) == NAME:
+            if now.get(slot) in TAPS:
                 rack.clear(); rack.update(now)
                 return True
             time.sleep(0.25)
         return False
 
     if last in taps:
-        return result(last, "ok", f"{NAME} sits in the last slot ({last + 1}) of {where}.")
+        return result(last, "ok", f"{rack[last]} sits in the last slot ({last + 1}) of {where}.")
     if last in rack:
         wrong = f" {NAME} in slot {taps[-1] + 1} is not used." if taps else ""
         return result(taps[-1] if taps else None, "blocked",
@@ -189,7 +191,7 @@ def ensure(fl, track: int = 0, info: dict | None = None, slots: list | None = No
             return result(None, "failed", f"FL did not load {NAME}. Run `fllink install-plugin`, then in FL "
                                           "Options > Manage plugins > Find plugins.")
         for old in taps:                           # an older tap further up the chain: ours, no settings
-            b.call("link.clear", track, old, NAME)
+            b.call("link.clear", track, old, rack[old])
             rack.pop(old, None)
         moved = f", old tap in slot {', '.join(str(t + 1) for t in taps)} removed" if taps else ""
         return result(last, "placed", f"{NAME} placed into the last slot ({last + 1}) of {where}{moved}.")
@@ -259,7 +261,30 @@ class PluginTap:
             time.sleep(seconds)
         finally:
             b.batch([("plugins.setParamValue", [0.0, RECORD, t, s, 0, False]) for t, s in slots.items()])
-        return {t: self._read(d / f"take{take}-track{t}", seconds) for t in slots}
+        return {t: self._read(d / f"take{take}-track{t}", seconds)[:, :2] for t in slots}
+
+    def record_stems(self, seconds: float, start) -> dict[int, np.ndarray]:
+        """FLLink Stems in the master's last slot: {0: master, 1..16: its aux inputs} from ONE playback.
+        Aux input n carries whatever FL's wrapper maps to it (Processing > Auto map inputs: the n-th lowest
+        mixer track routed or sidechained into the master)."""
+        b = self.fl.bridge
+        slot = self.slots([0])[0]
+        if b.call("link.slots", 0)[-1]["plugin"] != STEMS:
+            raise RuntimeError(f"The master's last slot holds {NAME}, not {STEMS}. Replace it with {STEMS} for "
+                               "stems in one playback.")
+        take = random.randint(1, 9999)
+        d = folder()
+        d.mkdir(parents=True, exist_ok=True)
+        b.batch([("plugins.setParamValue", [take / 9999, TAKE, 0, slot, 0, False]),
+                 ("plugins.setParamValue", [0.0, TRACK, 0, slot, 0, False])])
+        b.call("plugins.setParamValue", 1.0, RECORD, 0, slot, 0, False)
+        try:
+            start()
+            time.sleep(seconds)
+        finally:
+            b.call("plugins.setParamValue", 0.0, RECORD, 0, slot, 0, False)
+        x = self._read(d / f"take{take}-track0", seconds)
+        return {n: x[:, 2 * n: 2 * n + 2] for n in range(x.shape[1] // 2)}
 
     @staticmethod
     def _read(base: Path, seconds: float, timeout: float = 10.0) -> np.ndarray:
@@ -274,7 +299,8 @@ class PluginTap:
             time.sleep(0.02)
         if meta.get("overflow"):
             raise RuntimeError(f"{NAME}: Puffer übergelaufen, die Platte war zu langsam. Bitte wiederholen.")
-        x = np.fromfile(base.with_suffix(".f32"), dtype="<f4").reshape(-1, 2).astype(np.float64)
+        channels = int(meta.get("channels", 2))
+        x = np.fromfile(base.with_suffix(".f32"), dtype="<f4").reshape(-1, channels).astype(np.float64)
         idx = np.fromfile(base.with_suffix(".idx"), dtype=[("time", "<i8"), ("frames", "<i4"), ("flags", "<i4")])
         rate = int(meta["rate"])
         offsets = np.concatenate([[0], np.cumsum(idx["frames"])])[:-1]
