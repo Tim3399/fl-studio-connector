@@ -20,6 +20,7 @@ class Bridge:
         self.folder = folder or paths.exchange_dir()
         self._wake = wake
         self.on_answer: Callable[[], None] | None = None     # e.g. the heartbeat FLLink Tap shows
+        self.on_ops: Callable[[list], None] | None = None    # the project's change log
 
     def batch(self, ops: list[tuple[str, list]], timeout: float = 10.0) -> list[Any]:
         """Run calls in one FL callback. FL 26.2 shows some writes only after the
@@ -53,6 +54,8 @@ class Bridge:
                 results = data["results"]
                 if self.on_answer:
                     self.on_answer()
+                if self.on_ops:
+                    self.on_ops([op for op, r in zip(ops, results) if r["ok"]])
                 if results and not results[-1]["ok"]:
                     raise FLError(results[-1]["e"])
                 return [r["v"] for r in results]

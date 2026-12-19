@@ -47,8 +47,9 @@ def run_python(purpose: str, code: str) -> list:
         env = _session()
     except Exception as e:                                  # FL closed, port missing, script not installed
         return [f"FLLink ist nicht verbunden: {e}"]
-    out: list = [run_code(code, env)]
     fl = env["fl"]
+    with fl.changes.action("mcp", purpose, code):
+        out: list = [run_code(code, env)]
     waiting, fl.outbox = fl.outbox, []
     for item in waiting:
         if isinstance(item, str):
@@ -67,10 +68,18 @@ def run_python(purpose: str, code: str) -> list:
                          "the user's plug-ins. Same as fl.ensure_tap() in run_python.")
 def check_start() -> str:
     try:
-        r = _session()["fl"].ensure_tap()
+        fl = _session()["fl"]
+        with fl.changes.action("mcp", "Startcheck"):
+            r = fl.ensure_tap()
     except Exception as e:
         return f"FLLink ist nicht verbunden: {e}"
     return ("OK: " if r["ok"] else "Achtung: ") + r["note"]
+
+
+@server.resource("fllink://project/log", name="log", title="Änderungslog des Projekts", mime_type="application/json",
+                 description="What FLLink changed in the open project, one entry per step, oldest first.")
+def project_log() -> str:
+    return json.dumps(_session()["fl"].changes.entries()[-200:], ensure_ascii=False, indent=1)
 
 
 @server.resource("fllink://docs/api", name="api", title="FLLink API und Arbeitsweise", mime_type="text/markdown",

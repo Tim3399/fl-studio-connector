@@ -115,7 +115,12 @@ class Pattern(Labelled):
     def write(self, channel, notes: list, replace: bool = True) -> dict:
         """Put notes in the channel's piano roll. replace=False adds to what is there.
         Returns {"notes": now, "before": previous notes}; write(channel, before) undoes it."""
-        return self._run(channel, {"notes": [note(n) for n in notes], "replace": replace})
+        found = self._run(channel, {"notes": [note(n) for n in notes], "replace": replace})
+        log = getattr(self.fl, "changes", None)
+        if log:
+            log.record([("pianoroll.write", [self.index, self.fl.channel(channel).name, len(found["notes"]),
+                                             "replace" if replace else "add"])])
+        return found
 
     def read(self, channel) -> list[dict]:
         return self._run(channel, {})["notes"]

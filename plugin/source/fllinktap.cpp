@@ -8,6 +8,8 @@
 //   0 Record  0/1     arm or stop. Takes effect at the sample offset FL gives.
 //   1 Take    0..9999 normalized value * 9999, part of the file name
 //   2 Track   0..999  normalized value * 999, part of the file name
+//   3 Project read-only; its display text is an id the plug-in keeps in the project file. FLLink names the
+//             project's change log after it, so the log follows the project, whatever its file is called.
 //
 // While armed, a writer thread stores in <home>/FLLink/tap:
 //   take<T>-track<N>.f32   interleaved float32 stereo
@@ -32,6 +34,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -40,8 +43,34 @@ namespace FLLink {
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 
-static constexpr int kVersion = 1;
-enum ParamIds : ParamID { kRecord = 0, kTake = 1, kTrack = 2, kNumParams };
+static constexpr int kVersion = 2;
+enum ParamIds : ParamID { kRecord = 0, kTake = 1, kTrack = 2, kProject = 3, kNumParams };
+
+// Shows a fixed text instead of a number: the project id.
+class TextParam : public Parameter
+{
+public:
+	TextParam (const TChar* title, ParamID tag, const std::string* text)
+	: Parameter (title, tag, nullptr, 0, 0, ParameterInfo::kIsReadOnly), text (text) {}
+	void toString (ParamValue, String128 string) const SMTG_OVERRIDE
+	{
+		size_t i = 0;
+		for (; i < text->size () && i < 127; ++i)
+			string[i] = (char16)(*text)[i];
+		string[i] = 0;
+	}
+
+private:
+	const std::string* text;
+};
+
+static std::string newId ()
+{
+	std::random_device rd;
+	char buf[17];
+	std::snprintf (buf, sizeof buf, "%08x%08x", rd (), rd ());
+	return buf;
+}
 static const FUID kTapUID (0x4F4C4C4B, 0x54617031, 0x8A4C1B2E, 0x5D0E7A11);
 
 // Single producer (audio thread), single consumer (writer thread).
@@ -102,6 +131,8 @@ public:
 		parameters.addParameter (STR16 ("Record"), nullptr, 1, 0, ParameterInfo::kCanAutomate, kRecord);
 		parameters.addParameter (STR16 ("Take"), nullptr, 9999, 0, ParameterInfo::kCanAutomate, kTake);
 		parameters.addParameter (STR16 ("Track"), nullptr, 999, 0, ParameterInfo::kCanAutomate, kTrack);
+		projectId = newId ();                // replaced by setState when the project already has one
+		parameters.addParameter (new TextParam (STR16 ("Project"), kProject, &projectId));
 		audio.allocate (1 << 21);            // 2M floats: ~21 s of stereo at 48 kHz before the writer must catch up
 		events.allocate (1 << 14);
 		running = true;
@@ -237,6 +268,9 @@ public:
 			track = tk;
 			setParamNormalized (kTrack, tk / 999.0);
 		}
+		char id[17] = {};
+		if (version >= 2 && s.readRaw (id, 16) == 16)
+			projectId.assign (id, 16);
 		return kResultOk;
 	}
 
@@ -245,6 +279,7 @@ public:
 		IBStreamer s (state, kLittleEndian);
 		s.writeInt32 (kVersion);
 		s.writeInt32 (track);
+		s.writeRaw (projectId.data (), 16);
 		return kResultOk;
 	}
 
@@ -400,6 +435,7 @@ private:
 	bool recording = false;
 	int32 take = 0, track = 0;
 	double rate = 48000;
+	std::string projectId;
 };
 
 } // namespace FLLink
