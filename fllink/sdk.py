@@ -18,6 +18,7 @@ from .arrange import Labelled, ProjectCommands
 from .bridge import Bridge, FLError
 from .effects import EffectCommands
 from .meters import MeterWatch
+from .style import StyleCommands
 import itertools
 
 _K = 2.9974                                   # FL's fader curve: 0.8 is 0 dB, 1.0 is +5.6 dB
@@ -360,7 +361,7 @@ def _where(bars) -> str:
     return "ganzer Song" if bars == "full" else f"Takt {bars[0]:g}-{bars[1]:g}"
 
 
-class FL(ProjectCommands):
+class FL(ProjectCommands, StyleCommands):
     def __init__(self, bridge: Bridge | None = None, recorder=None):
         self.bridge = bridge or Bridge()
         if recorder is None:

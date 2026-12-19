@@ -40,6 +40,7 @@ and 26.1. Notes, clips and channel names matched. Only three of them contain not
 | Include notes when available | `FL.notes`, `score.py` |
 | Deliver measurements, not let the LLM estimate them | `audio.measure`, `meters.py` |
 | Name and colour tracks, use piano roll and playlist | `arrange.py` |
+| Colour, tag and sort mixer, channels and playlist by instrument group (HIG system colours) | `style.py`, `FL.style` |
 | Start check that puts the tap into the master's last slot without reordering | `tap.ensure`, `FL.ensure_tap`, `fllink check`, MCP `check_start` |
 | Plug-in window: status, transport, meters, LUFS, correlation, clips, FLLink's current job, slot check (Apple HIG colours and sizes) | `plugin/source/tapeditor.cpp`, job status from `connector.serve` |
 | Log per project of what the AI changed | `changelog.py`, `fllink log` |
@@ -77,7 +78,8 @@ tap.py ◄── ~/FLLink/tap/take*.f32 ◄── FLLink Tap (VST3 in FL's mixer
 | `fllink/tap.py` | FLLink Tap: build, install, start check, recording, status file for its window |
 | `fllink/changelog.py` | Per-project log of every change made through the bridge |
 | `fllink/effects.py` | Effect commands in real units, table `SPECS` |
-| `fllink/arrange.py`, `hotkey.py` | Names, colours, patterns, notes, markers; shortcut for the piano-roll script |
+| `fllink/arrange.py`, `hotkey.py` | Names, colours, patterns, notes, markers; shortcuts for the piano-roll script and moving mixer tracks |
+| `fllink/style.py` | Instrument groups, the HIG "system" theme, `fl.style()`, sorting the mixer with Alt+arrow |
 | `fllink/audio.py`, `meters.py` | LUFS, true peak, bands, overlaps; system-capture fallback; FL's meters |
 | `fllink/score.py` | Reads `.flp` and `.mid`, never writes |
 | `fllink/plugindb.py`, `paths.py` | Plug-in database (user's and FL's built-in), presets, FL folders |

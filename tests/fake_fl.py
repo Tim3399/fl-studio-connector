@@ -106,6 +106,7 @@ class Fake:
         self.fx_off, self.passes, self.title, self.changed = set(), [], 'FL Studio 2026', 0
         self.loaded, self.colors, self.chan, self.pats, self.pl, self.steps = [], {}, ["808", "Voc"], {1: "Intro"}, {}, {}
         self.pattern, self.selected, self.scores, self.last_script, self.hotkeys = 1, None, {}, None, 0
+        self.targets, self.mixer_sel, self.keyboard = [1, 2], None, True
         system = tmp / "FL" / "Data" / "System"
         system.mkdir(parents=True)
         self.system = system
@@ -156,9 +157,10 @@ class Fake:
 
         mod("midi", __file__=str(f.tmp / "FL" / "Shared" / "Python" / "Lib" / "midi.py"), FPT_Save=92, FPT_SaveNew=93)
         mod("general", getProjectTitle=lambda: "Mein: Song", getChangedFlag=lambda: f.changed, getVersion=lambda: 45, getRecPPB=lambda: 384, getRecPPQ=lambda: 96)
-        mod("channels", channelCount=lambda g: 2, getTargetFxTrack=lambda c, g: c + 1, getChannelName=lambda c, g: f.chan[c],
+        def target(c, t, g): f.targets[c] = t; f.log.append(("link", c, t))
+        mod("channels", channelCount=lambda g: len(f.chan), getTargetFxTrack=lambda c, g: f.targets[c], getChannelName=lambda c, g: f.chan[c],
             setChannelName=lambda c, n, g: f.chan.__setitem__(c, n), getChannelColor=cc["get"], setChannelColor=cc["set"],
-            setTargetFxTrack=lambda c, t, g: f.log.append(("link", c, t)), selectOneChannel=lambda c, g: setattr(f, "selected", c),
+            setTargetFxTrack=target, selectOneChannel=lambda c, g: setattr(f, "selected", c),
             setGridBit=lambda i, n, v, g: (steps(i).add if v else steps(i).discard)(n), getGridBit=lambda i, n, g: n in steps(i))
         def pat_name(i, n): f.pats.__setitem__(i, n) if n else f.pats.pop(i, None)
         mod("patterns", patternMax=lambda: 999, patternNumber=lambda: f.pattern, getPatternName=lambda i: f.pats.get(i, f"Pattern {i}"),
@@ -196,6 +198,7 @@ class Fake:
                   "getEqBandwidth": lambda t, b: eqv(t, b)[2], "setEqGain": eq_set(0), "setEqFrequency": eq_set(1), "setEqBandwidth": eq_set(2),
                   "getRouteSendActive": lambda a, b: (a, b) in f.routes, "getRouteToLevel": lambda a, b: f.routes[a, b],
                   "setRouteTo": route, "setRouteToLevel": lambda a, b, v: f.routes.__setitem__((a, b), v), "afterRoutingChanged": lambda: None,
+                  "setTrackNumber": lambda t, flags=0: setattr(f, "mixer_sel", t),
                   "getPluginMixLevel": lambda t, s: chk(t, s).mix, "setPluginMixLevel": lambda t, s, v: setattr(chk(t, s), "mix", v)}
         if f.modern: mx["getSlotCount"] = lambda t: f.slots
         mod("mixer", **mx)
@@ -258,6 +261,25 @@ class Fake:
         self.hotkeys += 1
         assert self.last_script == "FLLinkNotes", "the shortcut would run somebody else's script"
         self.run_notes_script()
+        return True
+
+    def move_keys(self, steps):
+        """FL's Alt+Left/Right: the selected mixer track swaps with its neighbour, everything that belongs to it moves."""
+        if not self.keyboard:
+            return False
+        for _ in range(abs(steps)):
+            a = self.mixer_sel; b = a + (1 if steps > 0 else -1)
+            if b < 1 or b >= 7: break
+            def sw(i, a=a, b=b): return b if i == a else a if i == b else i
+            for d in (self.names, self.vol, self.pan, self.fx):
+                va, vb = d.pop(a, None), d.pop(b, None)
+                if va is not None: d[b] = va
+                if vb is not None: d[a] = vb
+            self.colors = {(k, sw(i) if k == "mixer" else i): v for (k, i), v in self.colors.items()}
+            self.routes = {(sw(x), sw(y)): v for (x, y), v in self.routes.items()}
+            self.mutes, self.solos = {sw(i) for i in self.mutes}, {sw(i) for i in self.solos}
+            self.targets = [sw(t) for t in self.targets]
+            self.mixer_sel = b
         return True
 
     def meter(self, t, channel):

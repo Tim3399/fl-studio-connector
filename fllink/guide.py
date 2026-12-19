@@ -69,6 +69,11 @@ t.parametric_eq([{"type": "high pass", "freq": 80, "order": 4}, {"freq": 300, "g
 Names, colours, notes, playlist
 t.rename("Lead Vox"); t.color("#ff8800")       also for fl.channel(x), fl.pattern(x), fl.playlist_track(1)
 fl.project()                                   channels, patterns, playlist tracks; fl.channel("Kick").to_mixer("Drums")
+fl.style()                                     plan: group per track (Drums, Bass, Keys, Synth/Lead, Pads, Guitar,
+                                               Vocals, FX, Returns/Bus), tag ("DR Kick"), colour, mixer order
+fl.style(apply=True, groups={"Lead": "synth"}) colour + tag mixer, channels, named playlist tracks; sort the mixer
+                                               (FL's Alt+arrow, needs FL in front). Undo: fl.restore(r["snapshot"]),
+                                               then fl.unsort_mixer(r["moves"]). Show the plan to the user first.
 p = fl.pattern("Verse", create=True); p.length(bars=4)
 p.steps("Kick", "x...x...x...x...")            step sequencer, 16 steps a bar; best for drums
 p.write("Piano", [("C5", 0, 1), ("E5", 0, 1, 0.7)])   (pitch, start, length, velocity) in beats, C5 = MIDI 60;
