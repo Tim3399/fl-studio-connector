@@ -1,7 +1,7 @@
 """FLLink as an MCP server: one tool, `run_python`, plus the documentation as resources and a prompt.
 
 Deliberately no tool per function: the model writes one Python snippet that does many steps against
-the open FL Studio project, the same way Astra does it over the OpenAI API (agent.py).
+the open FL Studio project. For apps that can run shell commands, `fllink exec` does the same without MCP.
 
 Start: `fllink mcp` (stdio). Claude Code: `claude mcp add fllink -- <venv>/bin/fllink mcp`.
 """
@@ -14,7 +14,7 @@ import numpy as np
 from mcp.server.mcpserver import Audio, MCPServer
 
 from . import audio
-from .agent import INSTRUCTIONS, run_code
+from .guide import INSTRUCTIONS, describe, drain, run_code
 from .effects import reference
 
 GUIDE = """FLLink controls the FL Studio project that is open on this computer.
@@ -50,14 +50,9 @@ def run_python(purpose: str, code: str) -> list:
     fl = env["fl"]
     with fl.changes.action("mcp", purpose, code):
         out: list = [run_code(code, env)]
-    waiting, fl.outbox = fl.outbox, []
-    for item in waiting:
-        if isinstance(item, str):
-            out.append(item)
-            continue
-        out.append(f"Aufnahme: {item.label}, {item.seconds:.1f} s, Datei {item.path}\n"
-                   f"Messwerte: {json.dumps(item.stats, ensure_ascii=False)}")
-        if os.environ.get("FLLINK_MCP_AUDIO") == "1":
+    for item in drain(fl):
+        out.append(describe(item))
+        if not isinstance(item, str) and os.environ.get("FLLINK_MCP_AUDIO") == "1":
             data, _ = audio.for_api(item.path, max_mb=20)
             out.append(Audio(data=data, format="wav"))
     return out

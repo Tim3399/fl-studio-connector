@@ -1,4 +1,4 @@
-"""Record what FL plays, measure it, and prepare clips for Astra."""
+"""Record what FL plays, measure it, and prepare clips for the model."""
 from __future__ import annotations
 
 import io

@@ -9,7 +9,7 @@ import soundfile as sf
 
 from fake_fl import RATE, ROOT, Fake, Plugin
 from fllink import FL, audio, cli, effects, plugindb, score
-from fllink.agent import Agent
+from fllink import guide
 from fllink.bridge import Bridge, FLError
 from fllink.sdk import db_to_fader, fader_to_db, parse_value
 
@@ -266,18 +266,6 @@ def test_multitrack_from_export_folder(fake, tmp_path):
     with pytest.raises(ValueError, match="nicht dabei"): fake.fl.multitrack((3, 5), folder=d, hear=["Nix"])
 
 
-def test_agent_fits_many_stems_into_one_request(fake, tmp_path):
-    p = tmp_path / "x.wav"; sf.write(p, np.zeros((RATE * 60, 2)), RATE)
-    ai = FakeOpenAI([("say", "ok")])
-    agent = Agent(fake.fl, ai, say=lambda *_: None)
-    fake.fl.outbox = [audio.Clip(p, f"Spur {n}", 60, {"lufs": None}) for n in range(40)]
-    agent._send_clips(); agent.ask("x")
-    parts = [q for i in ai.requests[0]["input"] if isinstance(i["content"], list) for q in i["content"]]
-    sent = [q for q in parts if q["type"] == "input_audio"]
-    assert sum(ai.uploads[q["file_id"]] for q in sent) / 2 ** 20 < 57 and 25 < len(sent) < 40
-    assert sum("too long to send" in q.get("text", "") for q in parts) == 40 - len(sent)
-
-
 def test_listen_restores_after_failure(fake):
     real, fake.record = fake.record, lambda s, start: (start(), 1 / 0)
     with pytest.raises(ZeroDivisionError): fake.fl.listen(bars=(1, 2), solo="Kick")
@@ -343,71 +331,6 @@ def test_parse_value():
     assert parse_value("1:10.0") == (.1, ":1") and parse_value("30.0 : 1") == (30, ":1") and parse_value("1.4 sec") == (1400, "ms")
 
 
-class FakeOpenAI:
-    """Plays scripted answers built from the real SDK classes and checks every request."""
-    def __init__(self, steps):
-        from openai.types.responses import Response
-        self.steps, self.requests, self.uploads, self.deleted = steps, [], {}, []
-        self.responses = NS(create=self.create)
-        self.files = NS(create=self.upload, delete=self.deleted.append)
-        self.Response = Response
-
-    def upload(self, file, purpose):
-        assert purpose == "user_data" and file[1][:4] == b"RIFF"
-        fid = f"file-{len(self.uploads)}"
-        self.uploads[fid] = len(file[1])
-        return NS(id=fid)
-
-    def create(self, **kw):
-        kw = json.loads(json.dumps(kw))
-        self.requests.append(kw)
-        code = self.steps.pop(0)
-        out = [{"type": "reasoning", "id": "rs", "summary": [], "encrypted_content": "x"}]
-        out.append({"type": "function_call", "id": "fc", "call_id": f"c{len(self.requests)}", "name": "run_python",
-                    "arguments": json.dumps({"purpose": "Test", "code": code[1]})} if code[0] == "run" else
-                   {"type": "message", "id": "m", "role": "assistant", "status": "completed",
-                    "content": [{"type": "output_text", "text": code[1], "annotations": []}]})
-        return self.Response.model_validate(dict(
-            id="r", created_at=0, model="gpt-6.3-astra", object="response", output=out, parallel_tool_calls=False, tool_choice="auto", tools=[],
-            usage=dict(input_tokens=1000, output_tokens=100, total_tokens=1100, input_tokens_details=dict(cached_tokens=400, cache_write_tokens=0),
-                       output_tokens_details=dict(reasoning_tokens=0))))
-
-
-def test_agent_mixes_and_hears(fake):
-    ai = FakeOpenAI([
-        ("run", "s = fl.snapshot('x')\na = fl.listen(bars=(1, 3))\nfl.track('Vocals').volume(change=-4)\nb = fl.listen(bars=(1, 3))\nfl.ab(a, b)"),
-        ("run", "1/0"), ("say", "Fertig")])
-    agent = Agent(fake.fl, ai, say=lambda *_: None)
-    assert agent.ask("Mix das") == "Fertig"
-    second = ai.requests[1]["input"]
-    assert [i.get("type", i.get("role")) for i in second] == ["user", "reasoning", "function_call", "function_call_output", "user"]
-    assert json.loads(second[3]["output"])["lufs"] < 0
-    parts = second[4]["content"]
-    assert [p["type"] for p in parts] == ["input_text", "input_audio"] * 2 and "pegelgleich" in parts[0]["text"]
-    a, b = [audio.measure(p)["lufs"] for p in sorted((fake.tmp / "session").glob("*_matched.wav"))]
-    assert abs(a - b) <= .15                                            # really equally loud
-    assert "ZeroDivisionError" in ai.requests[2]["input"][-1]["output"]
-    assert agent.cost() == pytest.approx(3 * (600 * 8 + 400 * .4 + 100 * 40) / 1e6)
-    agent.close()
-    assert ai.deleted == ["file-0", "file-1"]
-
-
-def test_agent_keeps_audio_within_limit(fake):
-    ai = FakeOpenAI([("run", "fl.listen('full')")] * 20 + [("say", "ok")])
-    agent = Agent(fake.fl, ai, say=lambda *_: None)
-    agent.ask("x")
-    for r in ai.requests:
-        ids = [p["file_id"] for i in r["input"] if isinstance(i.get("content"), list) for p in i["content"] if p.get("type") == "input_audio"]
-        assert sum(ai.uploads[f] for f in ids) / 2 ** 20 < 57
-    assert ids[-1] == "file-19" and 10 < len(ids) < 20                   # newest kept, oldest dropped
-
-
-def test_declined_code_is_not_run(fake):
-    ai = FakeOpenAI([("run", "fl.track('Kick').mute()"), ("say", "ok")])
-    Agent(fake.fl, ai, approve=lambda p, c: False, say=lambda *_: None).ask("x")
-    assert fake.mutes == set()
-
-
 def test_long_clip_is_reduced(tmp_path):
     p = tmp_path / "long.wav"
     sf.write(p, np.zeros((RATE * 60 * 8, 2), dtype="float32"), RATE, subtype="PCM_24")
@@ -461,7 +384,7 @@ def test_notes_from_midi(tmp_path):
     assert "1.1: C5+E5 1 v1" in text and "2.1: G5 0.5 v0.79" in text
 
 
-def test_notes_reach_astra_with_the_stems(fake):
+def test_notes_come_with_the_stems(fake):
     folder = fake.tmp / "user/FL Studio/Projects/Songs"; folder.mkdir(parents=True)
     (folder / "Mein Song.flp").write_bytes(flp([(768, 384, 0)], [(0, 96, 36, 0x4000)]))
     (folder / "Song.flp").write_bytes(b"not this one")
@@ -469,11 +392,11 @@ def test_notes_reach_astra_with_the_stems(fake):
     assert m.notes is None and "nicht gefunden" in m.notes_problem                                  # optional: no file, no crash
     fake.title, fake.changed = "Mein Song.flp - FL Studio 2026", 1
     fake.fl.outbox.clear()
-    ai = FakeOpenAI([("run", "fl.multitrack((3, 5), tracks=['Kick'])"), ("say", "ok")])
-    Agent(fake.fl, ai, say=lambda *_: None).ask("x")
-    parts = ai.requests[1]["input"][-1]["content"]
-    assert [q["type"] for q in parts].count("input_audio") == 2 and "3.1: x 1 v0.5" in parts[0]["text"] and "unsaved changes" in parts[0]["text"]
-    assert "1 aus Mein Song.flp" in ai.requests[1]["input"][-2]["output"]
+    env = {"fl": fake.fl}
+    out = guide.run_code("m = fl.multitrack((3, 5), tracks=['Kick'])\nprint(m.notes)", env)
+    texts = [guide.describe(x) for x in guide.drain(fake.fl)]
+    assert "3.1: x 1 v0.5" in out and any("unsaved changes" in t for t in texts + [out])
+    assert sum(t.startswith("Recording:") for t in texts) == 2
     with pytest.raises(FileNotFoundError): fake.fl.multitrack((3, 5), tracks=["Kick"], notes="fehlt.mid")
 
 
@@ -501,7 +424,7 @@ def test_mcp_server(fake):
     out = mcp_server.run_python("Spuren zeigen", "rows = fl.scan()\n[r['name'] for r in rows]")
     assert '"Vocals"' in out[0]
     out = mcp_server.run_python("Hören", "c = fl.listen((1, 2), hear=True)")
-    assert any("Messwerte" in o and "lufs" in o for o in out[1:])
+    assert any("Measurements" in o and "lufs" in o for o in out[1:])
     resources = {str(r.uri) for r in asyncio.run(mcp_server.server.list_resources())}
     assert {"fllink://docs/api", "fllink://project/mixer"} <= resources
     mcp_server._env.clear()
@@ -591,3 +514,29 @@ def test_install_plugin_from_bundle(tmp_path, monkeypatch, capsys):
         cli.main(["--version"])
     import fllink
     assert fllink.__version__ in capsys.readouterr().out
+
+
+def test_exec_runs_a_whole_script(fake, monkeypatch, capsys):
+    import io as _io
+    from fllink import cli
+    monkeypatch.setattr(cli, "FL", lambda: fake.fl)
+    monkeypatch.setattr("sys.stdin", _io.StringIO("v = fl.track('Vocals')\nv.volume(change=-1)\nv.rename('Lead')\n"
+                                                    "fl.listen((1, 2), hear=True)\n[r['name'] for r in fl.scan()]"))
+    cli.main(["exec"])
+    out = capsys.readouterr().out
+    assert '"Lead"' in out and "Recording:" in out and "lufs" in out
+    e = fake.fl.changes.entries()[-1]
+    assert e["source"] == "exec" and {n for n, _ in e["changes"]} >= {"mixer.setTrackVolume", "mixer.setTrackName"}
+
+
+def test_docs_write_agents_file(tmp_path, capsys):
+    from fllink import cli
+    cli.main(["docs", "--write", str(tmp_path)])
+    text = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+    assert "fllink exec" in text and "fl.multitrack" in text
+
+
+def test_sandbox_leaves_wakeup_to_waker(monkeypatch):
+    from fllink import wake
+    monkeypatch.setenv("CODEX_SANDBOX", "seatbelt")
+    assert wake.sandboxed() and wake.open_port()() is None          # no MIDI opened, nothing sent

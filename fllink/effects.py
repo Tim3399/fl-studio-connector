@@ -299,7 +299,7 @@ _add_commands()
 
 
 def reference() -> str:
-    """One line per effect for Astra's instructions."""
+    """One line per effect for the model's guide."""
     units = {"%": "0..100", "+-%": "-100..100", "switch": "True/False", "choice": "text", "": "number"}
     lines = []
     for kind, s in SPECS.items():

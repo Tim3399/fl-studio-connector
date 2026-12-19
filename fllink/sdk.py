@@ -1,4 +1,4 @@
-"""The commands Astra writes code with."""
+"""The commands a model writes code with."""
 from __future__ import annotations
 
 import json
@@ -293,7 +293,7 @@ class FL(ProjectCommands):
         from .changelog import ChangeLog
         self.changes = ChangeLog(self)                       # what the AI changed in this project
         self.bridge.on_ops = self.changes.record
-        self.outbox: list[audio.Clip | str] = []             # clips and notes waiting to be sent to Astra
+        self.outbox: list[audio.Clip | str] = []             # clips and notes waiting to be reported to the model
         self._count = 0
 
     # ---- project ----
@@ -359,7 +359,7 @@ class FL(ProjectCommands):
         if seconds <= 0:
             raise FLError("Die Playlist ist leer.")
         if seconds > 20 * 60:
-            raise ValueError("Astra hört höchstens 20 Minuten am Stück.")
+            raise ValueError("Höchstens 20 Minuten am Stück.")
         rows = self.scan()
         unsolo = [("mixer.muteTrack", [r["index"], int(r["muted"])]) for r in rows]
         unsolo += [("mixer.soloTrack", [r["index"], 1, 3]) for r in rows if r["solo"]]
@@ -435,7 +435,7 @@ class FL(ProjectCommands):
     def listen(self, bars: "tuple[float, float] | str" = "full", solo: "str | int | None" = None,
                label: str | None = None, hear: bool = True) -> audio.Clip:
         """Play and record. bars=(17, 25) is bar 17 up to the start of bar 25, "full" is the whole song.
-        Recording runs in real time. hear=False only measures and sends nothing to Astra.
+        Recording runs in real time. hear=False only measures and reports nothing.
         stats holds loudness, true peak, spectrum and stereo of the recording, and under "tracks" what
         FL's mixer meters showed for every track during the same playback."""
         target = self.track(solo) if solo is not None else None
@@ -458,7 +458,7 @@ class FL(ProjectCommands):
         effects, scaled by its fader). With system capture the master's effects are off while single tracks play,
         because a compressor there would react differently to each of them.
         With `folder` the files come from FL's export with "Split mixer tracks" and no playback is needed.
-        hear=["Kick", "Bass"] sends only these tracks to Astra; all of them are measured.
+        hear=["Kick", "Bass"] reports only these tracks; all of them are measured.
         notes=True adds the notes from the saved project if it is found, notes="song.mid" or a .flp names the file.
         one_pass=True records the master and all tracks in ONE playback with the FLLink Tap plug-in. It loads the tap into
         the last slot of every recorded track once (it stays, passes audio unchanged). Stems are taken after the
