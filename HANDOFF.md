@@ -153,7 +153,10 @@ OpenAI ([audio guide](https://developers.openai.com/api/docs/guides/audio-unders
 - **FL 2026 ships a module `ilmcp`** used by its own assistant (`<FL>/System/Tools/MCP/MCPTools.pyc`, disassembled):
   `ilmcp.addEffect(name, track, slot)` loads an effect from the plug-in database into a given slot (0-based),
   `ilmcp.addEffect("", track, slot)` clears the slot. Undocumented. The device script v4 imports it if present
-  (`link.place`, `link.clear`). Whether it is importable from a controller script is not verified yet.
+  (`link.place`, `link.clear`). **Live result: not importable from a controller script in 26.1.7** (`link.info`
+  reports `place: false`), so `ensure` falls back to the next free slot.
+- Device script v4 and the new FLLink Tap run live: the tap's window shows the green light, and its read-only parameter
+  "Project" returns the project id through `link.param` (display text, with a trailing space).
 - Background clicks from automation tools do not reach FL's canvas UI (for example "Reload script").
 
 ## 7. Next steps
@@ -170,8 +173,8 @@ OpenAI ([audio guide](https://developers.openai.com/api/docs/guides/audio-unders
 
 | # | Step | Done when |
 | --- | --- | --- |
-| 1 | Restart FL so it loads device script v4 and the new FLLink Tap | Script output shows `FLLink 4 ready` |
-| 2 | `fllink check` | Tap in slot 10 of the master; `link.info` reports `place: true` |
+| 1 | Restart FL so it loads device script v4 and the new FLLink Tap | Done 19 Dec 2026 |
+| 2 | `fllink check` | Done: fallback to the next free slot, since `ilmcp` is missing |
 | 3 | Open FLLink Tap's window during `fllink listen 1-3` | Light turns red, then green; meters move; last recording shows |
 | 4 | `fllink log` after a few changes | Entries under the tap's project id, no recording noise |
 | 5 | Write and read back notes, including the shortcut | Notes match, `before` restores the old state |

@@ -34,11 +34,12 @@ Requirements: Python 3.11 or newer, FL Studio 2025 or newer (2026 recommended). 
 6. `fllink check` puts **FLLink Tap** into the last slot of the master (slot 10 in FL 26.1). The plug-in passes audio
    through unchanged and only records while FLLink arms it. The same check is `fl.ensure_tap()` in code and the MCP
    tool `check_start`; `fl.listen` runs it on first use.
-   - FL 2026 can load an effect into a given slot through its module `ilmcp`. If slot 10 is free, the tap goes there
-     and an older tap further up is removed. If slot 10 is taken, the tap goes into the highest free slot and the check
-     names the plug-ins behind it, which the recording misses. FLLink never moves your plug-ins: their settings would
-     be lost.
-   - Older FL versions only load into the next free slot; the check then says where the tap sits.
+   - Controller scripts in FL 26.1.7 can only load into the **next free slot**, so that is where the tap goes, and the
+     check names any plug-ins behind it, which the recording would miss. FLLink never moves your plug-ins: their
+     settings would be lost. Easiest: run the check on a project before adding master effects, or drag the tap to the
+     last slot by hand once; it stays there with the project.
+   - FL 2026's own assistant uses a module `ilmcp` that loads an effect into a given slot. If a future FL makes it
+     available to controller scripts, the check uses it automatically: slot 10 if free, else the highest free slot.
 7. `fllink doctor` checks plug-ins, the connection, the mixer and recording.
 
 ### Recording
