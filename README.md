@@ -18,7 +18,7 @@ configuration. Prefer `fllink exec` wherever the app allows it.
 **Status:** version 0.5. The test suite runs against a simulated FL. On a Mac with FL Studio 2026 (26.1.7) the
 connection, recording, mixer, effects, snapshots, patterns and multitrack recording were tested live. The piano-roll
 notes, the MCP server against a live FL, and everything on Windows have not been tested live yet. `fllink exec` was
-tested live, also inside Codex's sandbox with `fllink waker`. Try it on a copy of your project first.
+tested live, also from inside Codex's sandbox through `fllink connect`. Try it on a copy of your project first.
 
 ## Setup
 
@@ -73,8 +73,14 @@ Recording" permission). `FLLINK_AUDIO_DEVICE` picks an input device instead, suc
 
 ## Connect your AI app
 
-**The recommended way is code.** The model runs one shell command, `fllink exec`, and knows the API from
-`fllink docs`. One script does many steps:
+**The recommended way is code.** Start FL Studio, then start the connector in a terminal and leave it open:
+
+```
+fllink connect
+```
+
+The model sends whole scripts to it with one shell command and knows the API from `fllink docs`. The connector keeps
+one session, so variables survive between scripts. One script does many steps:
 
 ```
 fllink exec -m "Vocals forward, check the chorus" <<'PY'
@@ -86,17 +92,20 @@ PY
 ```
 
 **ChatGPT desktop app (Astra) and Codex.** In local mode the app runs shell commands on your computer
-([developer commands](https://learn.chatgpt.com/docs/developer-commands)). Give it a project folder, for example
-`~/FLLink`, and put the guide there: `fllink docs --write ~/FLLink` writes `AGENTS.md`, which Codex reads by itself.
-Its sandbox blocks MIDI and writes outside the project ([sandboxing](https://developers.openai.com/codex/concepts/sandboxing)),
-so:
+([developer commands](https://learn.chatgpt.com/docs/developer-commands)), inside a sandbox
+([sandboxing](https://developers.openai.com/codex/concepts/sandboxing)) that cannot reach MIDI and may write only the
+project folder and the temp folder. That is why the connector exists: inside the sandbox the model drops its script
+into a mailbox in the user's temp folder and the connector, running outside, answers. Nothing to configure. The
+connector also writes two small launchers there, so the sandbox does not even need Python (Codex on Windows cannot
+start a user-installed Python):
 
-1. `fllink install-waker` starts a small helper at login that wakes FL when a command waits (macOS LaunchAgent,
-   Windows startup folder). `fllink waker` runs it by hand.
-2. `fllink codex-config` prints the lines for `~/.codex/config.toml` that let the sandbox write FL's exchange folder and
-   `~/FLLink` ([config reference](https://developers.openai.com/codex/config-reference)).
+```
+sh "$TMPDIR/fllink/exec.sh" script.py          macOS
+& "$env:TEMP\fllink\exec.cmd" script.py        Windows (PowerShell)
+```
 
-Inside the sandbox FLLink notices `CODEX_SANDBOX` and leaves the wake-up to the helper.
+Give the app a project folder and put the guide there: `fllink docs --write <folder>` writes `AGENTS.md`, which Codex
+and the ChatGPT app read by themselves.
 
 **Claude Code, Cursor and other coding agents** run commands directly: point them at `fllink docs` (or put the
 `AGENTS.md` into the folder they work in) and let them use `fllink exec`. No MCP needed.
@@ -119,6 +128,7 @@ fllink listen                        the whole song
 fllink multitrack 17-25              master and every track alone, with overlaps
 fllink notes 17-25 --file song.flp   notes of a range, from the file, without FL
 fllink learn                         load every effect once and check it (empty project only!)
+fllink connect                       start after FL and leave open: runs the scripts models send
 fllink exec script.py                a whole script, `fl` is ready; prints output, recordings and measurements
 fllink exec -m "purpose" <<'PY'      the same from stdin, the way a model sends it
 fllink log                           what FLLink changed in the open project
@@ -280,8 +290,8 @@ Recordings come back as measurements and a WAV path; with `FLLINK_MCP_AUDIO=1` t
 `FLLINK_CAPTURE` (`system` for loopback instead of the plug-in), `FLLINK_MIDI_PORT`, `FLLINK_AUDIO_DEVICE`,
 `FLLINK_EXCHANGE` (exchange folder; default is the script folder, because FL's Python opens files only there),
 `FLLINK_VST3_DIR`, `FLLINK_USER_DATA` (the Image-Line folder), `FLLINK_FL_DIR` (FL's install folder), `FLLINK_SESSION`
-(recordings, snapshots and the change log), `FLLINK_SOURCE` (source name in the log), `FLLINK_WAKE=waker` (leave the
-wake-up to `fllink waker`, as inside a sandbox).
+(recordings, snapshots and the change log), `FLLINK_SOURCE` (source name in the log), `FLLINK_MAILBOX` (the connector's
+mailbox; default `fllink` in the user's temp folder).
 
 ## Tests
 

@@ -84,36 +84,6 @@ def doctor(fl: FL) -> None:
         step("2 Takte aufnehmen", lambda: fl.listen(bars=(1, 3), hear=False).stats)
 
 
-def install_waker() -> Path:
-    """Run `fllink waker` at login, so sandboxed agents can wake FL. Per user, no admin rights."""
-    import shutil
-    import subprocess
-    exe = shutil.which("fllink") or str(Path(sys.executable).parent / ("fllink.exe" if sys.platform == "win32" else "fllink"))
-    if sys.platform == "darwin":
-        path = Path.home() / "Library" / "LaunchAgents" / "org.fllink.waker.plist"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        log = paths.session_dir() / "waker.log"
-        path.write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>Label</key><string>org.fllink.waker</string>
-  <key>ProgramArguments</key><array><string>{exe}</string><string>waker</string></array>
-  <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
-  <key>StandardOutPath</key><string>{log}</string><key>StandardErrorPath</key><string>{log}</string>
-</dict></plist>
-""", encoding="utf-8")
-        subprocess.run(["launchctl", "unload", str(path)], capture_output=True)
-        subprocess.run(["launchctl", "load", str(path)], check=True)
-        return path
-    if sys.platform == "win32":
-        startup = Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
-        path = startup / "fllink-waker.cmd"
-        path.write_text(f'@start "" /min "{exe}" waker\r\n', encoding="utf-8")
-        subprocess.Popen([exe, "waker"], creationflags=0x08000000)       # CREATE_NO_WINDOW
-        return path
-    raise SystemExit("install-waker supports macOS and Windows.")
-
-
 def main(argv: list[str] | None = None) -> None:
     from . import __version__
     p = argparse.ArgumentParser(prog="fllink")
@@ -143,13 +113,13 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("restore", help="Snapshot laden"); s.add_argument("name", nargs="?", default="start")
     s = sub.add_parser("exec", help="run a whole Python script against FL in one go (stdin or file), print results")
     s.add_argument("file", nargs="?", default="-"); s.add_argument("-m", "--purpose", default="", help="for the change log")
-    sub.add_parser("waker", help="wake FL for sandboxed agents (Codex, ChatGPT desktop); keep it running outside the sandbox")
-    sub.add_parser("install-waker", help="start `fllink waker` at login (macOS LaunchAgent, Windows startup folder)")
-    sub.add_parser("codex-config", help="print the lines for ~/.codex/config.toml that let Codex/ChatGPT desktop use FLLink")
+    sub.add_parser("connect", help="start the connector after FL: runs scripts sent by sandboxed apps (ChatGPT, Codex); keep it open")
     s = sub.add_parser("docs", help="print the API guide for models; --write DIR puts it into DIR/AGENTS.md")
     s.add_argument("--write", metavar="DIR")
     a = p.parse_args(argv)
     if a.cmd == "install":
+        from .connector import write_shims
+        write_shims()                                   # exec.sh / exec.cmd exist before the first `fllink connect`
         print(f"Installiert: {install()}\nJetzt in FL: Options > MIDI settings > Input 'FLLink' aktivieren, "
               "Controller type 'FLLink' wählen. Danach: fllink doctor")
         return
@@ -163,20 +133,9 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Installiert: {target}")
         print("Jetzt in FL: Options > Manage plugins > Find plugins, dann ist 'FLLink Tap' als Effekt verfügbar.")
         return
-    if a.cmd == "waker":
-        from .wake import waker
-        try:
-            waker(paths.exchange_dir())
-        except KeyboardInterrupt:
-            pass
-        return
-    if a.cmd == "install-waker":
-        print(f"Installed: {install_waker()}\nIt starts at login; it runs now as well.")
-        return
-    if a.cmd == "codex-config":
-        roots = [paths.exchange_dir().as_posix(), paths.session_dir().as_posix()]
-        print("# FLLink: let sandboxed commands write FL's exchange folder and ~/FLLink. MIDI comes from `fllink waker`.\n"
-              "[sandbox_workspace_write]\nwritable_roots = " + json.dumps(roots))
+    if a.cmd == "connect":
+        from .connector import serve
+        serve()
         return
     if a.cmd == "docs":
         from .guide import INSTRUCTIONS
@@ -188,10 +147,10 @@ def main(argv: list[str] | None = None) -> None:
         else:
             print(INSTRUCTIONS)
         return
-    fl = FL()
     if a.cmd == "exec":
-        _exec(fl, a)
+        _exec(a)
         return
+    fl = FL()
     if a.cmd == "log":
         _command(fl, a)
         return
@@ -248,18 +207,19 @@ def _command(fl: FL, a) -> None:
         print(fl.restore(a.name))
 
 
-def _exec(fl: FL, a) -> None:
-    """One script, many steps: the way a model in a desktop app or a coding agent talks to FL."""
-    import os
-    import numpy as np
-    from . import guide
+def _exec(a) -> None:
+    """One script, many steps: the way a model in a desktop app or a coding agent talks to FL. When `fllink connect`
+    runs (always the case inside a sandbox) the script runs there, with variables kept between scripts."""
+    from . import connector
     code = sys.stdin.read() if a.file == "-" else Path(a.file).read_text(encoding="utf-8")
-    env = {"fl": fl, "measure": audio.measure, "difference": audio.difference, "np": np}
-    with fl.changes.action(os.environ.get("FLLINK_SOURCE", "exec"), a.purpose, code):
-        out = guide.run_code(code, env)
-    print(out)
-    for item in guide.drain(fl):
-        print(guide.describe(item))
+    source = os.environ.get("FLLINK_SOURCE", "exec")
+    if connector.running() or connector.needed():
+        text, ok = connector.submit(code, a.purpose, source)
+    else:
+        text, ok = connector.run(FL(), {}, code, a.purpose, source)
+    print(text)
+    if not ok:
+        raise SystemExit(1)                          # the calling agent sees the failure in the exit code
 
 
 if __name__ == "__main__":

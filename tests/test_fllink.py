@@ -5,6 +5,7 @@ from types import SimpleNamespace as NS
 
 import numpy as np
 import pytest
+import sys
 import soundfile as sf
 
 from fake_fl import RATE, ROOT, Fake, Plugin
@@ -18,6 +19,7 @@ from fllink.sdk import db_to_fader, fader_to_db, parse_value
 def fake(request, tmp_path, monkeypatch):
     monkeypatch.setenv("FLLINK_USER_DATA", str(tmp_path / "user"))
     monkeypatch.setenv("FLLINK_SESSION", str(tmp_path / "session"))
+    monkeypatch.setenv("FLLINK_MAILBOX", str(tmp_path / "mailbox"))
     (tmp_path / "user").mkdir()
     db = tmp_path / "user" / "FL Studio" / "Presets" / "Plugin database"
     for rel in ("Installed/Effects/VST3/My VST.fst", "Installed/Generators/VST3/Synth.fst",
@@ -536,7 +538,40 @@ def test_docs_write_agents_file(tmp_path, capsys):
     assert "fllink exec" in text and "fl.multitrack" in text
 
 
-def test_sandbox_leaves_wakeup_to_waker(monkeypatch):
-    from fllink import wake
+def test_sandbox_goes_through_the_connector(fake, monkeypatch, capsys):
+    import io as _io, threading
+    from fllink import cli, connector, wake
     monkeypatch.setenv("CODEX_SANDBOX", "seatbelt")
-    assert wake.sandboxed() and wake.open_port()() is None          # no MIDI opened, nothing sent
+    with pytest.raises(RuntimeError, match="connect"):
+        wake.open_port()                                            # never touches MIDI in a sandbox
+    monkeypatch.setattr("sys.stdin", _io.StringIO("fl.track('Vocals').mute()"))
+    with pytest.raises(SystemExit):
+        cli.main(["exec"])
+    assert "fllink connect" in capsys.readouterr().out and fake.mutes == set()
+
+    monkeypatch.setattr(connector, "STALE", 60)
+    t = threading.Thread(target=connector.serve, kwargs={"fl": fake.fl}, daemon=True)
+    t.start()
+    for _ in range(200):
+        if connector.running(): break
+        __import__("time").sleep(0.01)
+    monkeypatch.setattr("sys.stdin", _io.StringIO("x = fl.track('Vocals')\nx.rename('Lead')\nfl.listen((1, 2), hear=True)"))
+    cli.main(["exec", "-m", "first"])
+    monkeypatch.setattr("sys.stdin", _io.StringIO("x.name"))                 # the session keeps variables
+    cli.main(["exec"])
+    out = capsys.readouterr().out
+    assert "Recording:" in out and "Lead\n" in out
+    assert fake.fl.changes.entries()[-1]["what"] == "first"
+    box = connector.mailbox()
+    assert {"exec.sh", "exec.ps1", "exec.cmd"} <= {p.name for p in box.iterdir()}
+    if sys.platform != "win32":                                      # the Python-free way a sandbox uses
+        import subprocess
+        r = subprocess.run(["sh", str(box / "exec.sh")], input="# purpose: shell\nprint(x.name, 'via sh')",
+                           capture_output=True, text=True, timeout=20)
+        assert r.returncode == 0 and "Lead via sh" in r.stdout
+        r = subprocess.run(["sh", str(box / "exec.sh")], input="1/0", capture_output=True, text=True, timeout=20)
+        assert r.returncode == 1 and "ZeroDivisionError" in r.stdout
+    monkeypatch.setattr("sys.stdin", _io.StringIO("1/0"))
+    with pytest.raises(SystemExit):
+        cli.main(["exec"])
+    assert "ZeroDivisionError" in capsys.readouterr().out

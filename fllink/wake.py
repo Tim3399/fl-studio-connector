@@ -55,35 +55,12 @@ class _MidoPort:
 
 
 def sandboxed() -> bool:
-    """Inside a sandbox without MIDI (Codex sets CODEX_SANDBOX), or when the user says another process wakes FL.
-    Opening CoreMIDI there aborts the whole process, so it must not even be tried."""
-    return bool(os.environ.get("CODEX_SANDBOX")) or os.environ.get("FLLINK_WAKE") == "waker"
+    """Inside the sandbox of Codex or the ChatGPT desktop app (they set CODEX_SANDBOX). There is no MIDI there, and on
+    macOS even trying to open CoreMIDI aborts the process, so commands go to `fllink connect` instead."""
+    return bool(os.environ.get("CODEX_SANDBOX"))
 
 
 def open_port():
     if sandboxed():
-        return lambda: None                     # `fllink waker` outside the sandbox sends the wake-up
+        raise RuntimeError("In dieser Sandbox gibt es kein MIDI. FLLink-Befehle laufen hier über `fllink connect`.")
     return _WinPort() if sys.platform == "win32" else _MidoPort()
-
-
-def waker(folder, interval: float = 0.02, repeat: float = 0.25) -> None:
-    """Run outside any sandbox: wake FL whenever command.json holds an id that response.json has not answered yet.
-    Lets sandboxed agents (Codex, ChatGPT desktop) drive FL with file access only."""
-    import json
-    import time
-    from pathlib import Path
-    folder, wake, last = Path(folder), (_WinPort() if sys.platform == "win32" else _MidoPort()), 0.0
-
-    def read(name):
-        try:
-            return json.loads((folder / name).read_text(encoding="utf-8")).get("id")
-        except (OSError, ValueError, AttributeError):
-            return None
-
-    print(f"FLLink waker: watching {folder}", flush=True)
-    while True:
-        asked = read("command.json")
-        if asked and asked != read("response.json") and time.monotonic() - last >= repeat:
-            wake()
-            last = time.monotonic()
-        time.sleep(interval)

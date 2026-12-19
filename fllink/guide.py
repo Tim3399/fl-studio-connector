@@ -17,15 +17,18 @@ from .effects import reference
 
 INSTRUCTIONS = """FLLink: Python control of the FL Studio project that is open on this computer. No API key, no account.
 
-How to run code: put MANY steps into ONE script and run it once.
-  Shell (Codex, ChatGPT/Astra desktop, Claude Code, any agent):  fllink exec <<'PY'
-                                                                 ...python...
-                                                                 PY
-  MCP clients: the tool run_python(purpose, code); its namespace persists between calls.
-  Plain Python: from fllink import FL; fl = FL()
+How to run code: put MANY steps into ONE script and run it once. The user starts `fllink connect` after FL Studio;
+it runs your scripts and keeps your variables between them. Send a script from the shell:
+  macOS, Linux:  sh "$TMPDIR/fllink/exec.sh" script.py         (or pipe the script in on stdin)
+  Windows:       & "$env:TEMP\fllink\exec.cmd" script.py      (PowerShell; from cmd: "%TEMP%\fllink\exec.cmd" script.py)
+  Where Python and FLLink are on PATH:  fllink exec script.py    (does the same)
+  These work inside sandboxes (ChatGPT desktop, Codex) and need no Python there. Exit code 0 ok, 1 error,
+  2 "not connected": then ask the user to start FL Studio and `fllink connect`. If exec.sh / exec.cmd is missing,
+  the connector has not run yet on this computer.
+  Optional first line "# purpose: <one sentence>": it goes into the project's change log.
+  MCP clients: the tool run_python(purpose, code) does the same.
 The script gets `fl` (connected), `measure(clip)`, `difference(stats_a, stats_b)` and `np`. It prints its own output,
-the value of the last expression, and every recording with its measurements and WAV path. With `fllink exec`, variables
-do NOT survive between runs: save what you need (fl.snapshot("name") is stored on disk).
+the value of the last expression, and every recording with its measurements and WAV path.
 
 fl.scan()                         all used mixer tracks: level, pan, eq, fx, channels, sends
 fl.plugins("comp")                installed effects whose name contains the word
