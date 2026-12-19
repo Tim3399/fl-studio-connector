@@ -3,6 +3,7 @@
 # Branch model: nobody pushes to main. Work goes to the integration branch int-<version> (e.g. int-0.5.0), and only a
 # pull request from it reaches main. Every state of main is therefore a tested release:
 #   push to int-*            tests + builds; the branch name must match fllink/__init__.py
+#   pull request into int-*  the same, into the integration branch of the version it carries
 #   pull request into main   the same, and the version must not be released yet (required check)
 #   push to main (the merge) the same, then GitHub Release v<version> with the macOS and Windows packages
 name: CI
@@ -11,7 +12,7 @@ on:
   push:
     branches: [main, "int-*"]
   pull_request:
-    branches: [main]
+    branches: [main, "int-*"]
   workflow_dispatch:
 
 concurrency:
@@ -38,6 +39,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
           HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           version=$(sed -nE 's/^__version__ = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' fllink/__init__.py)
           [ -n "$version" ] || { echo "::error::No __version__ = \"X.Y.Z\" in fllink/__init__.py"; exit 1; }
@@ -48,8 +50,13 @@ jobs:
             push:int-*)
               [ "$REF_NAME" = "int-$version" ] || { echo "::error::Branch $REF_NAME holds version $version; name it int-$version or change __version__"; exit 1; } ;;
             pull_request:*)
-              [ "$HEAD_REF" = "int-$version" ] || { echo "::error::Pull requests into main come from int-$version (this one: $HEAD_REF)"; exit 1; }
-              [ "$released" = 0 ] || { echo "::error::v$version is already released; raise __version__"; exit 1; } ;;
+              if [ "$BASE_REF" != main ]; then
+                [ "$BASE_REF" = "int-$version" ] || { echo "::error::$BASE_REF must hold version ${BASE_REF#int-} (this pull request: $version)"; exit 1; }
+                [ "$released" = 0 ] || { echo "::error::v$version is already released"; exit 1; }
+              else
+                [ "$HEAD_REF" = "int-$version" ] || { echo "::error::Pull requests into main come from int-$version (this one: $HEAD_REF)"; exit 1; }
+                [ "$released" = 0 ] || { echo "::error::v$version is already released; raise __version__"; exit 1; }
+              fi ;;
             push:main)
               [ "$released" = 0 ] || { echo "::error::v$version is already released; main only takes new versions from int-<version>"; exit 1; }
               release=true ;;
@@ -76,7 +83,11 @@ jobs:
       - run: python -m pip install -e . pytest
       - run: python -m pytest -q
       - name: Known vulnerabilities in the dependencies (pip-audit, PyPI advisory database)
-        run: python -m pip install pip-audit==2.10.1 && python -m pip_audit --skip-editable --progress-spinner off
+        # setup-python's own pip and setuptools are old on 3.11 and not part of FLLink: update them first
+        run: |
+          python -m pip install --upgrade pip setuptools
+          python -m pip install pip-audit==2.10.1
+          python -m pip_audit --skip-editable --progress-spinner off
 
   lint:
     name: Lint, spelling, workflow security
