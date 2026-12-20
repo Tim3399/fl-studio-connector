@@ -298,10 +298,13 @@ presses the shortcut "repeat last script" (Ctrl+Alt+Y, Mac Cmd+Opt+Y), up to thr
 script still does not answer. If you run another piano-roll script in between, the shortcut repeats that one, and
 FLLink Tap asks for `FLLinkNotes` again. On a Mac the terminal needs the "Accessibility" permission for the shortcut.
 
-Before every press FLLink checks, by reading only, that FL's focused window is the piano roll of the right channel
-(its title) and that the right pattern is selected. Otherwise it stops before the script runs, and no note is read or
-changed. Channel names must therefore be unique. When a call ends, for any reason, its request is withdrawn, so a later
-manual start of `FLLinkNotes` never applies it elsewhere.
+FL's piano roll shows the channel that was selected when it was last opened, and no window title names it. So FLLink
+selects the channel, closes the piano roll and opens it again, and before every press checks, by reading only, that
+the piano roll has the focus, exactly this channel is selected and the right pattern is current. `FLLinkNotes` (version
+4, `fllink install`) also checks the channel's step-sequencer steps before it changes anything: a step with no note in
+the piano roll means it shows another channel. Otherwise it stops before any change, and no note is read or changed.
+When a call ends, for any reason, its request is withdrawn, so a later manual start of `FLLinkNotes` never applies it
+elsewhere.
 
 FL starts piano-roll scripts only from its menu; neither controller scripts nor the command line can start one, and its
 documentation names no other way ([piano roll scripting](https://www.image-line.com/fl-studio-learning-content/fl-studio-online-manual/html/pianoroll_scripting_api.htm)).

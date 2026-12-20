@@ -117,7 +117,8 @@ class Fake:
         self.ctypes, self.clone_fails = [0, 0], 0
         self.stepp = {}              # step parameters (pattern, channel, step, param): 0 pitch, 7 shift in ticks
         self.visible = set()         # open FL windows (ui.showWindow numbers: 1 channel rack, 3 piano roll)
-        self.roll_stuck = None       # channel the piano roll keeps showing, whatever is selected (Astra, FL 26.1)
+        self.roll = None             # channel the piano roll shows: the one selected when it was last opened (TR)
+        self.roll_stuck = None       # channel the piano roll keeps showing even after a reopen (FL misbehaving)
         system = tmp / "FL" / "Data" / "System"
         system.mkdir(parents=True)
         self.system = system
@@ -175,6 +176,7 @@ class Fake:
             setTargetFxTrack=target, selectOneChannel=lambda c, g: (setattr(f, "selected", c), f.visible.add(1)),   # FL shows the rack
             setGridBit=lambda i, n, v, g: (steps(i).add if v else steps(i).discard)(n), getGridBit=lambda i, n, g: n in steps(i), getChannelType=lambda c, g: f.ctypes[c],
             selectedChannel=lambda none=False, off=0, g=False: f.selected if f.selected is not None else -1,
+            isChannelSelected=lambda c, g=False: c == f.selected,
             showEditor=lambda c, v=-1, g=False: f.log.append(("editor", c, v)),
             setStepParameterByIndex=lambda i, pat, n, k, v, g: f.stepp.__setitem__((pat, i, n, k), v))
         def idle_only():                                 # FL 2026 on Windows: refused while it handles MIDI
@@ -217,7 +219,8 @@ class Fake:
             f.ctypes[c] = 0 if kind == 7 else 2
         mod("ui", getProgTitle=lambda: f.title, launchAudioEditor=launch, setFocused=lambda w: (f.log.append(("focus", w)), setattr(f, "focused", w)),
             getFocusedFormCaption=lambda: f.caption(),
-            showWindow=lambda w: (f.log.append(("show", w)), f.visible.add(w)),
+            showWindow=lambda w: (f.log.append(("show", w)), w == 3 and w not in f.visible and setattr(f, "roll", f.selected),
+                                  f.visible.add(w)),
             hideWindow=lambda w: (f.log.append(("hide", w)), f.visible.discard(w)), getVisible=lambda w: w in f.visible,
             navigateBrowser=browse, navigateBrowserTabs=tabs,
             getFocusedNodeCaption=lambda: f.node()[0], getFocusedNodeFileType=lambda: f.node()[1],
@@ -309,7 +312,7 @@ class Fake:
 
     # ---- piano roll: runs the real script against a small score ----
     def run_notes_script(self):
-        ch = self.selected if self.roll_stuck is None else self.roll_stuck
+        ch = self.roll_stuck if self.roll_stuck is not None else self.roll if self.roll is not None else self.selected
         _f, rows = self, self.scores.setdefault((self.pattern, ch), [])
         class Note:
             def __init__(n): n.number, n.time, n.length, n.velocity, n.pan, n.color, n.slide, n.porta, n.muted, n.release, n.fcut, n.fres, n.pitchofs = 60, 0, 96, .8, .5, 0, False, False, False, .5, .5, .5, 0
@@ -365,11 +368,9 @@ class Fake:
         return 0
 
     def caption(self):
-        """FL's title of the focused window: the piano roll names its channel."""
-        if getattr(self, "focused", None) != 3:
-            return "Mixer - Master"
-        ch = self.selected if self.roll_stuck is None else self.roll_stuck
-        return "Piano roll - " + (self.chan[ch] if ch is not None else "")
+        """FL's title of the focused window. The piano roll's has no channel name (TR, FL 26.1.6: API, Win32 and UI
+        Automation all give "Piano roll -"; FL only draws the name)."""
+        return "Piano roll -" if getattr(self, "focused", None) == 3 else "Mixer - Master"
 
     def node(self):
         return self.browser[self.cursor] if self.tabs[self.tab] == "ALL" else ("", -1)

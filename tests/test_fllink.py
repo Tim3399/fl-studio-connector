@@ -33,6 +33,7 @@ def fake(request, tmp_path, monkeypatch):
     cli.install()
     f.load()
     f.fl = FL(Bridge(f.wake), recorder=f)
+    f.fl.roll_reopen_wait = 0.01
     f.fl.run_last_script, f.fl.notes_timeout, f.fl.pause, f.fl.ask_timeout = f.hotkey, 0.1, 0, 0.5
     f.fl.move_mixer_keys, f.fl.move_wait = f.move_keys, 0.2
     return f
@@ -1375,7 +1376,7 @@ def _everything(fake):
     keys = ("number", "time", "length", "velocity", "pan", "color", "slide", "porta", "muted", "release", "fcut",
             "fres", "pitchofs")
     return ({k: [tuple(getattr(n, a) for a in keys) for n in v] for k, v in fake.scores.items()},
-            {k: set(v) for k, v in fake.steps.items()}, dict(fake.stepp), dict(fake.plen))
+            {k: set(v) for k, v in fake.steps.items() if v}, dict(fake.stepp), dict(fake.plen))
 
 
 def test_reading_notes_changes_nothing_in_any_case(fake):
@@ -1395,10 +1396,11 @@ def test_reading_notes_changes_nothing_in_any_case(fake):
     for _ in range(3):
         assert len(p.read("808")) == 10 + 2 and len(p.read("Voc")) == 1     # 10 notes + the 2 steps
     assert _everything(fake) == before
+    assert fake.caption() == "Piano roll -"                             # TR: FL's title names no channel
     fake.roll_stuck = 1                                                 # the piano roll shows Voc, not 808
-    with pytest.raises(FLError, match=r"not the piano roll of '808'.*no note was read or changed"):
+    with pytest.raises(FLError, match=r"wrong channel.*16th 16.*Nothing was changed"):
         p.read("808")
-    with pytest.raises(FLError, match="no note was read or changed"):
+    with pytest.raises(FLError, match=r"wrong channel.*Nothing was changed"):
         p.write("808", [("C5", 0, 1)])
     assert _everything(fake) == before
     assert not any("notes_request" in f.name and '"id"' in f.read_text() for f in fake.tmp.rglob("notes_request.json"))
@@ -1410,17 +1412,53 @@ def test_move_notes_wrong_channel_changes_nothing(fake):
     _arm(fake)
     p.write("808", [("C5", 0, 1), ("D5", 1, 1)])
     before = _everything(fake)
+    fake.steps[(fake.pattern, 1)] = {10}                                # Voc has a step 808 has no note at
+    before = _everything(fake)
     fake.roll_stuck = 0                                                 # stays on 808 when Voc is wanted
-    with pytest.raises(FLError, match="not the piano roll of 'Voc'"):
+    with pytest.raises(FLError, match=r"wrong channel.*Nothing was changed"):
         p.move_notes("808", "Voc")
     assert _everything(fake) == before
 
 
-def test_notes_need_unique_channel_names(fake):
-    fake.chan[1] = "808"
+def test_piano_roll_follows_the_selection_only_after_a_reopen(fake):
+    """TR (FL 26.1.6): the piano roll shows the channel selected when it was last opened. FLLink selects the channel,
+    closes the piano roll, waits and opens it again, and only then presses the shortcut."""
+    fl = fake.fl
+    p = fl.pattern("Intro")
     _arm(fake)
-    with pytest.raises(FLError, match="Two or more channels are named '808'"):
-        fake.fl.pattern("Intro").read(0)
+    p.write("808", [("C5", 0, 1)])
+    assert fake.roll == 0
+    fake.selected = 1                                                   # the user selects Voc: the roll stays on 808
+    assert fake.roll == 0
+    fake.log.clear()
+    assert p.read("Voc") == []                                          # FLLink reopens it for Voc
+    assert fake.roll == 1
+    order = [e for e in fake.log if e in (("hide", 3), ("show", 3))]
+    assert order[:2] == [("hide", 3), ("show", 3)]
+    assert len(p.read("808")) == 1
+
+
+def test_notes_stop_when_another_channel_is_selected_too(fake, monkeypatch):
+    """Exactly the wanted channel must be selected right before the shortcut; reading only, nothing changes."""
+    _arm(fake)
+    before = _everything(fake)
+    batch = fake.fl.bridge.batch
+
+    def two_selected(ops, *args, **kw):
+        got = batch(ops, *args, **kw)
+        return [True if op[0] == "channels.isChannelSelected" else g for op, g in zip(ops, got)]
+    monkeypatch.setattr(fake.fl.bridge, "batch", two_selected)
+    with pytest.raises(FLError, match=r"selected .*not the piano roll of '808'.*no note was read or changed"):
+        fake.fl.pattern("Intro").read("808")
+    assert _everything(fake) == before
+
+
+def test_notes_refuse_an_old_piano_roll_script(fake):
+    from fllink import paths
+    script = paths.piano_roll_dir() / "FLLinkNotes.pyscript"
+    script.write_text(script.read_text(encoding="utf-8").replace("VERSION = 4", "VERSION = 3"), encoding="utf-8")
+    with pytest.raises(FLError, match=r"version 3, FLLink needs 4.*fllink install"):
+        fake.fl.pattern("Intro").read("808")
 
 
 def test_notes_stop_when_fl_stays_on_another_pattern(fake, monkeypatch):

@@ -133,9 +133,15 @@ plug-in keeps in the project, used to name the change log).
     the step in English (`tap.ask_until`, a blue card) and FLLink waits until the check passes. The API never returns
     "ask the user" texts to the model. FLError only when the step really failed, with what happened.
 15. **Checking never changes the project.** A check must only read (Astra, 20 Dec 2026: marker notes for the
-    piano-roll channel check changed real notes in six patterns, also on reads). The piano roll's channel is checked
-    by its window title (`ui.getFocusedFormCaption`) and `patterns.patternNumber` right before each run of FLLinkNotes;
-    no `setGridBit` or `setStepParameterByIndex` for checks. If it cannot be proven, stop before the first change.
+    piano-roll channel check changed real notes in six patterns, also on reads). No `setGridBit` or
+    `setStepParameterByIndex` for checks. If it cannot be proven, stop before the first change.
+    The piano roll's channel: FL puts no channel name in any title (TR, FL 26.1.6: `ui.getFocusedFormCaption`, Win32
+    and UI Automation all give "Piano roll -"; `getFocusedPluginName` is empty). The piano roll shows the channel that
+    was selected when it was last OPENED; selecting, `showWindow(3)` alone or a pattern switch do not change it. So
+    FLLink selects the channel, checks the pattern, `hideWindow(3)`, waits 0.5 s, `showWindow(3)`, and right before
+    each shortcut press checks: focused caption starts with "Piano roll", exactly this channel selected
+    (`selectedChannel`, `isChannelSelected`), `patternNumber`. FLLinkNotes v4 also gets the channel's step-sequencer
+    steps (read with `getGridBit`) and stops before any change if one has no note in its 16th.
 
 ## 6. What to know about FL and the API
 

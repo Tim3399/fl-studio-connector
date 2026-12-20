@@ -11,6 +11,8 @@ from . import hotkey
 from .bridge import FLError
 from .platforms import current as platform
 
+NOTES_VERSION = 4                # FLLinkNotes.pyscript this FLLink needs (v4 checks the channel's steps)
+
 COLORS = {"red": 0xE5484D, "orange": 0xF2802B, "yellow": 0xF5D90A, "green": 0x46A758, "teal": 0x12A594, "blue": 0x3E7BFA,
           "purple": 0x8E4EC6, "pink": 0xE93D82, "brown": 0xA07553, "gray": 0x7E868C, "white": 0xF0F0F0, "black": 0x1C1C1C}
 # German names keep working for scripts written against FLLink 0.5
@@ -245,41 +247,60 @@ class Pattern(Labelled):
 
     def _run(self, channel, request: dict) -> dict:
         """Open this pattern's piano roll for `channel` and run FLLinkNotes there. The piano roll script cannot tell
-        which channel it sees, so FLLink checks it WITHOUT touching any note (Astra: the earlier marker notes changed
-        real notes): FL's piano roll window names its channel in its title, read with ui.getFocusedFormCaption right
-        before each press of the shortcut. A title that does not name exactly this channel stops it before anything
-        is changed. Channel names must be unique for that."""
+        which channel it sees, and FL draws the channel's name without putting it in any window title (TR: the API,
+        Win32 and UI Automation all give "Piano roll -"). So FLLink checks it WITHOUT touching any note (Astra: the
+        earlier marker notes changed real notes): FL's piano roll shows the selected channel, so right before each
+        press of the shortcut exactly this channel must be selected, the focused window must be the piano roll and the
+        pattern must be this one. On top, FLLinkNotes (v4) checks the channel's step-sequencer steps, read here, before
+        it changes anything: a step of this channel without a note there means the piano roll shows another one."""
+        from . import paths
+        script = paths.piano_roll_dir() / "FLLinkNotes.pyscript"
+        text = script.read_text(encoding="utf-8") if script.is_file() else ""
+        m = re.search(r"^VERSION = (\d+)", text, re.M)
+        if text and (not m or int(m[1]) < NOTES_VERSION):
+            raise FLError(f"FLLinkNotes in FL's piano-roll folder is version {m[1] if m else 1}, FLLink needs "
+                          f"{NOTES_VERSION} (it checks the channel before changing notes). Run `fllink install`. "
+                          "Nothing was changed.")
         ch = self.fl.channel(channel)
         b = self.fl.bridge
-        names = [r[1] for r in b.call("link.project")["channels"]]
-        if sum(_title(n) == _title(ch.name) for n in names) != 1:
-            raise FLError(f"Two or more channels are named {ch.name!r}; FLLink tells channels in the piano roll apart "
-                          "by name. Rename one first, e.g. fl.channel(index).rename('Bass 2'). Nothing was changed.")
         rack = b.call("ui.getVisible", 1)                  # Tim: the channel rack covered FLLink Tap's window
         self._go()
-        # close and reopen the piano roll, so FL opens it for the selected channel
-        b.batch([("ui.hideWindow", [3]), ("channels.selectOneChannel", [ch.index, True]), ("ui.showWindow", [3]),
-                 ("ui.setFocused", [3])])
+        # TR (FL 26.1.6, screenshots): the piano roll shows the channel selected when it was last OPENED; selecting,
+        # showWindow alone or a pattern switch do not change it. Only closing it, a short wait and opening it again do.
+        b.batch([("channels.selectOneChannel", [ch.index, True]), ("ui.hideWindow", [3])])
+        time.sleep(self.fl.roll_reopen_wait)
+        b.batch([("ui.showWindow", [3]), ("ui.setFocused", [3])])
+        n = b.call("patterns.getPatternLength", self.index)
+        bits = b.batch([("channels.getGridBit", [ch.index, s, True]) for s in range(n)]) if n else []
+        request = {**request, "steps": [s for s, on in enumerate(bits) if on]}
         try:
             state = run_notes_script(self.fl, request, focus=3, check=lambda: self._roll_shows(ch))
         finally:
             if not rack:                                   # FL opened it on the way: close it again
                 b.call("ui.hideWindow", 1)
+        if state.get("version", NOTES_VERSION) < NOTES_VERSION:
+            raise FLError("FLLinkNotes answered as an old version. Run `fllink install` and restart FL.")
         return {"notes": state["notes"], "before": state["before"]}
 
     def _roll_shows(self, ch) -> None:
-        """Raise FLError unless FL's focused window is the piano roll of `ch` in this pattern. Reads only."""
+        """Raise FLError unless FL's focused window is the piano roll, exactly `ch` is selected (the piano roll shows
+        the selected channel) and this pattern is FL's current one. Reads only."""
         b = self.fl.bridge
-        caption, pattern = "", None
+        count = b.call("channels.channelCount", True)
         for _ in range(10):                                # FL may need a moment after showWindow
-            caption, pattern = b.batch([("ui.getFocusedFormCaption", []), ("patterns.patternNumber", [])])
+            caption, pattern, sel, *chosen = b.batch(
+                [("ui.getFocusedFormCaption", []), ("patterns.patternNumber", []),
+                 ("channels.selectedChannel", [True, 0, True])]
+                + [("channels.isChannelSelected", [i, True]) for i in range(count)])
             caption = caption or ""
-            if "piano roll" in caption.lower() and _title(caption.rsplit(" - ", 1)[-1]) == _title(ch.name):
+            picked = [i for i, on in enumerate(chosen) if on]
+            if caption.lower().startswith("piano roll") and sel == ch.index and picked == [ch.index]:
                 break
             time.sleep(0.1)
         else:
-            raise FLError(f"FL's focused window is {caption!r}, not the piano roll of {ch.name!r}. FLLink stopped "
-                          "before the piano-roll script ran: no note was read or changed.")
+            raise FLError(f"FL's focused window is {caption!r} with channel(s) {picked} selected (first {sel}), not "
+                          f"the piano roll of {ch.name!r} (channel {ch.index}) alone. FLLink stopped before the "
+                          "piano-roll script ran: no note was read or changed.")
         if pattern != self.index:
             raise FLError(f"FL shows pattern {pattern}, not {self.name!r} ({self.index}). FLLink stopped before the "
                           "piano-roll script ran: no note was read or changed.")
@@ -294,10 +315,6 @@ class Pattern(Labelled):
             time.sleep(0.2)
         raise FLError(f"FL did not switch to pattern {self.name!r} ({self.index}); it stays on pattern "
                       f"{b.call('patterns.patternNumber')}. Nothing was changed. (Is the song playing in song mode?)")
-
-
-def _title(text: str) -> str:
-    return " ".join(text.split()).strip().lower()
 
 
 def _note_dirs(fl) -> list:
@@ -433,6 +450,7 @@ def _run_notes(fl, request, prompt, focus, check, dirs) -> dict:
 class ProjectCommands:
     """Mixed into FL."""
     notes_timeout = 120
+    roll_reopen_wait = 0.5           # TR: hideWindow(3), ~0.5 s, showWindow(3) makes the piano roll take the selection
     ask_timeout = 300                    # how long FLLink Tap asks the user for a step FLLink cannot do itself
     run_last_script = staticmethod(hotkey.run_last_script)
 
@@ -464,12 +482,12 @@ class ProjectCommands:
             armed = _ran_since(self, session)
             if armed:
                 armed_file.write_text(session, encoding="utf-8")
-        todo = ("Run `fllink install`: FLLinkNotes is missing or too old." if not version or version < 3 else
+        todo = ("Run `fllink install`: FLLinkNotes is missing or too old." if not version or version < NOTES_VERSION else
                 "" if armed else "Nothing to do: the first note command asks the user in FLLink Tap to start "
                                  "FLLinkNotes once and goes on by itself.")
         if not todo:
             todo = platform.KEYSTROKE_HINT
-        return {"installed": bool(version), "version": version, "armed": armed, "ready": bool(version and version >= 3 and armed),
+        return {"installed": bool(version), "version": version, "armed": armed, "ready": bool(version and version >= NOTES_VERSION and armed),
                 "todo": todo}
 
     def ensure_piano_roll_ready(self, timeout: float | None = None) -> dict:

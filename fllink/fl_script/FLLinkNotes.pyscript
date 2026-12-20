@@ -9,7 +9,7 @@ import json
 
 import flpianoroll as flp
 
-VERSION = 3
+VERSION = 4
 OWN = r"@@OWN@@"            # this script's folder, filled in by `fllink install`
 BASE = r"@@BASE@@"          # the controller script's folder
 FLOATS = ("velocity", "pan", "release", "fcut", "fres")
@@ -96,29 +96,19 @@ def apply(form=None):
         write_state(folder, {"id": request["id"], "error": "cannot clear the request: %s" % e})
         return
     state = {"id": request["id"], "version": VERSION}
-    probe = request.get("probe") or []
-    if probe:
-        # FLLink set step-sequencer steps on the channel it means, each with an odd pitch and shifted off the grid by
-        # a random number of ticks. The piano roll has no channel name, so these notes prove it shows that channel.
-        # Missing: it shows another one; change nothing. (An old request gives bare ticks: any pitch then.)
-        found = []
-        for m in probe:
-            t, key = (m["time"], m["number"]) if isinstance(m, dict) else (m, None)
-            grid = m.get("grid", t) if isinstance(m, dict) else t   # TR: the step shift may not show as note time
-            hit = [i for i in range(flp.score.noteCount) if flp.score.getNote(i).time in (t, grid) and i not in found
-                   and (key is None or flp.score.getNote(i).number == key)]
-            if len(hit) != 1:
-                near = [(flp.score.getNote(i).time, flp.score.getNote(i).number) for i in range(flp.score.noteCount)
-                        if abs(flp.score.getNote(i).time - grid) <= flp.score.PPQ // 4][:8]
-                state["error"] = ("wrong channel: the piano roll does not show the channel FLLink selected (marker "
-                                  "note pitch %s at tick %d or %d %s; notes near it (tick, pitch): %s). Nothing was "
-                                  "changed." % (key, t, grid, "missing" if not hit else "not unique", near))
-                say(state["error"])
-                write_state(folder, state)
-                return
-            found.append(hit[0])
-        for i in sorted(found, reverse=True):
-            flp.score.deleteNote(i)
+    # FLLink read the step-sequencer steps of the channel it means (read only). Each step is a note in the piano roll
+    # starting in that 16th (a step may be shifted by up to a 16th). A step without such a note means the piano roll
+    # shows another channel: change nothing.
+    sixteenth = flp.score.PPQ / 4.0
+    starts = [flp.score.getNote(i).time for i in range(flp.score.noteCount)]
+    for step in request.get("steps") or []:
+        if not any(step * sixteenth <= t < (step + 1) * sixteenth for t in starts):
+            state["error"] = ("wrong channel: the channel FLLink selected has a step-sequencer step at 16th %d, but "
+                              "the piano roll shows no note there, so it shows another channel. Nothing was changed."
+                              % (step + 1))
+            say(state["error"])
+            write_state(folder, state)
+            return
     try:
         state["before"] = read_notes()
         if "notes" in request:
