@@ -658,6 +658,22 @@ def test_sandbox_goes_through_the_connector(fake, serving, monkeypatch, capsys):
     assert state["version"] == __version__ and state["job"] is None and state["queue"] == 0
     assert state["done"] >= 2 and state["last"]["ok"] is True and state["last"]["seconds"] >= 0
     assert state["batch"]["done"] == state["batch"]["total"] == 2          # two jobs in a row: one bar in Tap (Tim)
+    fronts = []
+    monkeypatch.setattr("fllink.tap.platform.bring_fl_to_front", lambda: fronts.append(1) or True)
+    monkeypatch.setattr(connector, "BATCH_GAP", 0.1)
+    for _ in range(40):                                                      # quiet: the batch is through
+        try:
+            state = json.loads(beat.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            state = {}
+        if state.get("finished"):
+            break
+        _time.sleep(0.1)
+    assert state["batch"] is None and state["finished"]["done"] == 2 and state["finished"]["failed"] == 0
+    for _ in range(20):
+        if fronts: break
+        _time.sleep(0.05)
+    assert fronts                                                            # "Done" card in front (Tim)
     start = connector.launcher()                                             # what its button opens
     assert start.parent == paths.session_dir() and "-m fllink connect" in start.read_text()
     if sys.platform != "win32":                                      # the Python-free way a sandbox uses

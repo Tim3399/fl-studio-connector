@@ -66,6 +66,7 @@ using namespace VSTGUI;
 
 static constexpr double kContactSeconds = 30.0;
 static constexpr double kBusyLimit = 600.0;        // tap.UNKNOWN_LIMIT: a warning without an end ends after this
+static constexpr double kDoneSeconds = 600.0;      // the "Done" card goes away by itself after this
 static constexpr double kConnectorSeconds = 5.0;   // the connector writes its heartbeat every second
 static constexpr CCoord kWidth = 480, kHeight = 368;
 
@@ -600,8 +601,15 @@ public:
 
 		// hands off: while FLLink presses keys or records, a large warning covers the lower half
 		errorCard = CRect ();
+		doneCard = CRect ();
 		if (busyActive (t))
 			drawBusy (dc, t);
+		else if (doneShown (t))
+		{
+			drawDone (dc);
+			setDirty (false);
+			return;                                                // covers the connector row, like the error
+		}
 		else if (errorShown ())
 		{
 			drawError (dc);
@@ -661,6 +669,12 @@ public:
 			invalid ();
 			event.consumed = true;
 		}
+		else if (!doneCard.isEmpty () && doneCard.pointInside (event.mousePosition))
+		{
+			doneDismissed = finishedEnded;
+			invalid ();
+			event.consumed = true;
+		}
 		else if (!errorCard.isEmpty () && errorCard.pointInside (event.mousePosition))
 		{
 			errorDismissed = lastEnded;
@@ -696,6 +710,37 @@ public:
 	}
 
 private:
+	// All tasks of a batch are through (Tim): a large green card until the user clicks it or new work starts.
+	bool doneShown (double t) const
+	{
+		return finishedEnded > 0 && finishedEnded != doneDismissed && t - finishedEnded < kDoneSeconds &&
+		       !(connectorUp && (jobStarted > 0 || batchTotal > 0));
+	}
+
+	void drawDone (CDrawContext* dc)
+	{
+		CRect card (x0 + kMargin, y0 + 178, x0 + kWidth - kMargin, y0 + kHeight - kMargin);
+		doneCard = card;
+		const CColor fill = finishedFailed ? Theme::orange : Theme::green, ink (0, 0, 0);
+		rounded (dc, card, 10, fill);
+		CCoord left = card.left + 16, right = card.right - 16, y = card.top + 14;
+		symbol (dc, finishedFailed ? 5 : 4, ink, CRect (left, y, left + 28, y + 28));
+		dc->setFont (kSystemFont, 22, kBoldFace);
+		dc->setFontColor (ink);
+		dc->drawString ("Done", CRect (left + 40, y - 2, right, y + 28), kLeftText);
+		dc->setFont (kSystemFont, 15, kBoldFace);
+		std::string what = finishedTasks == 1 ? "1 task" : format ("%d tasks", finishedTasks);
+		what += " in " + clock (finishedSeconds + 0.5);
+		if (finishedFailed)
+			what += format ("  \xC2\xB7  %d failed", finishedFailed);
+		dc->drawString (what.c_str (), CRect (left, y + 36, right, y + 56), kLeftText);
+		dc->setFont (kSystemFont, kBody);
+		dc->drawString (finishedFailed ? "FL is yours again. Click to see the last error." : "FL is yours again.",
+		                CRect (left, y + 62, right, y + 78), kLeftText);
+		dc->setFont (kSystemFont, kSmall);
+		dc->drawString ("click to close", CRect (left, card.bottom - 24, right, card.bottom - 8), kRightText);
+	}
+
 	bool errorShown () const
 	{
 		return !lastOk && !lastError.empty () && lastEnded > 0 && lastEnded != errorDismissed && !(connectorUp && jobStarted > 0);
@@ -951,6 +996,11 @@ private:
 		lastError = err;
 		lastSeconds = number (last, "seconds", 0.0);
 		lastEnded = number (last, "ended", 0.0);
+		std::string fin = field (beat, "finished");
+		finishedEnded = number (fin, "ended", 0.0);
+		finishedTasks = (int)number (fin, "done", 0.0);
+		finishedFailed = (int)number (fin, "failed", 0.0);
+		finishedSeconds = number (fin, "seconds", 0.0);
 		std::string batch = field (beat, "batch");
 		batchDone = (int)number (batch, "done", 0.0);
 		batchTotal = (int)number (batch, "total", 0.0);
@@ -1017,7 +1067,9 @@ private:
 	std::string lastError;                     // the failed job's whole answer, shown in the red card
 	double errorDismissed = 0;                 // lastEnded of the error the user closed
 	int errorScroll = 0;                       // first line shown
-	CRect errorCard;
+	CRect errorCard, doneCard;
+	double finishedEnded = 0, finishedSeconds = 0, doneDismissed = 0;   // connector.json "finished": the "Done" card
+	int finishedTasks = 0, finishedFailed = 0;
 	bool slotKnown = false, slotOk = false;
 	int slotVisual = 0;
 	std::string slotWhere;

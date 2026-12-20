@@ -141,6 +141,10 @@ def press_run_last_script() -> bool:
     return _keys([(_CTRL, 0), (_ALT, 0), (_Y, 0), (_Y, 2), (_ALT, 2), (_CTRL, 2)])                # Ctrl+Alt+Y
 
 
+def bring_fl_to_front() -> bool:
+    return _keys([])
+
+
 def press_move_mixer_track(left: bool, times: int) -> bool:
     arrow, ext = _LEFT if left else _RIGHT, 1                        # arrows are extended keys
     return _keys([(_ALT, 0)] + [(arrow, ext), (arrow, ext | 2)] * times + [(_ALT, 2)])

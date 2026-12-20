@@ -45,6 +45,10 @@ def press_run_last_script() -> bool:
     return _keys('keystroke "y" using {command down, option down}')
 
 
+def bring_fl_to_front() -> bool:
+    return _keys("")
+
+
 def press_move_mixer_track(left: bool, times: int) -> bool:
     return _keys(f"repeat {times} times\nkey code {_ARROW[left]} using {{option down}}\ndelay 0.05\nend repeat")
 

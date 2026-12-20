@@ -342,7 +342,8 @@ def serve(fl=None, once: bool = False) -> None:
 
     from . import __version__, tap
     live: dict = {"job": None, "queue": 0, "last": None, "done": 0,  # what FLLink Tap shows about the jobs
-                  "batch": None}       # jobs that came in a row: one progress bar for all of them (Tim)
+                  "batch": None,       # jobs that came in a row: one progress bar for all of them (Tim)
+                  "finished": None}    # the last batch that is through: FLLink Tap's "Done" card
     ended = [0.0]
 
     def heartbeat():                                         # also during a long recording
@@ -379,7 +380,10 @@ def serve(fl=None, once: bool = False) -> None:
                     pass
             live["queue"] = len(jobs)
             if live["batch"] and not jobs and time.time() - ended[0] > BATCH_GAP:
-                live["batch"] = None
+                b = live["batch"]                            # all through: a "Done" card in front (Tim)
+                live.update(batch=None, finished={**b, "ended": round(ended[0], 1), "seconds":
+                                                  round(ended[0] - b["since"], 1)})
+                tap.on_batch_end(fl)
             for n, (_, path) in enumerate(sorted(jobs)):
                 box = path.parent.parent
                 try:
@@ -404,6 +408,7 @@ def serve(fl=None, once: bool = False) -> None:
                 tap.on_job_end()
                 ended[0] = time.time()
                 live["batch"]["done"] += 1
+                live["batch"]["failed"] = live["batch"].get("failed", 0) + (not ok)
                 live.update(job=None, done=live["done"] + 1,
                             last={"purpose": purpose, "source": source, "ok": ok,
                                   "seconds": round(time.time() - started, 1), "ended": round(time.time(), 1),

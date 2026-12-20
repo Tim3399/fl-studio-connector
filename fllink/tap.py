@@ -114,6 +114,16 @@ def on_job_start(fl, now: float | None = None) -> bool:
         return False
 
 
+def on_batch_end(fl) -> None:
+    """All jobs of a batch are through (Tim): FL and FLLink Tap's window come to the front, where the "Done" card
+    shows. Never raises: only a convenience."""
+    try:
+        open_window(fl)
+        platform.bring_fl_to_front()
+    except Exception as e:
+        print(f"FLLink Tap window not brought to the front: {e}", flush=True)
+
+
 def on_job_end(now: float | None = None) -> None:
     global last_job_end
     last_job_end = time.time() if now is None else now
