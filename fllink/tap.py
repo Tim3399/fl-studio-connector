@@ -176,6 +176,27 @@ def busy(fl, reason: str, seconds: float | None = None, keys: bool = False, ask:
 _busy: dict | None = None
 
 
+def ask_until(fl, steps: str, done, timeout: float = 300, every: float = 0.5, what: str = "this step"):
+    """The general way for a step FLLink cannot do itself (Tim: never the LLM's job): FLLink Tap shows the user
+    `steps` on a blue card, FLLink checks done() every `every` seconds and goes on by itself as soon as it returns
+    something true, which is returned. After `timeout` seconds without it: FLError saying FLLink asked."""
+    from .bridge import FLError
+    end = time.monotonic() + timeout
+    with busy(fl, steps, timeout, ask=True):
+        while True:
+            try:
+                got = done()
+            except Exception:                    # a check that fails now may pass in a moment
+                got = None
+            if got:
+                return got
+            if time.monotonic() >= end:
+                break
+            time.sleep(every)
+    raise FLError(f"FLLink Tap asked the user for {timeout:g} s to do {what} ({steps}), and it did not happen. "
+                  "Nothing else was changed; run the step again to ask once more.")
+
+
 def report(clip, where: str) -> None:
     """Show a recording in the plug-in's window: range, length, file, loudness and true peak."""
     s = clip.stats

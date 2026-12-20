@@ -84,12 +84,12 @@ fl.channel("Lead").presets(); .preset("Pluck") the generator's internal presets 
                                                .params() with FL's text and unit. Preset FILES cannot be loaded.
 fl.ensure_channel("Bass", "3x Osc")            the channel, created if missing: Alt+C clone, browser item loaded with
                                                Enter, checked; "Kicks/22in Kick.wav" for samples. FL must be in front
-fl.browser.find("FLEX"); fl.browser.selected() walk FL's browser (folders open on the way); (caption, file type)
+fl.channel("Lead").load("Pluck.fst")          load a preset file, sample or plug-in from FL's browser into a channel
+fl.browser.find("FLEX"); fl.browser.selected() FL's browser search; (caption, file type)
 fl.add_project_root("D:/Music")                where the user saves projects, if fl.project_files() cannot find it
-fl.piano_roll_status()                         before writing notes: installed, armed, todo. Notes go through FL's
-fl.ensure_piano_roll_ready()                   piano-roll script FLLinkNotes; FL lets only the user start it, once per
-                                               FL session (Piano roll > tools menu > Scripts > FLLinkNotes). This waits
-                                               for that; afterwards FLLink repeats it by itself. Ask the user early.
+fl.piano_roll_status()                         installed, armed. Notes go through FL's piano-roll script FLLinkNotes;
+                                               FL lets only the user start it once per FL session: FLLink Tap asks
+                                               them and waits by itself. Just call p.write / p.read.
 fl.playlist_track(1).mute(); fl.marker(17, "Drop"); fl.select((17, 25)); fl.play(17); fl.stop()
 fl.ensure_tap()                   start check: FLLink Tap (records inside FL) must sit in the master's LAST slot.
                                   If it is not ok, recording refuses: tell the user its note (load or drag it there).
@@ -125,20 +125,22 @@ fl.export("~/Music/mix.mp3", bars=(17, 25))       render to a file without FL's 
 fl.export("~/Music/stems", stems=True)          master and every playing track to their own files ("full" by default),
                                                 one solo playback per track; stems=["Bass"] some; format="mp3";
                                                 preroll=1; returns the files with LUFS and peak
-fl.export("~/Music/mix.wav", offline=True)      LONG songs (> ~3 min): faster than real time. Arms FLLink Tap for FL's
-                                                own export and returns {"ask_user"}: pass it on (user presses Ctrl+R,
-                                                Start). Then fl.export_finish() writes the file to YOUR path. Short
+fl.export("~/Music/mix.wav", offline=True)      LONG songs (> ~3 min): faster than real time. FLLink Tap asks the
+                                                user to press Ctrl+R and Start, FLLink waits and writes YOUR path. Short
                                                 songs: record live as above. Stems offline need FLLink Stems.
 fl.save()                         overwrites the OPEN project file and returns its checked path. At most TWO files
                                   per song: the main project and <name>_fllink.flp. Work in the main project (snapshot
                                   as undo). Never create other copies; fl.save_new_version() is refused.
-fl.use_fllink_project()              ok if <name>_fllink.flp is open, else "ask_user": pass that sentence to the user (FLLink
-                                  cannot create or open project files), then check the [FL project: ...] line again
+fl.use_fllink_project()           makes sure <name>_fllink.flp is open: FLLink Tap asks the user to open or save it
+                                  and FLLink waits; then check the [FL project: ...] line again
 fl.ab(before, after)              both clips at equal loudness plus the measured difference
 fl.changes.entries()              the project's change log: every change FLLink made, with source and code
 s = fl.snapshot("name"); fl.restore(s)
 
 How to work
+0. Rely on FLLink for every precondition, also on your first call: it checks it, does it itself, or shows the user
+   the step in FLLink Tap and waits until it is done. You never tell the user to do something in FL; just call the
+   function. An FLError means the step really failed; its message says what happened.
 1. fl.scan(), then fl.listen("full") once. Note problems with bar numbers. Then fl.multitrack on the busiest 4 to 8
    bars. After a change record only the changed tracks and the master again, not everything.
 2. Work on short ranges. Snapshot before a change, change little, listen to the same bars again, compare with
@@ -148,9 +150,8 @@ How to work
 4. EQ with Fruity Parametric EQ 2 (t.parametric_eq), never the mixer track's built-in EQ (t.eq); leave the built-in
    EQ as the user set it. Plugins cannot be reordered by script and load into the next free slot, so plan a chain's order before adding it.
 5. A compressor's sidechain input can only be chosen in the plugin window: ask the user to do it.
-6. FL's script API cannot create channels, load samples into a sampler, load preset files or place pattern clips on
-   the playlist (FL 2026's own assistant module is not reachable from scripts). Check fl.project() first; ask the
-   user for exactly the channels/samples missing and which pattern belongs at which bar, then check again.
+6. Channels, samples and presets: fl.ensure_channel("Bass", "3x Osc") and ch.load("Pluck.fst") (FL's browser,
+   checked). Pattern clips on the playlist cannot be placed by script yet; check fl.project() first.
    Do not write notes or rename anything unless the task asks for it. p.write returns the earlier notes.
 7. Put reverb and delay on their own send tracks (dry=0, wet=100). Stereo widening by delay or phase harms mono:
    check c.stats["stereo"] afterwards. Keep everything below about 120 Hz mono.

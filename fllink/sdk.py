@@ -13,7 +13,7 @@ from pathlib import Path
 
 import soundfile as sf
 
-from . import audio, paths, plugindb, score
+from . import audio, paths, plugindb, score, tap
 from .arrange import Labelled, ProjectCommands
 from .bridge import Bridge, FLError
 from .effects import EffectCommands
@@ -355,7 +355,7 @@ class FL(ProjectCommands, SkillCommands):
 
     def export(self, path: str | Path, bars: tuple[float, float] | str = "full", format: str | None = None,
                stems: bool | list[str | int] = False, one_pass: bool = False, preroll: float = 0,
-               overwrite: bool = False, offline: bool = False) -> dict:
+               overwrite: bool = False, offline: bool = False, timeout: float = 900) -> dict:
         """Render audio to files, through FLLink Tap, without FL's export dialog. Plays in real time.
 
         path: a file for the mixdown ("mix.mp3"), or a folder when stems are wanted.
@@ -371,9 +371,9 @@ class FL(ProjectCommands, SkillCommands):
         peak MEASURED ON EACH FILE (source_true_peak_db is the recording's), plus a warning if samples clipped.
 
         offline=True: faster than real time, for long songs. FL renders with its own export and FLLink Tap records
-        it. FLLink cannot start that export, so this only arms the tap and returns {"ask_user": ...}: pass that
-        sentence to the user, then call fl.export_finish() once they have exported. stems=True then needs
-        FLLink Stems in the master's last slot (its aux inputs become the stems)."""
+        it. FL's API cannot start that export, so FLLink Tap asks the user to press Ctrl+R and Start, and FLLink
+        waits (up to `timeout` seconds) and writes the files itself; same answer as without offline. stems=True
+        then needs FLLink Stems in the master's last slot (its aux inputs become the stems)."""
         path = Path(path).expanduser()
         fmt = (format or (path.suffix[1:] if path.suffix and not stems else "wav")).lower()
         if fmt not in ("wav", "mp3"):
@@ -385,7 +385,8 @@ class FL(ProjectCommands, SkillCommands):
             if stems and path.suffix:
                 raise ValueError("For single tracks give a folder, not a file.")
             target = path if path.suffix or stems else path / f"{_safe(self._title() or 'FLLink Export')}.{fmt}"
-            return off.arm(self, target, bars if bars == "full" else list(bars), fmt, bool(stems), overwrite)
+            off.arm(self, target, bars if bars == "full" else list(bars), fmt, bool(stems), overwrite)
+            return off.collect(self, timeout)
         where = _where(bars) if bars != "full" else "whole song"
         if not stems:
             target = path if path.suffix else path / f"{_safe(self._title() or 'FLLink Export')}.{fmt}"
@@ -615,8 +616,10 @@ class FL(ProjectCommands, SkillCommands):
         """{"main": path, "fllink": path, "open": "main" or "fllink", "fllink_exists": bool} for the open project."""
         try:
             file, unsaved = self._project_file()
-        except ValueError:
-            raise FLError("The project has no file FLLink can find. Ask the user to save it once (Ctrl+S).") from None
+        except ValueError:                       # never saved: FLLink Tap asks the user, FLLink waits (Tim)
+            file, unsaved = tap.ask_until(self, "Save the project once in FL: File > Save (Ctrl+S), any name and "
+                                                "folder. FLLink goes on by itself.", self._project_file_or_none,
+                                          self.ask_timeout, what="save the project")
         is_fllink = file.stem.lower().endswith("_fllink")
         main = file.with_name(file.stem[:-7] + file.suffix) if is_fllink else file
         own = main.with_name(main.stem + "_fllink" + main.suffix)
@@ -624,22 +627,32 @@ class FL(ProjectCommands, SkillCommands):
                 "fllink_exists": own.is_file(), "unsaved": unsaved}
 
     def use_fllink_project(self) -> dict:
-        """Check that the FLLink project is open. FLLink cannot create or open it, so when it is not open the
-        answer carries "ask_user": the exact sentence to pass to the user. Check again afterwards."""
+        """Make sure the FLLink project (<name>_fllink.flp) is open. FL's API cannot open or save to a chosen file,
+        so FLLink Tap asks the user (open it, or save as it once) and FLLink waits until it is open."""
         p = self.project_files()
         if p["open"] == "fllink":
             return {**p, "ok": True}
         name = Path(p["fllink"]).name
-        ask = (f"Please open {p['fllink']} in FL (File > Open)." if p["fllink_exists"] else
-               f"Please save the project once as {name} in the same folder (File > Save as...), "
-               f"then keep working in it.")
-        return {**p, "ok": False, "ask_user": ask}
+        ask = (f"Open {name} in FL: File > Open ({Path(p['fllink']).parent}). FLLink goes on by itself."
+               if p["fllink_exists"] else
+               f"Save the project once as {name} in the same folder: File > Save as... FLLink goes on by itself.")
+
+        def is_open():
+            now = self.project_files()
+            return now if now["open"] == "fllink" else None
+        return {**tap.ask_until(self, ask, is_open, self.ask_timeout, what=f"open {name}"), "ok": True}
+
+    def _project_file_or_none(self):
+        try:
+            return self._project_file()
+        except ValueError:
+            return None
 
     def save_new_version(self, timeout: float = 30) -> dict:
         """Not offered: numbered copies ("Song_2.flp") are not allowed. See save() and use_fllink_project()."""
         raise FLError("FLLink does not create numbered project versions: at most the main project and one "
                       "<name>_fllink.flp may exist. Work in the main project and save with fl.save(); use fl.snapshot() "
-                      "as undo. For a separate copy call fl.use_fllink_project() and pass its ask_user text to the user.")
+                      "as undo. For a separate copy call fl.use_fllink_project().")
 
     def save(self, timeout: float = 30) -> dict:
         """FL's "Save": overwrites the open project file (main or _fllink), never creates another one. Returns the
@@ -647,7 +660,8 @@ class FL(ProjectCommands, SkillCommands):
         p = self.project_files()
         file = Path(p["main"] if p["open"] == "main" else p["fllink"])
         if not file.is_file():
-            raise FLError(f"{file} does not exist. Ask the user to save the project once by hand.")
+            tap.ask_until(self, f"Save the project once in FL: File > Save as... {file.name} in {file.parent}. "
+                                "FLLink goes on by itself.", file.is_file, self.ask_timeout, what="save the project")
         before = file.stat().st_mtime_ns
         self.bridge.call("link.save", False, timeout=timeout)
         deadline = time.monotonic() + timeout

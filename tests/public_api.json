@@ -65,6 +65,9 @@
    "value"
   ],
   "fllink.arrange.Channel.current_preset": [],
+  "fllink.arrange.Channel.load": [
+   "item"
+  ],
   "fllink.arrange.Channel.params": [],
   "fllink.arrange.Channel.preset": [
    "ref"
@@ -221,16 +224,41 @@
   "fllink.browser.Browser.find": [
    "item",
    "max_steps=",
-   "step="
+   "step=",
+   "hits="
   ],
   "fllink.browser.Browser.focus": [],
+  "fllink.browser.Browser.folder_of": [
+   "most="
+  ],
+  "fllink.browser.Browser.listing": [
+   "timeout="
+  ],
+  "fllink.browser.Browser.search": [
+   "item",
+   "hits="
+  ],
   "fllink.browser.Browser.selected": [],
+  "fllink.browser.Browser.walk": [
+   "item",
+   "max_steps=",
+   "step="
+  ],
   "fllink.browser.ensure_channel": [
    "fl",
    "name",
    "item",
    "source=",
    "tries=",
+   "settle="
+  ],
+  "fllink.browser.load_into": [
+   "fl",
+   "index",
+   "item",
+   "browser=",
+   "rows=",
+   "must_change=",
    "settle="
   ],
   "fllink.changelog": null,
@@ -619,11 +647,16 @@
   "fllink.platforms.macos.fl_user_data": [],
   "fllink.platforms.macos.fl_window_title": [],
   "fllink.platforms.macos.ninja_finds_compiler": [],
+  "fllink.platforms.macos.press_browser_search": [
+   "text"
+  ],
   "fllink.platforms.macos.press_clone_channel": [],
+  "fllink.platforms.macos.press_escape": [],
   "fllink.platforms.macos.press_move_mixer_track": [
    "left",
    "times"
   ],
+  "fllink.platforms.macos.press_next_search_hit": [],
   "fllink.platforms.macos.press_run_last_script": [],
   "fllink.platforms.macos.vst3_dir": [],
   "fllink.platforms.macos.write_launcher": [
@@ -647,11 +680,16 @@
   "fllink.platforms.windows.fl_user_data": [],
   "fllink.platforms.windows.fl_window_title": [],
   "fllink.platforms.windows.ninja_finds_compiler": [],
+  "fllink.platforms.windows.press_browser_search": [
+   "text"
+  ],
   "fllink.platforms.windows.press_clone_channel": [],
+  "fllink.platforms.windows.press_escape": [],
   "fllink.platforms.windows.press_move_mixer_track": [
    "left",
    "times"
   ],
+  "fllink.platforms.windows.press_next_search_hit": [],
   "fllink.platforms.windows.press_run_last_script": [],
   "fllink.platforms.windows.vst3_dir": [],
   "fllink.platforms.windows.write_launcher": [
@@ -769,7 +807,8 @@
    "one_pass=",
    "preroll=",
    "overwrite=",
-   "offline="
+   "offline=",
+   "timeout="
   ],
   "fllink.sdk.FL.export_finish": [
    "timeout="
@@ -1092,6 +1131,14 @@
   ],
   "fllink.tap.PluginTap.slots": [
    "tracks"
+  ],
+  "fllink.tap.ask_until": [
+   "fl",
+   "steps",
+   "done",
+   "timeout=",
+   "every=",
+   "what="
   ],
   "fllink.tap.build": [],
   "fllink.tap.busy": [

@@ -97,8 +97,8 @@ class Channel(Labelled):
         Returns {"preset", "steps", "params"} with the parameters read back (name, value 0..1, FL's text with unit)."""
         names = self.presets()
         if not names:
-            raise FLError(f"{self.name!r} has no internal presets FL can step through. FL's script API cannot load "
-                          "preset files; ask the user to load it from FL's browser, then read it with params().")
+            raise FLError(f"{self.name!r} has no internal presets FL can step through. Load a preset FILE from FL's "
+                          f"browser with fl.channel({self.name!r}).load('Preset name'), then read it with params().")
         if isinstance(ref, int):
             if not 0 <= ref < len(names):
                 raise ValueError(f"Preset {ref} out of range 0..{len(names) - 1}")
@@ -115,6 +115,16 @@ class Channel(Labelled):
             b.call("plugins.nextPreset", self.index, -1, True)
         raise FLError(f"Stepped through all {len(names)} presets of {self.name!r} but FL never reported {want!r} as "
                       "loaded (this plug-in may not report its current preset). Nothing else was changed.")
+
+    def load(self, item: str) -> dict:
+        """Load a preset file, sample or plug-in from FL's browser into this channel (FL's browser search, then
+        Enter), checked so that no other channel changes. item: "Pluck.fst", "22in Kick.wav", "Kicks/22in Kick.wav".
+        FL must be in front. Returns {"loaded", "name", "params"}."""
+        from .browser import load_into
+        with self.fl.busy(f"Loading {item!r} into channel {self.name!r} (browser search, then Enter)", keys=True):
+            loaded = load_into(self.fl, self.index, item, must_change=False)
+        self.name = self.fl.bridge.call("channels.getChannelName", self.index, True)
+        return {"loaded": loaded, "name": self.name, "params": self.params()}
 
     def params(self) -> list[dict]:
         """The generator's parameters: index, name, value (0..1) and FL's text with unit."""
@@ -392,6 +402,7 @@ def run_notes_script(fl, request: dict, prompt: bool = True, focus: int | None =
 class ProjectCommands:
     """Mixed into FL."""
     notes_timeout = 120
+    ask_timeout = 300                    # how long FLLink Tap asks the user for a step FLLink cannot do itself
     run_last_script = staticmethod(hotkey.run_last_script)
 
     @property
@@ -423,7 +434,8 @@ class ProjectCommands:
             if armed:
                 armed_file.write_text(session, encoding="utf-8")
         todo = ("Run `fllink install`: FLLinkNotes is missing or too old." if not version or version < 3 else
-                "" if armed else "Ask the user once per FL session: Piano roll > tools menu > Scripts > FLLinkNotes.")
+                "" if armed else "Nothing to do: the first note command asks the user in FLLink Tap to start "
+                                 "FLLinkNotes once and goes on by itself.")
         if not todo:
             todo = platform.KEYSTROKE_HINT
         return {"installed": bool(version), "version": version, "armed": armed, "ready": bool(version and version >= 3 and armed),

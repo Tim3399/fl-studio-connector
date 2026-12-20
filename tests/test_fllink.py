@@ -1,6 +1,7 @@
 import ast
 import json
 import math
+import time
 
 import numpy as np
 import pytest
@@ -30,7 +31,7 @@ def fake(request, tmp_path, monkeypatch):
     cli.install()
     f.load()
     f.fl = FL(Bridge(f.wake), recorder=f)
-    f.fl.run_last_script, f.fl.notes_timeout, f.fl.pause = f.hotkey, 0.1, 0
+    f.fl.run_last_script, f.fl.notes_timeout, f.fl.pause, f.fl.ask_timeout = f.hotkey, 0.1, 0, 0.5
     f.fl.move_mixer_keys, f.fl.move_wait = f.move_keys, 0.2
     return f
 
@@ -785,18 +786,25 @@ def test_save_only_main_or_fllink(fake, tmp_path, monkeypatch):
         fake.fl.save_new_version(timeout=1)
     got = fake.fl.save(timeout=3)
     assert got["path"] == str(song) and got["project"] == "main" and song.read_bytes() == b"FLhd saved"
-    use = fake.fl.use_fllink_project()
-    assert not use["ok"] and "Song_fllink.flp" in use["ask_user"] and "Save as" in use["ask_user"]
+    with pytest.raises(FLError, match=r"Song_fllink\.flp.*Save as"):           # FLLink Tap asked, nobody did it
+        fake.fl.use_fllink_project()
     own = song.with_name("Song_fllink.flp")
     own.write_bytes(b"FLhd")
-    assert "File > Open" in fake.fl.use_fllink_project()["ask_user"]
-    fake.project = own
-    monkeypatch.setenv("FLLINK_PROJECT", str(own))
+    with pytest.raises(FLError, match="File > Open"):
+        fake.fl.use_fllink_project()
+    import threading as _th
+
+    def user_opens_it():                                                     # the user follows the card in Tap
+        fake.project = own
+        monkeypatch.setenv("FLLINK_PROJECT", str(own))
+    fake.fl.ask_timeout = 5
+    _th.Timer(0.3, user_opens_it).start()
     assert fake.fl.use_fllink_project()["ok"] and fake.fl.project_files()["main"] == str(song)
+    fake.fl.ask_timeout = 0.5
     assert fake.fl.save(timeout=3)["project"] == "fllink" and own.read_bytes() == b"FLhd saved"
     assert sorted(f.name for f in song.parent.glob("*.flp")) == ["Song.flp", "Song_fllink.flp"]
     monkeypatch.setenv("FLLINK_PROJECT", str(tmp_path / "missing.flp"))
-    with pytest.raises(Exception, match="save the project once"):
+    with pytest.raises(Exception, match="Save the project once"):
         fake.fl.save(timeout=1)
 
 
@@ -1043,21 +1051,38 @@ def _fake_render(take, x, first=0, block=512, rate=None):
                                                      "overflow": False, "done": True, "offline": True}))
 
 
+def _user_exports(f, x):
+    """In a moment the user presses Ctrl+R: FL renders through the armed tap."""
+    import threading as _th
+    from fllink.export import offline
+    seen = {}
+
+    def render():
+        for _ in range(100):
+            try:
+                job = json.loads(offline._job_file().read_text(encoding="utf-8"))
+                break
+            except (OSError, ValueError):
+                time.sleep(0.05)
+        seen["offline"] = f.fx[0][f.slots - 1].live["Offline"]
+        _fake_render(job["take"], x)
+    _th.Thread(target=render, daemon=True).start()
+    return seen
+
+
 def test_offline_export_arms_tap_and_cuts_bars(fake, tmp_path):
     """Tim: export faster than real time. FL's own export renders, FLLink Tap records it (one click by the user)."""
     f, fl = fake, fake.fl
     last = f.slots - 1
     f.fx[0] = {last: Plugin("FLLink Tap")}
     target = tmp_path / "out" / "mix.wav"
-    job = fl.export(target, bars=(2, 4), offline=True)
-    assert "Ctrl+R" in job["ask_user"] and "mix.wav" in job["ask_user"]
-    assert f.fx[0][last].live["Offline"] == 1.0 and round(f.fx[0][last].live["Take"] * 9999) == job["take"]
     # 120 BPM, 4/4: a bar is 2 s. Bars 2-4 are 2 s to 6 s of the song.
     rate, n = audio.RATE, audio.RATE * 8
     x = np.zeros((n, 2))
     x[2 * rate: 6 * rate] = 0.25
-    _fake_render(job["take"], x)
-    got = fl.export_finish(timeout=3)
+    seen = _user_exports(f, x)                                               # the user presses Ctrl+R in FL
+    got = fl.export(target, bars=(2, 4), offline=True, timeout=5)           # FLLink waits by itself (Tim)
+    assert seen["offline"] == 1.0
     w, r = sf.read(target)
     assert got["offline"] and r == rate and len(w) == 4 * rate and abs(w - 0.25).max() < 1e-3
     with pytest.raises(Exception, match="No offline export is armed"):
@@ -1071,11 +1096,10 @@ def test_offline_export_stems_need_fllink_stems(fake, tmp_path):
     with pytest.raises(RuntimeError, match="FLLink Stems"):
         fl.export(tmp_path / "stems", stems=True, offline=True)
     f.fx[0] = {last: Plugin("FLLink Stems")}
-    job = fl.export(tmp_path / "stems", stems=True, offline=True)
     x = np.zeros((audio.RATE * 2, 6))
     x[:, 0:2], x[:, 2:4] = 0.3, 0.1                        # master and input 1; input 2 silent
-    _fake_render(job["take"], x)
-    got = fl.export_finish(timeout=3)
+    _user_exports(f, x)
+    got = fl.export(tmp_path / "stems", stems=True, offline=True, timeout=5)
     assert set(got["files"]) == {"Master", "Input 1", "_silent"} and got["files"]["_silent"] == ["Input 2"]
     assert (tmp_path / "stems" / "01 Input 1.wav").is_file()
 
@@ -1083,9 +1107,8 @@ def test_offline_export_stems_need_fllink_stems(fake, tmp_path):
 def test_offline_export_waits_and_keeps_job(fake, tmp_path):
     f, fl = fake, fake.fl
     f.fx[0] = {f.slots - 1: Plugin("FLLink Tap")}
-    fl.export(tmp_path / "m.wav", offline=True)
     with pytest.raises(Exception, match="export_finish"):
-        fl.export_finish(timeout=0.3)
+        fl.export(tmp_path / "m.wav", offline=True, timeout=0.3)
     from fllink.export import offline
     assert offline._job_file().is_file()
 
@@ -1198,7 +1221,7 @@ def test_generator_presets(fake):
     assert got["params"][0] == {"index": 0, "name": "Cutoff", "value": 0.5, "text": "2.1 kHz"}
     with pytest.raises(ValueError, match="ambiguous"):
         ch.preset("Pluck")
-    with pytest.raises(FLError, match="cannot load preset files"):
+    with pytest.raises(FLError, match=r"load\(.Preset name.\)"):
         fake.fl.channel("808").preset("Kick")
 
 
@@ -1369,3 +1392,13 @@ def test_ensure_channel_unknown_item_changes_nothing(rack):
     with pytest.raises(FLError, match="not found in FL's browser"):
         rack.fl.ensure_channel("Lead", "Harmor", )
     assert rack.chan == ["808", "Voc"]
+
+
+def test_channel_load_preset_file_from_browser(rack):
+    """FL's API cannot load preset files; the browser can (search, Enter on the selected channel)."""
+    rack.browser.append(("Soft Pluck.fst", 4))
+    got = rack.fl.channel("Voc").load("Soft Pluck")
+    assert got["loaded"] == "Soft Pluck.fst" and rack.chan == ["808", "Soft Pluck"]
+    rack.enter_hits = 0
+    with pytest.raises(FLError, match="not only channel 1"):
+        rack.fl.channel("Soft Pluck").load("FLEX")

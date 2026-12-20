@@ -206,34 +206,50 @@ def ensure_channel(fl, name: str, item: str, source=None, tries: int = 3, settle
         if cloned[:new] != rows[:new] or cloned[new + 1:] != rows[new:]:
             raise FLError(f"The clone did not land right after {rows[src][0]!r}; check the channel rack "
                           "(Ctrl+Z in FL undoes it).")
-        # Astra: Enter only reached the clone after its editor was shown, then a short pause and a new selection
-        b.batch([("ui.showWindow", [RACK]), ("ui.setFocused", [RACK]), ("channels.selectOneChannel", [new, True]),
-                 ("channels.showEditor", [new, 1, True])])
-        time.sleep(settle)
-        b.call("channels.selectOneChannel", new, True)
-        browser.focus()
-        target = b.call("channels.selectedChannel", False, 0, True)
-        caption = browser.selected()[0]
-        if target != new or not _same(caption, _split(item)[1]):
-            raise FLError(f"Before Enter: selected channel {target} (wanted {new}), browser on {caption!r}. "
-                          f"Stopped; the empty clone {cloned[new][0]!r} is left (delete it or use it).")
-        b.call("ui.enter")
-        after = cloned
-        deadline = time.time() + 3.0
-        while time.time() < deadline:
-            time.sleep(0.2)
-            after = _channels(fl)
-            if after != cloned:
-                break
-        changed = [i for i in range(max(len(after), len(cloned)))
-                   if i >= len(after) or i >= len(cloned) or after[i] != cloned[i]]
-        b.call("channels.showEditor", new, 0, True)
-        browser.focus()                                           # TR: after Enter the browser answered ('', -1)
-        platform.press_escape()                                   # end the search, the browser lists everything again
-        if changed != [new]:
-            what = ", ".join(f"{i} {cloned[i][0] if i < len(cloned) else '-'!r} -> "
-                             f"{after[i][0] if i < len(after) else '-'!r}" for i in changed) or "nothing"
-            raise FLError(f"Enter changed {what}, not only the clone {new}. Stopped: check the channel rack "
-                          "(Ctrl+Z in FL undoes it).")
+        try:
+            caption = load_into(fl, new, item, browser, cloned)
+        except FLError as e:
+            raise FLError(f"{e} The clone {cloned[new][0]!r} is left (delete it or use it).") from None
         b.call("channels.setChannelName", new, name, True)
     return {"index": new, "name": b.call("channels.getChannelName", new, True), "created": True, "loaded": caption}
+
+
+def load_into(fl, index: int, item: str, browser: Browser | None = None, rows: list | None = None,
+              must_change: bool = True, settle: float = 0.45) -> str:
+    """Load the browser item into channel `index` with Enter (FL replaces the channel's plug-in or sample, or loads a
+    preset into it). Checked: before Enter the channel is selected and the browser is on the item; afterwards no
+    other channel changed. must_change=False accepts an unchanged list (a preset keeps name and type).
+    Returns the caption that was loaded."""
+    b = fl.bridge
+    browser = browser or Browser(fl)
+    rows = rows if rows is not None else _channels(fl)
+    browser.find(item)
+    # Astra: Enter only reached the channel after its editor was shown, then a short pause and a new selection
+    b.batch([("ui.showWindow", [RACK]), ("ui.setFocused", [RACK]), ("channels.selectOneChannel", [index, True]),
+             ("channels.showEditor", [index, 1, True])])
+    time.sleep(settle)
+    b.call("channels.selectOneChannel", index, True)
+    browser.focus()
+    target = b.call("channels.selectedChannel", False, 0, True)
+    caption = browser.selected()[0]
+    if target != index or not _same(caption, _split(item)[1]):
+        raise FLError(f"Before Enter: selected channel {target} (wanted {index}), browser on {caption!r}. Stopped "
+                      "before Enter; nothing was loaded.")
+    b.call("ui.enter")
+    after = rows
+    deadline = time.time() + (3.0 if must_change else 1.0)
+    while time.time() < deadline:
+        time.sleep(0.2)
+        after = _channels(fl)
+        if after != rows:
+            break
+    changed = [i for i in range(max(len(after), len(rows))) if i >= len(after) or i >= len(rows) or after[i] != rows[i]]
+    b.call("channels.showEditor", index, 0, True)
+    browser.focus()                                               # TR: after Enter the browser answered ('', -1)
+    platform.press_escape()                                       # end the search, the browser lists everything again
+    if changed != [index] and not (changed == [] and not must_change):
+        what = ", ".join(f"{i} {rows[i][0] if i < len(rows) else '-'!r} -> "
+                         f"{after[i][0] if i < len(after) else '-'!r}" for i in changed) or "nothing"
+        raise FLError(f"Enter changed {what}, not only channel {index}. Stopped: check the channel rack "
+                      "(Ctrl+Z in FL undoes it).")
+    return caption

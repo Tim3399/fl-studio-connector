@@ -6,10 +6,10 @@ and FLLink Tap in the master's last slot records that render, because the host t
 kOffline). FLLink arms the tap first (parameter "Offline"), then waits for the finished recording and writes the
 files with the same measurement as fl.export. The file FL writes itself is not used.
 
-Two steps, because the user must act in between:
-    job = fl.export("~/Music/mix.wav", offline=True)   # arms the tap, returns job["ask_user"]
-    ... the user presses Ctrl+R in FL and starts the export ...
-    fl.export_finish()                                  # waits for the render, cuts the bars, writes the files
+One call; the user acts in between, asked by FLLink Tap (never by the model):
+    fl.export("~/Music/mix.wav", offline=True)   # arms the tap, FLLink Tap asks for Ctrl+R, FLLink waits, cuts the
+                                                 # bars and writes the files
+fl.export_finish() waits again for a render that is still armed (after a timeout).
 With FLLink Stems in the master's last slot the same render also gives up to 16 aux inputs as stems.
 No operating-system permission and no keystroke from FLLink: the user starts the export.
 """
@@ -32,7 +32,7 @@ def _job_file() -> Path:
 
 
 def arm(fl, path: Path, bars, fmt: str, stems: bool, overwrite: bool) -> dict:
-    """Arm the master's tap for FL's next offline export and remember what to write. Returns the job with ask_user."""
+    """Arm the master's tap for FL's next offline export and remember what to write. Returns the job."""
     rec = tap.PluginTap(fl)
     slot = rec.slots([0])[0]
     plugin = next(s["plugin"] for s in fl.bridge.call("link.slots", 0) if s["slot"] == slot)
@@ -60,10 +60,6 @@ def arm(fl, path: Path, bars, fmt: str, stems: bool, overwrite: bool) -> dict:
         fl.bridge.call("ui.setHintMsg", "FLLink: press Ctrl+R and Start to export (any file name)")
     except Exception:
         pass
-    where = "the whole song" if bars == "full" else f"bars {bars[0]} to {bars[1]}"
-    job["ask_user"] = ("Please start FL's export now: File > Export > WAV file (Ctrl+R), mode Song (\"Full song\"), "
-                       "then Start. Any file name will do; FLLink records the render itself and writes "
-                       f"{path.name} ({where}). Tell me when FL has finished.")
     return job
 
 
@@ -75,7 +71,10 @@ def collect(fl, timeout: float = 900) -> dict:
     except (OSError, ValueError):
         raise FLError("No offline export is armed. Call fl.export(..., offline=True) first.") from None
     base = tap.folder() / f"take{job['take']}-track0"
-    with tap.busy(fl, "Press Ctrl+R, then Start (any file name): FLLink records the export", timeout, ask=True):
+    where = "the whole song" if job["bars"] == "full" else f"bars {job['bars'][0]} to {job['bars'][1]}"
+    with tap.busy(fl, "Start FL's export: File > Export > WAV file (Ctrl+R), mode Song, then Start. Any file name "
+                      f"will do; FLLink records the render and writes {Path(job['path']).name} ({where}) itself.",
+                  timeout, ask=True):
         meta = _wait(base, timeout)
     if meta.get("overflow"):
         raise FLError("FLLink Tap lost audio during the render. Please export again.")

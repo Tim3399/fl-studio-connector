@@ -1,3 +1,4 @@
 # Published commits whose subject breaks CONTRIBUTING.md; kept instead of rewriting history.
 # <full sha> <reason>
 40d74c189a2908ff251f8866ef2626f6ed333278 subject 74 characters (max 72), pushed before the check ran locally
+fb7dd482d6faeb37c5db8cae52358f0134e279c0 type 'style' without scope, pushed when the check ran after the push

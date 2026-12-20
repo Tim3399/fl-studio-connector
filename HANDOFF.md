@@ -127,6 +127,11 @@ plug-in keeps in the project, used to name the change log).
     path still works. Removing or renaming is a decision for the pull request, not a side effect.
 13. **One new thing is one new file:** a plug-in class in `fx/`, a skill in `skills/`, an article in
     `knowledge/articles/`, an export method in `export/`.
+14. **FLLink settles every precondition, never the model.** A model that uses FLLink for the first time must be able
+    to rely on the tool. Every function checks what it needs (FL in front, FLLinkNotes armed, the browser listing
+    items, the project saved, the export started) deterministically; it does it itself, or FLLink Tap shows the user
+    the step in English (`tap.ask_until`, a blue card) and FLLink waits until the check passes. The API never returns
+    "ask the user" texts to the model. FLError only when the step really failed, with what happened.
 
 ## 6. What to know about FL and the API
 
