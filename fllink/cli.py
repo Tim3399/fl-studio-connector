@@ -91,8 +91,20 @@ def doctor(fl: FL) -> None:
         step("2 Takte aufnehmen", lambda: fl.listen(bars=(1, 3), hear=False).stats)
 
 
+def _utf8_output() -> None:
+    """Windows consoles default to cp1252: printing a Cyrillic file name or an emoji then raised UnicodeEncodeError
+    AFTER the script had run, which hid the real answer and invited running the script again. Write UTF-8 and replace
+    what the console cannot show instead of failing."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):     # not a text stream we can change (tests, pipes replaced)
+            pass
+
+
 def main(argv: list[str] | None = None) -> None:
     from . import __version__
+    _utf8_output()
     p = argparse.ArgumentParser(prog="fllink")
     p.add_argument("--version", action="version", version=f"fllink {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)

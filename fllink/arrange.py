@@ -97,10 +97,22 @@ class PlaylistTrack(Labelled):
 class Pattern(Labelled):
     module, kind = "patterns", "Pattern"
 
-    def length(self, bars: float) -> None:
-        """Set the length (FL 2026.1 or newer)."""
+    def length(self, bars: float) -> dict:
+        """Set the length (FL 2026.1 or newer) and read it back. FL may keep a different length than asked (Astra on
+        Windows: 124 bars came back as 512, which is 32 bars). Then "warning" says so: split the part into patterns
+        of at most "bars" bars and place them one after another. Returns {"wanted", "bars", "steps"[, "warning"]}."""
         i = self.fl.info()
-        self.fl.bridge.call("patterns.setPatternLength", self.index, round(bars * i["ppb"] / i["ppq"] * 4))
+        per_bar = i["ppb"] / i["ppq"] * 4                    # 16th steps per bar
+        wanted = round(bars * per_bar)
+        b = self.fl.bridge
+        b.call("patterns.setPatternLength", self.index, wanted)
+        got = b.call("patterns.getPatternLength", self.index)
+        out = {"wanted": bars, "bars": got / per_bar, "steps": got}
+        if got != wanted:
+            out["warning"] = (f"Pattern {self.name!r}: asked for {bars:g} bars ({wanted} steps), FL keeps {got} steps "
+                              f"({got / per_bar:g} bars). Notes past that end do not play. Split the part into patterns "
+                              f"of at most {got / per_bar:g} bars.")
+        return out
 
     def steps(self, channel, grid: str) -> str:
         """Step sequencer, 16 steps a bar: steps("Kick", "x...x...x...x..."). Needs no script run."""
@@ -223,9 +235,12 @@ class ProjectCommands:
         status = self.piano_roll_status()
         if status["ready"] or not status["installed"] or status["version"] < 2:
             return status
+        from . import tap
         old, self.notes_timeout = self.notes_timeout, timeout or self.notes_timeout
-        try:
-            run_notes_script(self, {})
+        try:                                     # FLLink Tap shows the user what to do and that FLLink waits
+            with tap.busy(self, "Piano Roll öffnen > Werkzeug-Menü > Scripts > FLLinkNotes (einmal pro FL-Sitzung)",
+                          self.notes_timeout, ask=True):
+                run_notes_script(self, {})
         finally:
             self.notes_timeout = old
         return self.piano_roll_status()

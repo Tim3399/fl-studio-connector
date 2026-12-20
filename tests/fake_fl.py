@@ -103,6 +103,7 @@ class Fake:
         self.vol, self.pan = {}, {}
         self.mutes, self.solos, self.eq, self.routes = set(), set(), {}, {(2, 3): 0.5, (1, 0): .8, (2, 0): .8, (3, 0): .8}
         self.fx = {0: {}, 2: {0: Plugin("Fruity Limiter")}}
+        self.plen = {}                                   # pattern lengths in steps; FL caps at 512 (32 bars), as seen live
         self.slots, self.modern, self.play_time = 25, modern, 0
         self.fx_off, self.passes, self.title, self.changed = set(), [], 'FL Studio 2026', 0
         self.loaded, self.colors, self.chan, self.pats, self.pl, self.steps = [], {}, ["808", "Voc"], {1: "Intro"}, {}, {}
@@ -166,7 +167,8 @@ class Fake:
         def pat_name(i, n): f.pats.__setitem__(i, n) if n else f.pats.pop(i, None)
         mod("patterns", patternMax=lambda: 999, patternNumber=lambda: f.pattern, getPatternName=lambda i: f.pats.get(i, f"Pattern {i}"),
             setPatternName=pat_name, isPatternDefault=lambda i: i != 2, getPatternColor=cp["get"], setPatternColor=cp["set"],
-            jumpToPattern=lambda i: setattr(f, "pattern", i), setPatternLength=lambda i, n: f.log.append(("length", i, n)), clearPattern=lambda i: f.log.append("DIALOG"))
+            jumpToPattern=lambda i: setattr(f, "pattern", i), setPatternLength=lambda i, n: (f.log.append(("length", i, n)), f.plen.__setitem__(i, min(n, 512))),
+            getPatternLength=lambda i: f.plen.get(i, 16), clearPattern=lambda i: f.log.append("DIALOG"))
         mod("playlist", trackCount=lambda: 500, getTrackName=lambda i: f.pl.get(i, f"Track {i}"), setTrackName=lambda i, n: f.pl.__setitem__(i, n),
             getTrackColor=cl["get"], setTrackColor=cl["set"], muteTrack=lambda i, v: f.log.append(("plmute", i, v)), soloTrack=lambda i, v: f.log.append(("plsolo", i, v)))
         mod("arrangement", selectionStart=lambda: f.sel[0], selectionEnd=lambda: f.sel[1],

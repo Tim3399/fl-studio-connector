@@ -75,16 +75,8 @@ def collect(fl, timeout: float = 900) -> dict:
     except (OSError, ValueError):
         raise FLError("No offline export is armed. Call fl.export(..., offline=True) first.") from None
     base = tap.folder() / f"take{job['take']}-track0"
-    meta, deadline = {}, time.monotonic() + timeout
-    while not (meta.get("done") and meta.get("offline")):
-        if time.monotonic() > deadline:
-            raise FLError(f"No finished export from FL within {timeout:g} s. Has the user started File > Export? "
-                          "The tap stays armed; call fl.export_finish() again after the export.")
-        try:
-            meta = json.loads(base.with_suffix(".json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            pass
-        time.sleep(0.2)
+    with tap.busy(fl, "Ctrl+R drücken, dann Start (Dateiname egal): FLLink nimmt den Export auf", timeout, ask=True):
+        meta = _wait(base, timeout)
     if meta.get("overflow"):
         raise FLError("FLLink Tap lost audio during the render. Please export again.")
     rate, channels = int(meta["rate"]), int(meta.get("channels", 2))
@@ -116,6 +108,21 @@ def collect(fl, timeout: float = 900) -> dict:
         base.with_suffix(ext).unlink(missing_ok=True)
     _job_file().unlink(missing_ok=True)
     return {"format": fmt, "range": where, "files": files, "offline": True}
+
+
+def _wait(base: Path, timeout: float) -> dict:
+    from ..sdk import FLError
+    meta, deadline = {}, time.monotonic() + timeout
+    while not (meta.get("done") and meta.get("offline")):
+        if time.monotonic() > deadline:
+            raise FLError(f"No finished export from FL within {timeout:g} s. Has the user started File > Export? "
+                          "The tap stays armed; call fl.export_finish() again after the export.")
+        try:
+            meta = json.loads(base.with_suffix(".json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        time.sleep(0.2)
+    return meta
 
 
 def cut(x: np.ndarray, idx: np.ndarray, rate: int, job: dict) -> np.ndarray:

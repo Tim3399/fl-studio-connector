@@ -121,6 +121,26 @@ def _alive(box: Path) -> bool:
     return beat is not None and time.time() - beat < STALE
 
 
+def state(box: Path | None = None) -> dict:
+    """Why a mailbox is not served, told apart: "running" (served), "elsewhere" (a connector runs, but serves other
+    mailboxes, such as a workspace registered after its start), "stopped" (connector.json names a process that no
+    longer beats) or "never" (no connector.json). "message" names the next step."""
+    box = box or mailbox()
+    if _alive(box):
+        return {"state": "running", "message": ""}
+    old = _read(box / "connector.json") or {}
+    for other in [temp_mailbox(), *[f / WORKSPACE_BOX for f in workspaces()]]:
+        if other != box and _alive(other):
+            pid = (_read(other / "connector.json") or {}).get("pid")
+            return {"state": "elsewhere", "pid": pid, "message": (
+                f"`fllink connect` runs (process {pid}) but does not serve {box}. It picks up new workspaces within "
+                "a few seconds; if this stays, end it (Ctrl+C) and start `fllink connect` again.")}
+    if old.get("pid"):
+        return {"state": "stopped", "pid": old["pid"], "message": (
+            f"The FLLink connector (process {old['pid']}) stopped. " + NOT_RUNNING)}
+    return {"state": "never", "message": NOT_RUNNING}
+
+
 def running() -> bool:
     return _alive(mailbox())
 
@@ -231,7 +251,7 @@ def submit(code: str, purpose: str = "", source: str = "exec", timeout: float | 
     connector is alive, because a recording of the whole song takes as long as the song."""
     box = mailbox()
     if not running():
-        return NOT_RUNNING, False
+        return state(box)["message"], False
     job = uuid.uuid4().hex
     head = (f"# purpose: {purpose}\n" if purpose else "") + f"# source: {source}\n"
     tmp = box / "jobs" / f"{job}.tmp"
@@ -326,8 +346,20 @@ def serve(fl=None, once: bool = False) -> None:
             stop.wait(BEAT)
 
     threading.Thread(target=heartbeat, daemon=True).start()
+    looked = time.monotonic()
     try:
         while True:
+            if time.monotonic() - looked > 3:                # a workspace registered after the start (Astra: its
+                looked = time.monotonic()                    # exec.cmd said "not connected" while the connector ran)
+                for b in boxes():
+                    if b not in served:
+                        try:
+                            write_shims(b)
+                        except OSError:
+                            continue
+                        served.append(b)
+                        states.append(b / "connector.json")
+                        print(f"Also serving {b}", flush=True)
             jobs = []
             for b in served:
                 try:

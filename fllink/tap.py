@@ -107,11 +107,12 @@ UNKNOWN_LIMIT = 600             # a warning without a known end disappears after
 
 
 @contextmanager
-def busy(fl, reason: str, seconds: float | None = None, keys: bool = False):
+def busy(fl, reason: str, seconds: float | None = None, keys: bool = False, ask: bool = False):
     """While the block runs, FLLink Tap's window comes to the front and shows a large warning not to use mouse and
     keyboard, with the reason and the time left. keys=True: FLLink presses shortcuts in FL (Alt+arrow in the mixer),
     so any key the user presses lands in the same place. Yields update(reason=None, seconds=None) to change the text or
-    restart the countdown. Nested blocks show the inner one and restore the outer one afterwards."""
+    restart the countdown. Nested blocks show the inner one and restore the outer one afterwards.
+    ask=True turns it around: FLLink waits for the USER to do the step in `reason` (a blue card "Bitte in FL")."""
     global _busy
     outer = _busy
 
@@ -119,7 +120,7 @@ def busy(fl, reason: str, seconds: float | None = None, keys: bool = False):
         global _busy
         now = time.time()
         _busy = {"reason": text, "since": round(now, 1), "keys": bool(keys or (outer or {}).get("keys")),
-                 "until": round(now + secs, 1) if secs else None}
+                 "until": round(now + secs, 1) if secs else None, "ask": bool(ask)}
         status(busy=_busy)
 
     show(reason, seconds)

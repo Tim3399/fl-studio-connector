@@ -687,19 +687,21 @@ private:
 	void drawBusy (CDrawContext* dc, double t)
 	{
 		CRect card (x0 + kMargin, y0 + 178, x0 + kWidth - kMargin, y0 + kHeight - kMargin);
-		rounded (dc, card, 10, Theme::orange);
-		const CColor ink (0, 0, 0);
+		const CColor fill = busyAsk ? Theme::blue : Theme::orange;
+		rounded (dc, card, 10, fill);
+		const CColor ink = busyAsk ? CColor (255, 255, 255) : CColor (0, 0, 0);
 		CCoord left = card.left + 16, right = card.right - 16, y = card.top + 14;
 		dc->setFillColor (ink);
 		dc->drawPolygon ({CPoint (left + 14, y), CPoint (left + 28, y + 26), CPoint (left, y + 26)}, kDrawFilled);
-		dc->setFillColor (Theme::orange);
+		dc->setFillColor (fill);
 		dc->drawRect (CRect (left + 12.5, y + 8, left + 15.5, y + 18), kDrawFilled);
 		dc->drawRect (CRect (left + 12.5, y + 20, left + 15.5, y + 23), kDrawFilled);
 		dc->setFont (kSystemFont, 22, kBoldFace);
 		dc->setFontColor (ink);
-		dc->drawString ("FLLink arbeitet", CRect (left + 40, y - 2, right, y + 28), kLeftText);
+		dc->drawString (busyAsk ? "Bitte in FL" : "FLLink arbeitet", CRect (left + 40, y - 2, right, y + 28), kLeftText);
 		dc->setFont (kSystemFont, 15, kBoldFace);
-		dc->drawString (busyKeys ? "Maus und Tastatur nicht benutzen" : "FL bitte nicht bedienen",
+		dc->drawString (busyAsk ? "FLLink wartet auf diesen Schritt" :
+		                busyKeys ? "Maus und Tastatur nicht benutzen" : "FL bitte nicht bedienen",
 		                CRect (left, y + 36, right, y + 56), kLeftText);
 		dc->setFont (kSystemFont, kBody);
 		fit (dc, busyReason, CRect (left, y + 62, right, y + 80));
@@ -821,6 +823,7 @@ private:
 		busyUntil = number (busy, "until", 0.0);
 		busyKeys = field (busy, "keys") == "true";
 		busyReason = field (busy, "reason");
+		busyAsk = field (busy, "ask") == "true";
 		std::string slot = field (json, "slot");
 		slotKnown = !slot.empty ();
 		slotOk = field (slot, "ok") == "true";
@@ -861,7 +864,7 @@ private:
 	int slotVisual = 0;
 	std::string slotWhere;
 	double busySince = 0, busyUntil = 0;
-	bool busyKeys = false;
+	bool busyKeys = false, busyAsk = false;    // busyAsk: FLLink waits for the user (blue card, "Bitte in FL")
 	std::string busyReason;
 	CRect button, resetArea;
 	std::string summary, file;

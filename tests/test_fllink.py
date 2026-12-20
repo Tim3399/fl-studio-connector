@@ -392,7 +392,7 @@ def test_notes_come_with_the_stems(fake):
     (folder / "Mein Song.flp").write_bytes(flp([(768, 384, 0)], [(0, 96, 36, 0x4000)]))
     (folder / "Song.flp").write_bytes(b"not this one")
     m = fake.fl.multitrack((3, 5), tracks=["Kick"])
-    assert m.notes is None and "nicht gefunden" in m.notes_problem                                  # optional: no file, no crash
+    assert m.notes is None and "not found" in m.notes_problem                                  # optional: no file, no crash
     fake.title, fake.changed = "Mein Song.flp - FL Studio 2026", 1
     fake.fl.outbox.clear()
     env = {"fl": fake.fl}
@@ -1057,3 +1057,70 @@ def test_offline_export_waits_and_keeps_job(fake, tmp_path):
         fl.export_finish(timeout=0.3)
     from fllink.export import offline
     assert offline._job_file().is_file()
+
+
+def test_pattern_length_read_back(fake):
+    """Astra: 124 bars came back as 512 steps (32 bars) without a word. Now the cap is reported."""
+    p = fake.fl.pattern("Len", create=True)
+    assert p.length(8) == {"wanted": 8, "bars": 8.0, "steps": 128}
+    got = p.length(124)
+    assert got["bars"] == 32 and "Split" in got["warning"]
+
+
+def test_cli_output_survives_cp1252(monkeypatch):
+    """Astra: a Cyrillic/emoji file name in the answer raised UnicodeEncodeError on a cp1252 console."""
+    import io
+    raw = io.BytesIO()
+    out = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
+    monkeypatch.setattr(sys, "stdout", out)
+    cli._utf8_output()
+    print("Абракадабра 🎵 Format not recognised")
+    sys.stdout.flush()
+    assert "Format not recognised" in raw.getvalue().decode("utf-8")
+
+
+def test_connector_state_tells_stopped_from_elsewhere(tmp_path, monkeypatch):
+    """Astra: a workspace's exec.cmd said "not connected" while `fllink connect` ran for another mailbox."""
+    import time
+    from fllink import connector
+    temp, ws = tmp_path / "temp", tmp_path / "ws" / connector.WORKSPACE_BOX
+    for b in (temp, ws):
+        b.mkdir(parents=True)
+    monkeypatch.setattr(connector, "temp_mailbox", lambda: temp)
+    monkeypatch.setattr(connector, "workspaces", lambda: [tmp_path / "ws"])
+    assert connector.state(ws)["state"] == "never"
+    connector._write(ws / "connector.json", {"pid": 51616, "time": time.time() - 60})
+    assert connector.state(ws)["state"] == "stopped" and "51616" in connector.state(ws)["message"]
+    connector._write(temp / "connector.json", {"pid": 2284, "time": time.time()})
+    got = connector.state(ws)
+    assert got["state"] == "elsewhere" and got["pid"] == 2284 and "does not serve" in got["message"]
+
+
+def test_project_found_in_configured_root(fake, tmp_path, monkeypatch):
+    """Astra: "Astra Test.flp" on OneDrive was in neither FL's recent files nor FL Studio/Projects."""
+    from fllink import paths
+    monkeypatch.delenv("FLLINK_PROJECT", raising=False)
+    cloud = tmp_path / "OneDrive" / "Music" / "Astra Test"
+    cloud.mkdir(parents=True)
+    (cloud / "Astra Test.flp").write_bytes(b"FLhd")
+    fake.title = "Astra Test.flp - FL Studio 2026"
+    with pytest.raises(ValueError, match="add_project_root"):
+        fake.fl._project_file()
+    assert str(tmp_path / "OneDrive") in [str(p) for p in map(Path, fake.fl.add_project_root(tmp_path / "OneDrive"))]
+    assert fake.fl._project_file()[0] == (cloud / "Astra Test.flp").resolve()
+    (tmp_path / "OneDrive" / "Astra Test.flp").write_bytes(b"FLhd")      # a second file of the same name
+    with pytest.raises(ValueError, match="2 times"):
+        fake.fl._project_file()
+    assert paths.config()["project_roots"]
+
+
+def test_recent_files_in_utf16(tmp_path, monkeypatch):
+    from fllink import paths
+    monkeypatch.setenv("FLLINK_USER_DATA", str(tmp_path / "IL"))
+    song = tmp_path / "Songs" / "Абракадабра.flp"
+    song.parent.mkdir()
+    song.write_bytes(b"FLhd")
+    scr = tmp_path / "IL" / "FL Studio" / "Settings" / "Browser" / "Recent files.scr"
+    scr.parent.mkdir(parents=True)
+    scr.write_bytes(b"\x01\x00" + str(song).encode("utf-16-le") + b"\x00\x00")
+    assert song in paths.recent_projects()

@@ -567,10 +567,29 @@ class FL(ProjectCommands, SkillCommands):
         known = [f for f in getattr(self, "_saved", []) if f.is_file()]       # versions FLLink saved itself
         near = [d / name for d in {f.parent for f in known + recent}           # a file named in the title, next to a known one
                 for name in re.findall(r"[^\\/:*?\"<>|]+?\.flp", title, re.I) if (d / name).is_file()]
-        file = score.find_project(title, [paths.user_data() / "FL Studio" / "Projects"], known + near + recent)
+        roots = paths.project_roots()
+        names = re.findall(r"[^\\/:*?\"<>|]+?\.flp", title, re.I)
+        if names:                                           # the title names the file: every file of that name
+            hits = {f.resolve() for f in known + near + recent if f.name.lower() == names[0].lower()}
+            for root in roots:
+                if root.is_dir():
+                    hits |= {f.resolve() for f in root.rglob(names[0]) if "Backup" not in f.parts}
+            if len(hits) > 1:
+                raise ValueError(f"{names[0]} exists {len(hits)} times: {sorted(map(str, hits))}. Set FLLINK_PROJECT "
+                                 "to the open one.")
+            if hits:
+                return hits.pop(), bool(i.get("unsaved"))
+        file = score.find_project(title, roots, known + near + recent)
         if file is None:
-            raise ValueError(f"Projektdatei zu {title!r} nicht gefunden. Projekt speichern oder file='...' angeben.")
+            raise ValueError(f"Project file for {title!r} not found in FL's recent files or {[str(r) for r in roots]}. "
+                             "Add its folder once with fl.add_project_root(folder) (kept in ~/FLLink/config.json), "
+                             "or set FLLINK_PROJECT to the file.")
         return file, bool(i.get("unsaved"))
+
+    def add_project_root(self, folder) -> list[str]:
+        """Remember a folder where projects are saved (OneDrive, an external drive), so the open project is found
+        there. Kept in ~/FLLink/config.json. Returns all folders searched."""
+        return [str(r) for r in paths.add_project_root(folder)]
 
     def project_header(self) -> str:
         """One line naming the project FL has open: file, FLLink Tap's project id, unsaved changes. Every exec and
