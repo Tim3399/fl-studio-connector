@@ -1430,7 +1430,14 @@ def test_notes_armed_even_when_the_first_run_reports_an_error(fake):
     p = fl.pattern("Intro")
     fake.roll_stuck = 0
     import threading as _th
-    _th.Timer(0.05, fake.run_notes_script).start()                          # the user starts it once
+
+    def user_starts_it():                                                   # once FLLink's request is there
+        for _ in range(200):
+            if any('"id"' in f.read_text(encoding="utf-8") for f in fake.tmp.rglob("notes_request.json")):
+                fake.run_notes_script()
+                return
+            time.sleep(0.02)
+    _th.Thread(target=user_starts_it, daemon=True).start()
     with pytest.raises(FLError, match="wrong channel"):
         p.write("Voc", [("C5", 0, 1)])
     assert fl.piano_roll_status()["armed"]                                  # no second request to start it

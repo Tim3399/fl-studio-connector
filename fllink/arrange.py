@@ -252,7 +252,7 @@ class Pattern(Labelled):
         ch = self.fl.channel(channel)
         b = self.fl.bridge
         rack = b.call("ui.getVisible", 1)                  # Tim: the channel rack covered FLLink Tap's window
-        b.call("patterns.jumpToPattern", self.index)
+        self._go()
         # close and reopen the piano roll, so FL opens it for the selected channel
         b.batch([("ui.hideWindow", [3]), ("channels.selectOneChannel", [ch.index, True]), ("ui.showWindow", [3]),
                  ("ui.setFocused", [3])])
@@ -277,11 +277,29 @@ class Pattern(Labelled):
                            *[("channels.getGridBit", [ch.index, s, True]) for s in steps]])
             raise FLError(f"{e} FL reports: pattern {got[0]} (wanted {self.index}), playing {bool(got[1])}, marker "
                           f"steps {steps} set on {ch.name!r}: {[bool(x) for x in got[2:]]}.") from None
-        finally:
+        finally:                                           # TR: a marker stayed in another pattern; clear it in
+            self._go()                                     # this one, checked
             b.batch([("channels.setGridBit", [ch.index, s, 0, True]) for s in steps])
+            left = [s for s, on in zip(steps, b.batch([("channels.getGridBit", [ch.index, s, True]) for s in steps]))
+                    if on]
+            if left:
+                print(f"FLLink: marker steps {left} of {ch.name!r} in pattern {self.name!r} could not be cleared.",
+                      file=sys.stderr, flush=True)
             if not rack:                                   # FL opened it on the way: close it again
                 b.call("ui.hideWindow", 1)
         return {"notes": state["notes"], "before": state["before"]}
+
+    def _go(self) -> None:
+        """Make this pattern FL's current one, checked (TR: with the song playing a marker landed in another
+        pattern)."""
+        b = self.fl.bridge
+        for _ in range(5):
+            b.call("patterns.jumpToPattern", self.index)
+            if b.call("patterns.patternNumber") == self.index:
+                return
+            time.sleep(0.2)
+        raise FLError(f"FL did not switch to pattern {self.name!r} ({self.index}); it stays on pattern "
+                      f"{b.call('patterns.patternNumber')}. Nothing was changed. (Is the song playing in song mode?)")
 
     def _probe_steps(self, ch: int) -> list[int]:
         """Two empty steps near the end of the pattern (16th steps), where real notes are least likely."""
@@ -411,6 +429,11 @@ def run_notes_script(fl, request: dict, prompt: bool = True, focus: int | None =
         raise FLError("The piano-roll script FLLinkNotes did not run, nothing was changed. FLLink Tap asked the user "
                       f"for {fl.notes_timeout:.0f} s to start it (Piano roll > tools menu > Scripts > FLLinkNotes); "
                       "run the step again to ask once more. (The piano roll script did not run; nothing was changed.)")
+    for d in dirs:                                   # TR: the copy the script did not read stayed behind
+        try:
+            (d / "notes_request.json").write_text("{}", encoding="utf-8")
+        except OSError:
+            pass
     if state.get("error"):
         raise FLError("Piano roll script FLLinkNotes: " + state["error"])
     return state
