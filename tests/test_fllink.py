@@ -1124,3 +1124,10 @@ def test_recent_files_in_utf16(tmp_path, monkeypatch):
     scr.parent.mkdir(parents=True)
     scr.write_bytes(b"\x01\x00" + str(song).encode("utf-16-le") + b"\x00\x00")
     assert song in paths.recent_projects()
+
+
+def test_unsafe_calls_finish_in_on_idle(fake):
+    """TR: setPatternName/setPatternLength raised "Operation unsafe at current time" inside OnMidiMsg."""
+    fake.strict_idle = True
+    p = fake.fl.pattern("Len", create=True)
+    assert p.name == "Len" and p.length(8)["bars"] == 8

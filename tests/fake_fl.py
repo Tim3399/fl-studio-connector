@@ -103,6 +103,7 @@ class Fake:
         self.vol, self.pan = {}, {}
         self.mutes, self.solos, self.eq, self.routes = set(), set(), {}, {(2, 3): 0.5, (1, 0): .8, (2, 0): .8, (3, 0): .8}
         self.fx = {0: {}, 2: {0: Plugin("Fruity Limiter")}}
+        self.strict_idle = self.in_idle = False
         self.plen = {}                                   # pattern lengths in steps; FL caps at 512 (32 bars), as seen live
         self.slots, self.modern, self.play_time = 25, modern, 0
         self.fx_off, self.passes, self.title, self.changed = set(), [], 'FL Studio 2026', 0
@@ -164,10 +165,21 @@ class Fake:
             setChannelName=lambda c, n, g: f.chan.__setitem__(c, n), getChannelColor=cc["get"], setChannelColor=cc["set"],
             setTargetFxTrack=target, selectOneChannel=lambda c, g: setattr(f, "selected", c),
             setGridBit=lambda i, n, v, g: (steps(i).add if v else steps(i).discard)(n), getGridBit=lambda i, n, g: n in steps(i))
-        def pat_name(i, n): f.pats.__setitem__(i, n) if n else f.pats.pop(i, None)
+        def idle_only():                                 # FL 2026 on Windows: refused while it handles MIDI
+            if f.strict_idle and not f.in_idle:
+                raise RuntimeError("Operation unsafe at current time")
+
+        def pat_name(i, n):
+            idle_only()
+            f.pats.__setitem__(i, n) if n else f.pats.pop(i, None)
+
+        def pat_len(i, n):
+            idle_only()
+            f.log.append(("length", i, n))
+            f.plen[i] = min(n, 512)
         mod("patterns", patternMax=lambda: 999, patternNumber=lambda: f.pattern, getPatternName=lambda i: f.pats.get(i, f"Pattern {i}"),
             setPatternName=pat_name, isPatternDefault=lambda i: i != 2, getPatternColor=cp["get"], setPatternColor=cp["set"],
-            jumpToPattern=lambda i: setattr(f, "pattern", i), setPatternLength=lambda i, n: (f.log.append(("length", i, n)), f.plen.__setitem__(i, min(n, 512))),
+            jumpToPattern=lambda i: setattr(f, "pattern", i), setPatternLength=pat_len,
             getPatternLength=lambda i: f.plen.get(i, 16), clearPattern=lambda i: f.log.append("DIALOG"))
         mod("playlist", trackCount=lambda: 500, getTrackName=lambda i: f.pl.get(i, f"Track {i}"), setTrackName=lambda i, n: f.pl.__setitem__(i, n),
             getTrackColor=cl["get"], setTrackColor=cl["set"], muteTrack=lambda i, v: f.log.append(("plmute", i, v)), soloTrack=lambda i, v: f.log.append(("plsolo", i, v)))
@@ -232,6 +244,11 @@ class Fake:
 
     def wake(self):
         self.ns["OnMidiMsg"](types.SimpleNamespace(status=0xBF, data1=119, data2=127, handled=False))
+        self.in_idle = True                              # FL calls OnIdle right after
+        try:
+            self.ns["OnIdle"]()
+        finally:
+            self.in_idle = False
         todo, self.later = self.later, []
         for fn in todo:
             fn()

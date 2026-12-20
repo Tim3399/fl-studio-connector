@@ -26,7 +26,7 @@ try:
 except ImportError:
     ilmcp = None
 
-VERSION = 5
+VERSION = 6
 BASE = r"@@BASE@@"          # filled in by `fllink install`
 WAKE_STATUS = 0xBF          # CC on MIDI channel 16
 WAKE_CC = 119
@@ -38,6 +38,7 @@ _UI_ALLOWED = ("launchAudioEditor", "setFocused", "getFocused", "setHintMsg", "s
 _BLOCKED = ("transport.record", "transport.globalTransport", "general.processRECEvent",
             "general.restoreUndo", "general.restoreUndoLevel", "patterns.clearPattern")
 _last_id = None
+_pending = None                              # (id, results so far, ops left) to finish in OnIdle
 _session = ""
 
 
@@ -211,17 +212,43 @@ def _resolve(name):
     raise ValueError("not allowed: " + name)
 
 
-def _run(ops):
-    results = []
-    for name, args in ops:
+def _run(ops, results=None):
+    """Run the calls in order. Returns (results, ops left): FL 2026 refuses some calls (pattern name and length)
+    while it handles a MIDI message ("Operation unsafe at current time"); those and the rest go on in OnIdle."""
+    results = results if results is not None else []
+    for n, (name, args) in enumerate(ops):
         try:
             value = _resolve(name)(*args)
             json.dumps(value)
             results.append({"ok": True, "v": value})
         except Exception as e:
+            if "unsafe" in str(e).lower() and not _in_idle:
+                return results, ops[n:]
             results.append({"ok": False, "e": "%s: %s: %s" % (name, type(e).__name__, e)})
             break                            # later calls may rely on this one
-    return results
+    return results, []
+
+
+_in_idle = False
+
+
+def _answer(cmd_id, results):
+    with open(BASE + "/response.json", "w", encoding="utf-8") as f:
+        f.write(json.dumps({"id": cmd_id, "results": results}))
+
+
+def OnIdle():
+    global _pending, _in_idle
+    if _pending is None:
+        return
+    cmd_id, results, ops = _pending
+    _pending = None
+    _in_idle = True
+    try:
+        results, _ = _run(ops, results)
+    finally:
+        _in_idle = False
+    _answer(cmd_id, results)
 
 
 def OnInit():
@@ -231,7 +258,7 @@ def OnInit():
 
 
 def OnMidiMsg(event):
-    global _last_id
+    global _last_id, _pending
     if event.status != WAKE_STATUS or event.data1 != WAKE_CC:
         return
     event.handled = True
@@ -245,6 +272,8 @@ def OnMidiMsg(event):
     if cmd.get("id") == _last_id:
         return                               # repeated wake-up: never run a command twice
     _last_id = cmd.get("id")
-    body = json.dumps({"id": _last_id, "results": _run(cmd.get("ops", []))})
-    with open(BASE + "/response.json", "w", encoding="utf-8") as f:
-        f.write(body)
+    results, left = _run(cmd.get("ops", []))
+    if left:
+        _pending = (_last_id, results, left)  # OnIdle answers
+        return
+    _answer(_last_id, results)
