@@ -625,8 +625,13 @@ def test_sandbox_goes_through_the_connector(fake, monkeypatch, capsys):
     assert beat.is_file() and '"time"' in beat.read_text()
     import json
     import time as _time
+    state: dict = {}
     for _ in range(40):                                                      # the job status, rewritten every second
-        state = json.loads(beat.read_text(encoding="utf-8"))
+        try:
+            state = json.loads(beat.read_text(encoding="utf-8"))
+        except (OSError, ValueError):                # Windows: the file is being replaced (sharing violation)
+            _time.sleep(0.1)
+            continue
         if state.get("done", 0) >= 2:
             break
         _time.sleep(0.1)
