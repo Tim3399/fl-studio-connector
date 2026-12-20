@@ -152,8 +152,12 @@ def needed() -> bool:
     return sandboxed()
 
 
-NOT_RUNNING = ("FLLink is not connected. Start FL Studio, then run `fllink connect` in a terminal outside this app "
-               "and leave it open. (Inside this sandbox FLLink cannot reach FL by itself.)")
+# No "ask the user" (Tim): FLLink Tap starts the connector by itself while FL runs (it checks every 10 s), and the
+# shims wait 30 s for it, so this is only left when FL Studio with FLLink Tap is not running at all.
+NOT_RUNNING = ("FLLink is not connected: no FLLink connector answered within 30 s, so nothing ran. FLLink Tap starts "
+               "the connector by itself while FL Studio runs with FLLink Tap on the master, so FL Studio is not "
+               "running here, or its master has no FLLink Tap. Running the script again retries.")
+WAIT_START = 30.0               # how long a job waits for a connector that FLLink Tap is starting
 
 # The mailbox protocol is plain files, so a sandbox without Python (Codex on Windows) can use it with the shell:
 #   jobs/<id>.py     the script; written as <id>.tmp and renamed. Optional first lines "# purpose: ..." and "# source: ..."
@@ -179,7 +183,7 @@ while :; do
   if [ $n -ge 100 ]; then
     n=0; now=$(cat "$box/connector.json" 2>/dev/null)
     if [ -z "$now" ] || [ "$now" = "$last" ]; then miss=$((miss + 1)); else miss=0; last=$now; fi
-    if [ $miss -ge 2 ]; then rm -f "$box/jobs/$id.py"; printf '%s\n' '@@NOT_RUNNING@@'; exit 2; fi
+    if [ $miss -ge 12 ]; then rm -f "$box/jobs/$id.py"; printf '%s\n' '@@NOT_RUNNING@@'; exit 2; fi
   fi
   sleep 0.025
 done
@@ -210,7 +214,7 @@ while ($true) {
   if ((Get-Date) -ge $next) {
     $now = Beat
     if (-not $now -or $now -eq $last) { $miss++ } else { $miss = 0; $last = $now }
-    if ($miss -ge 2) {
+    if ($miss -ge 12) {
       Remove-Item -LiteralPath (Join-Path $box "jobs\$id.py") -ErrorAction SilentlyContinue
       Write-Output '@@NOT_RUNNING@@'; exit 2
     }
@@ -253,7 +257,12 @@ def submit(code: str, purpose: str = "", source: str = "exec", timeout: float | 
     """Hand a script to the connector and wait for its answer, the same way the shell shims do. Waits as long as the
     connector is alive, because a recording of the whole song takes as long as the song."""
     box = mailbox()
-    if not running():
+    end = time.monotonic() + WAIT_START
+    alive = running()
+    while not alive and time.monotonic() < end:         # FLLink Tap may be starting it right now
+        time.sleep(0.5)
+        alive = running()
+    if not alive:
         return state(box)["message"], False
     job = uuid.uuid4().hex
     head = (f"# purpose: {purpose}\n" if purpose else "") + f"# source: {source}\n"

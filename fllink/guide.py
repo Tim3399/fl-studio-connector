@@ -27,8 +27,8 @@ this AGENTS.md (its .fllink folder is your mailbox; your sandbox may always writ
   & "$env:TEMP\\fllink\\exec.cmd". Some sandboxes give every command its own temp folder; then use .fllink.
   Where Python and FLLink are on PATH:  fllink exec script.py    (does the same)
   These work inside sandboxes (ChatGPT desktop, Codex) and need no Python there. Exit code 0 ok, 1 error,
-  2 "not connected": then ask the user to start FL Studio and `fllink connect`. If exec.sh / exec.cmd is missing,
-  the connector has not run yet on this computer.
+  2 "not connected": FL Studio with FLLink Tap is not running (FLLink Tap starts the connector by itself; a job
+  waits 30 s for it). If exec.sh / exec.cmd is missing, the connector has not run yet on this computer.
   Optional first line "# purpose: <one sentence>": it goes into the project's change log.
   MCP clients: the tool run_python(purpose, code) does the same.
 Every answer starts with "[FL project: <file> · id <FLLink Tap's project id> · unsaved changes]": check it is the

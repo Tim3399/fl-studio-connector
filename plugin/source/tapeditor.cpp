@@ -289,6 +289,27 @@ static double now ()
 	return duration<double> (system_clock::now ().time_since_epoch ()).count ();
 }
 
+bool keepConnectorRunning ()
+{
+	double t = now ();
+	if (t - number (readFile (connectorFile ()), "time", 0.0) < 10.0)
+		return false;                                              // it runs
+	if (readFile (fllinkDir () / "tap" / "settings.json").find ("\"start_connector\": false") != std::string::npos)
+		return false;
+	std::filesystem::path mark = fllinkDir () / "tap" / "autostart.txt";
+	if (t - number ("{\"t\": " + readFile (mark) + "}", "t", 0.0) < 60.0)
+		return false;                                              // another tap (or this one) just tried
+	std::error_code ec;
+	if (!std::filesystem::exists (launcherFile (), ec))
+		return false;                                              // FLLink was never installed for this user
+	std::filesystem::create_directories (mark.parent_path (), ec);
+	{
+		std::ofstream f (mark, std::ios::binary | std::ios::trunc);
+		f << std::fixed << t;
+	}
+	return startConnector ();
+}
+
 // ---- look: one dark theme, Apple system colors (dark appearance) from the Human Interface Guidelines ----
 // https://developer.apple.com/design/human-interface-guidelines/color (system colors, gray (6)/(5)/(4) dark).
 // Contrast against the background (WCAG, as the HIG asks): label 17:1, secondary label 5.9:1, every status color

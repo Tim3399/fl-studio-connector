@@ -104,12 +104,15 @@ def apply(form=None):
         found = []
         for m in probe:
             t, key = (m["time"], m["number"]) if isinstance(m, dict) else (m, None)
-            hit = [i for i in range(flp.score.noteCount) if flp.score.getNote(i).time == t and i not in found
+            grid = m.get("grid", t) if isinstance(m, dict) else t   # TR: the step shift may not show as note time
+            hit = [i for i in range(flp.score.noteCount) if flp.score.getNote(i).time in (t, grid) and i not in found
                    and (key is None or flp.score.getNote(i).number == key)]
             if len(hit) != 1:
+                near = [(flp.score.getNote(i).time, flp.score.getNote(i).number) for i in range(flp.score.noteCount)
+                        if abs(flp.score.getNote(i).time - grid) <= flp.score.PPQ // 4][:8]
                 state["error"] = ("wrong channel: the piano roll does not show the channel FLLink selected (marker "
-                                  "note at tick %d %s). Nothing was changed." % (t, "missing" if not hit else
-                                                                                   "not unique"))
+                                  "note pitch %s at tick %d or %d %s; notes near it (tick, pitch): %s). Nothing was "
+                                  "changed." % (key, t, grid, "missing" if not hit else "not unique", near))
                 say(state["error"])
                 write_state(folder, state)
                 return

@@ -165,6 +165,16 @@ public:
 		events.allocate (1 << 14);
 		running = true;
 		writer = std::thread ([this] { writeLoop (); });
+		// Tim: starting the connector is never the user's task. While FL runs with a tap, a missing connector is
+		// started (first check after FL had 15 s to settle, then every 10 s).
+		keeper = std::thread ([this] {
+			for (int k = 0; running; ++k)
+			{
+				std::this_thread::sleep_for (std::chrono::milliseconds (250));
+				if (k >= 60 && k % 40 == 0)
+					keepConnectorRunning ();
+			}
+		});
 		return kResultOk;
 	}
 
@@ -173,6 +183,8 @@ public:
 		running = false;
 		if (writer.joinable ())
 			writer.join ();
+		if (keeper.joinable ())
+			keeper.join ();
 		return SingleComponentEffect::terminate ();
 	}
 
@@ -532,7 +544,7 @@ private:
 	TapState ui;
 	Ring<float> audio;
 	Ring<Event> events;
-	std::thread writer;
+	std::thread writer, keeper;
 	std::atomic<bool> running {false}, overflow {false};
 	bool recording = false, offlineArmed = false, offlineTake = false;
 	int32 offlineFlag = 0;

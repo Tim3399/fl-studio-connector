@@ -14,7 +14,9 @@ from .platforms import current as platform
 
 BROWSER, RACK = 4, 1                    # ui.showWindow numbers
 FOLDER = -100                           # getFocusedNodeFileType: folders and collections are <= -100
-NEXT, PREV, TAB_RIGHT = 41, 40, 43
+NEXT, PREV = 41, 40
+# Never ui.navigateBrowserTabs: it cycles through ALL tabs, Starred and Tags included, and there is no call to read the
+# current tab, so the view cannot be restored (Tim, live c7fa201: the browser ended up in Starred and found nothing).
 
 
 def _plain(text: str) -> str:
@@ -48,15 +50,14 @@ class Browser:
 
     def listing(self, timeout: float = 120) -> None:
         """Make sure the browser lists items. TR: after loading a plug-in it showed the TAGS/favourites view with an
-        empty list, answered ('', -1) and no tab switch got it out. FLLink tries itself (focus, a step, the tabs);
-        if that fails FLLink Tap asks the user and FLLink waits until the browser lists items again."""
+        empty list and answered ('', -1). FLLink tries itself (focus, a step down); if that fails FLLink Tap asks
+        the user and FLLink waits until the browser lists items again. It never switches tabs (see NEXT above)."""
         b = self.fl.bridge
         self.focus()
         if self.selected() != ("", -1):
             return
-        for op in (("ui.navigateBrowser", NEXT, False), ("ui.navigateBrowserTabs", 0), ("ui.navigateBrowser", NEXT, False),
-                   *[("ui.navigateBrowserTabs", TAB_RIGHT), ("ui.navigateBrowser", NEXT, False)] * 6):
-            b.call(*op)
+        for _ in range(3):
+            b.call("ui.navigateBrowser", NEXT, False)
             if self.selected() != ("", -1):
                 return
         from . import tap
@@ -95,7 +96,8 @@ class Browser:
         last = None
         for _ in range(hits):
             now = self.selected()
-            if _same(now[0], name) and (parent is None or _plain(self.folder_of() or "") == _plain(parent)):
+            if (_same(now[0], name) and not (now[1] is not None and now[1] <= FOLDER)   # TR: a folder named
+                    and (parent is None or _plain(self.folder_of() or "") == _plain(parent))):  # "3x Osc" matched
                 return now
             if now == last and now[0]:                           # F3 does not move any more: no more results
                 break
@@ -124,37 +126,24 @@ class Browser:
         parent, name = _split(item)
         b = self.fl.bridge
         self.listing()
-        walked, tabs = 0, 0
+        walked, seen, folder, same = 0, [], None, 0
         while walked < max_steps:
-            if self.selected() == ("", -1):                       # Astra: an empty tab answers ('', -1)
-                if tabs >= 8:
-                    break
-                b.call("ui.navigateBrowserTabs", TAB_RIGHT)
-                tabs += 1
-                b.call("ui.navigateBrowser", NEXT, True)
-                continue
-            seen, folder, same = [], None, 0
-            while walked < max_steps:
-                ops = []
-                for _ in range(step):
-                    ops += [("ui.navigateBrowser", [NEXT, True]), ("ui.getFocusedNodeCaption", []),
-                            ("ui.getFocusedNodeFileType", [])]
-                got = b.batch(ops)
-                rows = [(got[3 * k + 1] or "", got[3 * k + 2]) for k in range(step)]
-                walked += step
-                for k, (cap, kind) in enumerate(rows):
-                    if kind is not None and kind <= FOLDER:
-                        folder = cap
-                    elif _same(cap, name) and (parent is None or (folder or "").lower() == parent.lower()):
-                        return self._back_to(name, step - 1 - k)
-                    same = same + 1 if seen and seen[-1] == cap else 0
-                    seen.append(cap)
-                if same >= step:                                  # the end of the list: nothing moves any more
-                    break
-            if tabs >= 8:
+            ops = []
+            for _ in range(step):
+                ops += [("ui.navigateBrowser", [NEXT, True]), ("ui.getFocusedNodeCaption", []),
+                        ("ui.getFocusedNodeFileType", [])]
+            got = b.batch(ops)
+            rows = [(got[3 * k + 1] or "", got[3 * k + 2]) for k in range(step)]
+            walked += step
+            for k, (cap, kind) in enumerate(rows):
+                if kind is not None and kind <= FOLDER:
+                    folder = cap
+                elif _same(cap, name) and (parent is None or (folder or "").lower() == parent.lower()):
+                    return self._back_to(name, step - 1 - k)
+                same = same + 1 if seen and seen[-1] == cap else 0
+                seen.append(cap)
+            if same >= step:                                      # the end of the list: nothing moves any more
                 break
-            b.call("ui.navigateBrowserTabs", TAB_RIGHT)
-            tabs += 1
         raise FLError(f"{item!r} not found in FL's browser ({walked} items looked at). Check the name, or give the "
                       "folder too, e.g. 'Kicks/22in Kick.wav'.")
 
@@ -209,7 +198,7 @@ def ensure_channel(fl, name: str, item: str, source=None, tries: int = 3, settle
         try:
             caption = load_into(fl, new, item, browser, cloned)
         except FLError as e:
-            raise FLError(f"{e} The clone {cloned[new][0]!r} is left (delete it or use it).") from None
+            raise FLError(f"{e} {_drop_clone(fl, rows, cloned, new)}") from None
         b.call("channels.setChannelName", new, name, True)
     return {"index": new, "name": b.call("channels.getChannelName", new, True), "created": True, "loaded": caption}
 
@@ -247,9 +236,24 @@ def load_into(fl, index: int, item: str, browser: Browser | None = None, rows: l
     b.call("channels.showEditor", index, 0, True)
     browser.focus()                                               # TR: after Enter the browser answered ('', -1)
     platform.press_escape()                                       # end the search, the browser lists everything again
-    if changed != [index] and not (changed == [] and not must_change):
+    if not changed and must_change:
+        raise FLError(f"Enter did not load {caption!r} into channel {index} (the channel list did not change).")
+    if changed and changed != [index]:
         what = ", ".join(f"{i} {rows[i][0] if i < len(rows) else '-'!r} -> "
-                         f"{after[i][0] if i < len(after) else '-'!r}" for i in changed) or "nothing"
+                         f"{after[i][0] if i < len(after) else '-'!r}" for i in changed)
         raise FLError(f"Enter changed {what}, not only channel {index}. Stopped: check the channel rack "
                       "(Ctrl+Z in FL undoes it).")
     return caption
+
+
+def _drop_clone(fl, rows: list, cloned: list, new: int) -> str:
+    """Remove the clone again after a failed load (TR: it was left behind). FL's API cannot delete a channel, so one
+    step of FL's undo, checked: afterwards the list must be the one before the clone, else redo."""
+    if _channels(fl) != cloned:
+        return f"The channel list changed after the clone; nothing was undone (the clone is channel {new})."
+    fl.bridge.call("general.undoUp")
+    time.sleep(0.3)
+    if _channels(fl) == rows:
+        return "The clone was removed again (one undo step); the channel rack is as before."
+    fl.bridge.call("general.undoDown")
+    return f"Undo did not remove the clone, so it was redone; the empty clone {cloned[new][0]!r} is left."

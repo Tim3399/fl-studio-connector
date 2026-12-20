@@ -266,7 +266,7 @@ class Pattern(Labelled):
             ops += [("channels.setStepParameterByIndex", [ch.index, self.index, s, 0, p, True]),
                     ("channels.setStepParameterByIndex", [ch.index, self.index, s, 7, sh, True])]
         b.batch(ops)
-        probe = [{"time": s * ppq // 4 + sh, "number": p} for s, p, sh in zip(steps, pitches, shifts)]
+        probe = [{"time": s * ppq // 4 + sh, "grid": s * ppq // 4, "number": p} for s, p, sh in zip(steps, pitches, shifts)]
         try:
             state = run_notes_script(self.fl, {**request, "probe": probe}, focus=3)
         finally:

@@ -135,4 +135,8 @@ private:
 // Returns an IPlugView for the given edit controller (the plug-in itself).
 Steinberg::IPlugView* createEditor (void* controller, TapState* state);
 
+// Starts FLLink's connector when it has no heartbeat, the launcher exists and settings.json does not say
+// "start_connector": false. At most once a minute across all taps (tap/autostart.txt). Called from a plug-in thread.
+bool keepConnectorRunning ();
+
 } // namespace FLLink

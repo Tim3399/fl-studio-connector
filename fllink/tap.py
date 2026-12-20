@@ -73,12 +73,14 @@ def _settings_path() -> Path:
 
 
 def settings() -> dict:
-    """The plug-in window's settings: {"open_on_job": bool} (default True)."""
+    """The plug-in's settings: {"open_on_job": bool, "start_connector": bool} (both default True). start_connector:
+    FLLink Tap starts the connector by itself while FL runs and none answers."""
     try:
         data = json.loads(_settings_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
-    return {"open_on_job": bool(data.get("open_on_job", True))}
+    return {"open_on_job": bool(data.get("open_on_job", True)),
+            "start_connector": bool(data.get("start_connector", True))}
 
 
 def set_open_on_job(on: bool) -> dict:

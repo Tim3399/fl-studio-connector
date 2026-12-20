@@ -21,6 +21,8 @@ def fake(request, tmp_path, monkeypatch):
     monkeypatch.setenv("FLLINK_USER_DATA", str(tmp_path / "user"))
     monkeypatch.setenv("FLLINK_SESSION", str(tmp_path / "session"))
     monkeypatch.setenv("FLLINK_MAILBOX", str(tmp_path / "mailbox"))
+    from fllink import connector as _connector
+    monkeypatch.setattr(_connector, "WAIT_START", 0.2)       # no FLLink Tap here that could start a connector
     (tmp_path / "user").mkdir()
     db = tmp_path / "user" / "FL Studio" / "Presets" / "Plugin database"
     for rel in ("Installed/Effects/VST3/My VST.fst", "Installed/Generators/VST3/Synth.fst",
@@ -625,7 +627,7 @@ def test_sandbox_goes_through_the_connector(fake, serving, monkeypatch, capsys):
     monkeypatch.setattr("sys.stdin", _io.StringIO("fl.track('Vocals').mute()"))
     with pytest.raises(SystemExit):
         cli.main(["exec"])
-    assert "fllink connect" in capsys.readouterr().out and fake.mutes == set()
+    assert "not connected" in capsys.readouterr().out and fake.mutes == set()
 
     serving()
     for _ in range(200):
@@ -1010,7 +1012,7 @@ def test_submit_gives_up_after_stale(tmp_path, monkeypatch):
 
 def test_shims_need_two_missed_beats():
     from fllink import connector
-    assert "miss -ge 2" in connector.SH and "$miss -ge 2" in connector.PS1
+    assert "miss -ge 12" in connector.SH and "$miss -ge 12" in connector.PS1
 
 
 def test_tap_window_opens_when_work_starts(fake, monkeypatch):
@@ -1029,9 +1031,9 @@ def test_tap_window_opens_when_work_starts(fake, monkeypatch):
     tap.on_job_end(t)
     assert not tap.on_job_start(f.fl, t + 5)                # still working: no second pop-up
     assert tap.on_job_start(f.fl, t + tap.IDLE + 1) and opened() == 2     # after a quiet spell: again
-    assert f.fl.tap_window(open_on_job=False) == {"open_on_job": False}
+    assert f.fl.tap_window(open_on_job=False)["open_on_job"] is False
     assert not tap.on_job_start(f.fl, t + 999) and opened() == 2
-    assert f.fl.tap_window(open_on_job=True) == {"open_on_job": True, "slot": last}
+    assert f.fl.tap_window(open_on_job=True) == {"open_on_job": True, "start_connector": True, "slot": last}
     assert opened() == 3
     f.fx[0] = {}                                            # no tap: nothing to open, no error
     assert not tap.on_job_start(f.fl, t + 999)
@@ -1297,12 +1299,12 @@ def test_markers_are_not_fooled_by_real_notes(fake):
     p = fl.pattern("Intro")
     fake.run_notes_script()
     (fl.bridge.folder / "notes_armed.txt").write_text(fl.info()["session"])
-    p.write("808", [(n, b / 4, .25) for n in range(0, 13) for b in range(16)])  # every tick, every low pitch
+    p.write("808", [(n, b / 4, .25) for n in range(36, 52) for b in range(16)])  # dense drums on every 16th
     fake.roll_stuck = 0                                                      # the piano roll shows 808, not Voc
     with pytest.raises(FLError, match="wrong channel"):
         p.write("Voc", [("C5", 0, 1)])
     fake.roll_stuck = None
-    assert len(p.read("808")) == 13 * 16 and p.read("Voc") == []
+    assert len(p.read("808")) == 16 * 16 and p.read("Voc") == []
     fake.steps[(fake.pattern, 1)] = set(range(15))                           # Voc: one free step only
     with pytest.raises(FLError, match="no two free steps"):
         p.write("Voc", [("C5", 0, 1)])
@@ -1386,6 +1388,17 @@ def test_browser_empty_view_asks_the_user(rack, monkeypatch):
     monkeypatch.setattr("fllink.browser.time.sleep", lambda s: None)
     rack.fl.browser.listing(timeout=5)
     assert cards and cards[-1][1] is True and "click 'All'" in cards[-1][0]
+
+
+def test_ensure_channel_removes_the_clone_when_enter_loads_nothing(rack):
+    """TR: Enter loaded nothing ("3x Osc" matched a folder), the clone stayed, the message said 'changed nothing, not
+    only'. Folders never match now, and a failed load takes the clone back with one checked undo step."""
+    rack.browser.insert(2, ("3x Osc", -100))                                     # a folder of the same name first
+    assert rack.fl.ensure_channel("Bass", "3x Osc")["loaded"] == "3x Osc.fst"
+    rack.enter_hits = "nothing"
+    with pytest.raises(FLError, match=r"did not load 'FLEX\.fst'.*clone was removed again"):
+        rack.fl.ensure_channel("Lead", "FLEX")
+    assert rack.chan == ["808", "Voc", "Bass"]
 
 
 def test_ensure_channel_unknown_item_changes_nothing(rack):

@@ -166,7 +166,8 @@ class Fake:
         def steps(i): return f.steps.setdefault((f.pattern, i), set())
 
         mod("midi", __file__=str(f.tmp / "FL" / "Shared" / "Python" / "Lib" / "midi.py"), FPT_Save=92, FPT_SaveNew=93)
-        mod("general", getProjectTitle=lambda: "Mein: Song", getChangedFlag=lambda: f.changed, getVersion=lambda: 45, getRecPPB=lambda: 384, getRecPPQ=lambda: 96)
+        mod("general", getProjectTitle=lambda: "Mein: Song", getChangedFlag=lambda: f.changed, getVersion=lambda: 45, getRecPPB=lambda: 384, getRecPPQ=lambda: 96,
+            undoUp=lambda: f.undo_up(), undoDown=lambda: f.log.append("redo"))
         def target(c, t, g): f.targets[c] = t; f.log.append(("link", c, t))
         mod("channels", channelCount=lambda g: len(f.chan), getTargetFxTrack=lambda c, g: f.targets[c], getChannelName=lambda c, g: f.chan[c],
             setChannelName=lambda c, n, g: f.chan.__setitem__(c, n), getChannelColor=cc["get"], setChannelColor=cc["set"],
@@ -202,6 +203,8 @@ class Fake:
 
         def enter():                                     # FL: the selected channel becomes the browser item
             cap, kind = f.browser[f.cursor]
+            if f.enter_hits == "nothing":
+                return
             c = f.selected if f.enter_hits is None else f.enter_hits
             f.chan[c] = cap.rsplit(".", 1)[0]
             f.ctypes[c] = 0 if kind == 7 else 2
@@ -347,12 +350,19 @@ class Fake:
             self.cursor = later[0]
         return True
 
+    def undo_up(self):
+        if getattr(self, "undo", None):
+            self.chan[:], self.ctypes[:], self.targets[:] = self.undo
+            self.undo = None
+        return 0
+
     def clone(self):
         """Alt+C in the channel rack: a copy of the selected channel right after it."""
         if self.clone_fails:
             self.clone_fails -= 1
             return True
         c = self.selected
+        self.undo = (list(self.chan), list(self.ctypes), list(self.targets))
         self.chan.insert(c + 1, self.chan[c] + " #2")
         self.ctypes.insert(c + 1, self.ctypes[c])
         self.targets.insert(c + 1, self.targets[c])
