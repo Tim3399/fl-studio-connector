@@ -158,7 +158,7 @@ def press_browser_search(text: str) -> bool:
         vk, mods = code & 0xFF, (code >> 8) & 0xFF
         held = [k for bit, k in ((1, _SHIFT), (2, _CTRL), (4, _ALT)) if mods & bit]
         keys += [(k, 0) for k in held] + [(vk, 0), (vk, 2)] + [(k, 2) for k in reversed(held)]
-    return _keys(keys + [(_ENTER, 0), (_ENTER, 2)])
+    return _keys([*keys, (_ENTER, 0), (_ENTER, 2)])
 
 
 def press_next_search_hit() -> bool:

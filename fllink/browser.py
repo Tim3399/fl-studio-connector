@@ -109,7 +109,8 @@ class Browser:
         """The folder the selected item is in: step up to the nearest folder line, then back down."""
         b = self.fl.bridge
         up, found = 0, None
-        for up in range(1, most + 1):
+        while up < most:
+            up += 1
             b.call("ui.navigateBrowser", PREV, False)
             cap, kind = self.selected()
             if kind is not None and kind <= FOLDER:
