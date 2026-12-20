@@ -1,0 +1,157 @@
+"""FL's browser and new channels from it.
+
+FL's script API cannot create a channel or load a plug-in, sample or preset file. What works (Astra, live on Windows,
+FL 2026, 20 Dec 2026): clone a channel with Alt+C, select the clone, show its editor, find the item in FL's browser
+and press Enter there; FL replaces the selected channel with the item. Enter once hit another channel, so every step
+is checked: the whole channel list before and after, and FLLink stops at the first channel that changed by mistake.
+"""
+from __future__ import annotations
+
+import time
+
+from .bridge import FLError
+from .platforms import current as platform
+
+BROWSER, RACK = 4, 1                    # ui.showWindow numbers
+FOLDER = -100                           # getFocusedNodeFileType: folders and collections are <= -100
+NEXT, PREV, TAB_RIGHT = 41, 40, 43
+
+
+def _same(caption: str, name: str) -> bool:
+    a, b = caption.strip().lower(), name.strip().lower()
+    return a == b or a.rsplit(".", 1)[0] == b
+
+
+class Browser:
+    """fl.browser: read and walk FL's browser."""
+
+    def __init__(self, fl):
+        self.fl = fl
+
+    def selected(self) -> tuple[str, int]:
+        """(caption, file type) of the item selected in FL's browser; ("", -1) when nothing is."""
+        got = self.fl.bridge.batch([("ui.getFocusedNodeCaption", []), ("ui.getFocusedNodeFileType", [])])
+        return got[0] or "", got[1]
+
+    def focus(self) -> None:
+        self.fl.bridge.batch([("ui.showWindow", [BROWSER]), ("ui.setFocused", [BROWSER])])
+
+    def find(self, item: str, max_steps: int = 5000, step: int = 40) -> tuple[str, int]:
+        """Walk the browser (opening folders on the way) until `item` is selected: a name ("FLEX", "22in Kick.wav")
+        or a path whose last folder must match too ("Kicks/22in Kick.wav"). Tries the other browser tabs when the
+        current one has nothing. Returns (caption, file type); FLError if it is not found."""
+        *folders, name = [p for p in item.replace("\\", "/").split("/") if p]
+        parent = folders[-1] if folders else None
+        b = self.fl.bridge
+        self.focus()
+        walked, tabs = 0, 0
+        while walked < max_steps:
+            if self.selected() == ("", -1):                       # Astra: an empty tab answers ('', -1)
+                if tabs >= 8:
+                    break
+                b.call("ui.navigateBrowserTabs", TAB_RIGHT)
+                tabs += 1
+                b.call("ui.navigateBrowser", NEXT, True)
+                continue
+            seen, folder, same = [], None, 0
+            while walked < max_steps:
+                ops = []
+                for _ in range(step):
+                    ops += [("ui.navigateBrowser", [NEXT, True]), ("ui.getFocusedNodeCaption", []),
+                            ("ui.getFocusedNodeFileType", [])]
+                got = b.batch(ops)
+                rows = [(got[3 * k + 1] or "", got[3 * k + 2]) for k in range(step)]
+                walked += step
+                for k, (cap, kind) in enumerate(rows):
+                    if kind is not None and kind <= FOLDER:
+                        folder = cap
+                    elif _same(cap, name) and (parent is None or (folder or "").lower() == parent.lower()):
+                        return self._back_to(name, step - 1 - k)
+                    same = same + 1 if seen and seen[-1] == cap else 0
+                    seen.append(cap)
+                if same >= step:                                  # the end of the list: nothing moves any more
+                    break
+            if tabs >= 8:
+                break
+            b.call("ui.navigateBrowserTabs", TAB_RIGHT)
+            tabs += 1
+        raise FLError(f"{item!r} not found in FL's browser ({walked} items looked at). Check the name, or give the "
+                      "folder too, e.g. 'Kicks/22in Kick.wav'.")
+
+
+    def _back_to(self, name: str, most: int) -> tuple[str, int]:
+        """The batch walked on past the item (or stopped at the end of the list): step back until it is selected."""
+        for _ in range(most + 1):
+            now = self.selected()
+            if _same(now[0], name):
+                return now
+            self.fl.bridge.call("ui.navigateBrowser", PREV, False)
+        raise FLError(f"Found {name!r} in FL's browser but could not get back to it (now {self.selected()[0]!r}).")
+
+
+def _channels(fl) -> list[tuple[str, int]]:
+    b = fl.bridge
+    n = b.call("channels.channelCount", True)
+    got = b.batch([op for c in range(n) for op in (("channels.getChannelName", [c, True]),
+                                                    ("channels.getChannelType", [c, True]))])
+    return [(got[2 * c], got[2 * c + 1]) for c in range(n)]
+
+
+def ensure_channel(fl, name: str, item: str, source=None, tries: int = 3, settle: float = 0.45) -> dict:
+    """The channel `name`, created if missing: clone a channel (source, default the last one) with Alt+C, load `item`
+    from FL's browser into the clone with Enter, check that only the clone changed, and name it. `item` as for
+    Browser.find ("3x Osc", "FLEX", "Kicks/22in Kick.wav"). Returns {"index", "name", "created", "loaded"}."""
+    b = fl.bridge
+    rows = _channels(fl)
+    for i, (n, _) in enumerate(rows):
+        if n.lower() == name.lower():
+            return {"index": i, "name": n, "created": False, "loaded": None}
+    browser = Browser(fl)
+    with fl.busy(f"Creating channel {name!r} from {item!r} (Alt+C, then Enter in the browser)", keys=True):
+        browser.find(item)                                        # fail before anything changes
+        src = len(rows) - 1 if source is None else fl.channel(source).index
+        new = src + 1                                             # FL puts the clone right after its source
+        for _attempt in range(tries):                             # Astra: the first Alt+C did nothing once
+            b.batch([("ui.showWindow", [RACK]), ("ui.setFocused", [RACK]), ("channels.selectOneChannel", [src, True])])
+            platform.press_clone_channel()
+            deadline = time.time() + 2.0
+            while time.time() < deadline and b.call("channels.channelCount", True) == len(rows):
+                time.sleep(0.1)
+            if b.call("channels.channelCount", True) == len(rows) + 1:
+                break
+        else:
+            raise FLError(f"Alt+C did not clone channel {rows[src][0]!r} ({tries} tries; FL must be in front). "
+                          "Nothing was changed.")
+        cloned = _channels(fl)
+        if cloned[:new] != rows[:new] or cloned[new + 1:] != rows[new:]:
+            raise FLError(f"The clone did not land right after {rows[src][0]!r}; check the channel rack "
+                          "(Ctrl+Z in FL undoes it).")
+        # Astra: Enter only reached the clone after its editor was shown, then a short pause and a new selection
+        b.batch([("ui.showWindow", [RACK]), ("ui.setFocused", [RACK]), ("channels.selectOneChannel", [new, True]),
+                 ("channels.showEditor", [new, 1, True])])
+        time.sleep(settle)
+        b.call("channels.selectOneChannel", new, True)
+        browser.focus()
+        target = b.call("channels.selectedChannel", False, 0, True)
+        caption = browser.selected()[0]
+        if target != new or not _same(caption, item.replace("\\", "/").split("/")[-1]):
+            raise FLError(f"Before Enter: selected channel {target} (wanted {new}), browser on {caption!r}. "
+                          f"Stopped; the empty clone {cloned[new][0]!r} is left (delete it or use it).")
+        b.call("ui.enter")
+        after = cloned
+        deadline = time.time() + 3.0
+        while time.time() < deadline:
+            time.sleep(0.2)
+            after = _channels(fl)
+            if after != cloned:
+                break
+        changed = [i for i in range(max(len(after), len(cloned)))
+                   if i >= len(after) or i >= len(cloned) or after[i] != cloned[i]]
+        b.call("channels.showEditor", new, 0, True)
+        if changed != [new]:
+            what = ", ".join(f"{i} {cloned[i][0] if i < len(cloned) else '-'!r} -> "
+                             f"{after[i][0] if i < len(after) else '-'!r}" for i in changed) or "nothing"
+            raise FLError(f"Enter changed {what}, not only the clone {new}. Stopped: check the channel rack "
+                          "(Ctrl+Z in FL undoes it).")
+        b.call("channels.setChannelName", new, name, True)
+    return {"index": new, "name": b.call("channels.getChannelName", new, True), "created": True, "loaded": caption}

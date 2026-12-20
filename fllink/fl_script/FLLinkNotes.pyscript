@@ -98,14 +98,18 @@ def apply(form=None):
     state = {"id": request["id"], "version": VERSION}
     probe = request.get("probe") or []
     if probe:
-        # FLLink set step-sequencer steps at these ticks on the channel it means. The piano roll has no channel name,
-        # so these notes prove it shows that channel. Missing: it shows another one; change nothing.
+        # FLLink set step-sequencer steps on the channel it means, each with an odd pitch and shifted off the grid by
+        # a random number of ticks. The piano roll has no channel name, so these notes prove it shows that channel.
+        # Missing: it shows another one; change nothing. (An old request gives bare ticks: any pitch then.)
         found = []
-        for t in probe:
-            hit = [i for i in range(flp.score.noteCount) if flp.score.getNote(i).time == t and i not in found]
-            if not hit:
+        for m in probe:
+            t, key = (m["time"], m["number"]) if isinstance(m, dict) else (m, None)
+            hit = [i for i in range(flp.score.noteCount) if flp.score.getNote(i).time == t and i not in found
+                   and (key is None or flp.score.getNote(i).number == key)]
+            if len(hit) != 1:
                 state["error"] = ("wrong channel: the piano roll does not show the channel FLLink selected (marker "
-                                  "note at tick %d missing). Nothing was changed." % t)
+                                  "note at tick %d %s). Nothing was changed." % (t, "missing" if not hit else
+                                                                                   "not unique"))
                 say(state["error"])
                 write_state(folder, state)
                 return

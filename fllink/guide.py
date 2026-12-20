@@ -82,6 +82,9 @@ p.read("Piano")                                notes as dicts; change them and w
 p.move_notes("Ch 0", "Kick", pitches=["C5"])   move notes to another channel, checked; source kept on any mismatch
 fl.channel("Lead").presets(); .preset("Pluck") the generator's internal presets (steps with FL's nextPreset), then
                                                .params() with FL's text and unit. Preset FILES cannot be loaded.
+fl.ensure_channel("Bass", "3x Osc")            the channel, created if missing: Alt+C clone, browser item loaded with
+                                               Enter, checked; "Kicks/22in Kick.wav" for samples. FL must be in front
+fl.browser.find("FLEX"); fl.browser.selected() walk FL's browser (folders open on the way); (caption, file type)
 fl.add_project_root("D:/Music")                where the user saves projects, if fl.project_files() cannot find it
 fl.piano_roll_status()                         before writing notes: installed, armed, todo. Notes go through FL's
 fl.ensure_piano_roll_ready()                   piano-roll script FLLinkNotes; FL lets only the user start it, once per

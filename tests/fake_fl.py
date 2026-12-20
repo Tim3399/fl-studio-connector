@@ -111,6 +111,10 @@ class Fake:
         self.loaded, self.colors, self.chan, self.pats, self.pl, self.steps = [], {}, ["808", "Voc"], {1: "Intro"}, {}, {}
         self.pattern, self.selected, self.scores, self.last_script, self.hotkeys = 1, None, {}, None, 0
         self.targets, self.mixer_sel, self.keyboard = [1, 2], None, True
+        # FL's browser: one tab of (caption, file type), folders <= -100; the cursor; what ui.enter hits
+        self.browser, self.cursor, self.enter_hits = [("", -1)], 0, None
+        self.ctypes, self.clone_fails = [0, 0], 0
+        self.stepp = {}              # step parameters (pattern, channel, step, param): 0 pitch, 7 shift in ticks
         self.visible = set()         # open FL windows (ui.showWindow numbers: 1 channel rack, 3 piano roll)
         self.roll_stuck = None       # channel the piano roll keeps showing, whatever is selected (Astra, FL 26.1)
         system = tmp / "FL" / "Data" / "System"
@@ -167,7 +171,10 @@ class Fake:
         mod("channels", channelCount=lambda g: len(f.chan), getTargetFxTrack=lambda c, g: f.targets[c], getChannelName=lambda c, g: f.chan[c],
             setChannelName=lambda c, n, g: f.chan.__setitem__(c, n), getChannelColor=cc["get"], setChannelColor=cc["set"],
             setTargetFxTrack=target, selectOneChannel=lambda c, g: (setattr(f, "selected", c), f.visible.add(1)),   # FL shows the rack
-            setGridBit=lambda i, n, v, g: (steps(i).add if v else steps(i).discard)(n), getGridBit=lambda i, n, g: n in steps(i))
+            setGridBit=lambda i, n, v, g: (steps(i).add if v else steps(i).discard)(n), getGridBit=lambda i, n, g: n in steps(i), getChannelType=lambda c, g: f.ctypes[c],
+            selectedChannel=lambda none=False, off=0, g=False: f.selected if f.selected is not None else -1,
+            showEditor=lambda c, v=-1, g=False: f.log.append(("editor", c, v)),
+            setStepParameterByIndex=lambda i, pat, n, k, v, g: f.stepp.__setitem__((pat, i, n, k), v))
         def idle_only():                                 # FL 2026 on Windows: refused while it handles MIDI
             if f.strict_idle and not f.in_idle:
                 raise RuntimeError("Operation unsafe at current time")
@@ -189,9 +196,21 @@ class Fake:
         mod("arrangement", selectionStart=lambda: f.sel[0], selectionEnd=lambda: f.sel[1],
             selectionClear=lambda: setattr(f, "sel", (0, 0)), selectionSet=lambda a, b, *r: setattr(f, "sel", (a, b)),
             addAutoTimeMarker=lambda t, n: f.log.append(("marker", t, n)))
+        def browse(direction, shift):
+            f.cursor = max(0, min(len(f.browser) - 1, f.cursor + (1 if direction == 41 else -1)))
+            return f.browser[f.cursor][0]
+
+        def enter():                                     # FL: the selected channel becomes the browser item
+            cap, kind = f.browser[f.cursor]
+            c = f.selected if f.enter_hits is None else f.enter_hits
+            f.chan[c] = cap.rsplit(".", 1)[0]
+            f.ctypes[c] = 0 if kind == 7 else 2
         mod("ui", getProgTitle=lambda: f.title, launchAudioEditor=launch, setFocused=lambda w: f.log.append(("focus", w)),
             showWindow=lambda w: (f.log.append(("show", w)), f.visible.add(w)),
-            hideWindow=lambda w: (f.log.append(("hide", w)), f.visible.discard(w)), getVisible=lambda w: w in f.visible)
+            hideWindow=lambda w: (f.log.append(("hide", w)), f.visible.discard(w)), getVisible=lambda w: w in f.visible,
+            navigateBrowser=browse, navigateBrowserTabs=lambda d: (setattr(f, "cursor", 0), "ALL")[1],
+            getFocusedNodeCaption=lambda: f.browser[f.cursor][0], getFocusedNodeFileType=lambda: f.browser[f.cursor][1],
+            enter=enter)
         def save(cmd, value):                   # FL saves after the callback, next to the open project
             def write():
                 p = f.project
@@ -286,7 +305,9 @@ class Fake:
         grid = self.steps.setdefault((self.pattern, ch), set())
         marks = []                                        # the note objects themselves: id() of a deleted one
         for step in sorted(grid):                         # step-sequencer steps are notes in the piano roll too
-            n = Note(); n.time, n.length = step * 24, 24
+            n = Note()
+            n.time, n.length = step * 24 + self.stepp.get((self.pattern, ch, step, 7), 0), 24
+            n.number = self.stepp.get((self.pattern, ch, step, 0), 60)
             marks.append((n, step)); rows.append(n)
         class Score:
             PPQ = 96
@@ -311,6 +332,17 @@ class Fake:
                     grid.discard(step)
             rows[:] = [n for n in rows if not any(n is m for m, _ in marks)]
         self.last_script = "FLLinkNotes"
+
+    def clone(self):
+        """Alt+C in the channel rack: a copy of the selected channel right after it."""
+        if self.clone_fails:
+            self.clone_fails -= 1
+            return True
+        c = self.selected
+        self.chan.insert(c + 1, self.chan[c] + " #2")
+        self.ctypes.insert(c + 1, self.ctypes[c])
+        self.targets.insert(c + 1, self.targets[c])
+        return True
 
     def hotkey(self):
         self.hotkeys += 1

@@ -45,6 +45,10 @@ def press_run_last_script() -> bool:
     return _keys('keystroke "y" using {command down, option down}')
 
 
+def press_clone_channel() -> bool:
+    return _keys('keystroke "c" using {option down}')               # Opt+C [not tested live on macOS]
+
+
 def bring_fl_to_front() -> bool:
     return _keys("")
 

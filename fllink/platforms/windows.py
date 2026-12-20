@@ -11,6 +11,7 @@ NAME = "windows"
 KEYSTROKE_HINT = ""
 
 _CTRL, _ALT, _Y, _LEFT, _RIGHT = 0x11, 0x12, 0x59, 0x25, 0x27          # virtual keys
+_C = 0x43
 
 
 class MidiPort:
@@ -139,6 +140,10 @@ def fl_window_title() -> str:
 
 def press_run_last_script() -> bool:
     return _keys([(_CTRL, 0), (_ALT, 0), (_Y, 0), (_Y, 2), (_ALT, 2), (_CTRL, 2)])                # Ctrl+Alt+Y
+
+
+def press_clone_channel() -> bool:
+    return _keys([(_ALT, 0), (_C, 0), (_C, 2), (_ALT, 2)])                                     # Alt+C
 
 
 def bring_fl_to_front() -> bool:

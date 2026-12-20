@@ -64,6 +64,12 @@
   "fllink.arrange.Channel.color": [
    "value"
   ],
+  "fllink.arrange.Channel.current_preset": [],
+  "fllink.arrange.Channel.params": [],
+  "fllink.arrange.Channel.preset": [
+   "ref"
+  ],
+  "fllink.arrange.Channel.presets": [],
   "fllink.arrange.Channel.rename": [
    "name"
   ],
@@ -83,6 +89,11 @@
   ],
   "fllink.arrange.Pattern.length": [
    "bars"
+  ],
+  "fllink.arrange.Pattern.move_notes": [
+   "source",
+   "target",
+   "pitches="
   ],
   "fllink.arrange.Pattern.read": [
    "channel"
@@ -113,8 +124,14 @@
    "on="
   ],
   "fllink.arrange.ProjectCommands": null,
+  "fllink.arrange.ProjectCommands.browser": null,
   "fllink.arrange.ProjectCommands.channel": [
    "ref"
+  ],
+  "fllink.arrange.ProjectCommands.ensure_channel": [
+   "name",
+   "item",
+   "source="
   ],
   "fllink.arrange.ProjectCommands.ensure_piano_roll_ready": [
    "timeout="
@@ -152,7 +169,8 @@
   "fllink.arrange.run_notes_script": [
    "fl",
    "request",
-   "prompt="
+   "prompt=",
+   "focus="
   ],
   "fllink.audio": null,
   "fllink.audio.Clip": null,
@@ -196,7 +214,25 @@
    "*args",
    "timeout="
   ],
+  "fllink.bridge.Bridge.ensure_port": [],
   "fllink.bridge.FLError": null,
+  "fllink.browser": null,
+  "fllink.browser.Browser": null,
+  "fllink.browser.Browser.find": [
+   "item",
+   "max_steps=",
+   "step="
+  ],
+  "fllink.browser.Browser.focus": [],
+  "fllink.browser.Browser.selected": [],
+  "fllink.browser.ensure_channel": [
+   "fl",
+   "name",
+   "item",
+   "source=",
+   "tries=",
+   "settle="
+  ],
   "fllink.changelog": null,
   "fllink.changelog.ChangeLog": null,
   "fllink.changelog.ChangeLog.action": [
@@ -247,6 +283,9 @@
   "fllink.connector.serve": [
    "fl=",
    "once="
+  ],
+  "fllink.connector.state": [
+   "box="
   ],
   "fllink.connector.submit": [
    "code",
@@ -551,9 +590,14 @@
   "fllink.meters.MeterWatch.start": [],
   "fllink.meters.MeterWatch.stop": [],
   "fllink.paths": null,
+  "fllink.paths.add_project_root": [
+   "folder"
+  ],
+  "fllink.paths.config": [],
   "fllink.paths.exchange_dir": [],
   "fllink.paths.piano_roll_dir": [],
   "fllink.paths.plugin_db": [],
+  "fllink.paths.project_roots": [],
   "fllink.paths.recent_projects": [],
   "fllink.paths.script_dir": [],
   "fllink.paths.session_dir": [],
@@ -566,6 +610,7 @@
    "control",
    "value"
   ],
+  "fllink.platforms.macos.bring_fl_to_front": [],
   "fllink.platforms.macos.copy_as_admin": [
    "source",
    "target"
@@ -574,6 +619,7 @@
   "fllink.platforms.macos.fl_user_data": [],
   "fllink.platforms.macos.fl_window_title": [],
   "fllink.platforms.macos.ninja_finds_compiler": [],
+  "fllink.platforms.macos.press_clone_channel": [],
   "fllink.platforms.macos.press_move_mixer_track": [
    "left",
    "times"
@@ -586,11 +632,13 @@
   ],
   "fllink.platforms.windows": null,
   "fllink.platforms.windows.MidiPort": null,
+  "fllink.platforms.windows.MidiPort.close": [],
   "fllink.platforms.windows.MidiPort.send": [
    "status",
    "control",
    "value"
   ],
+  "fllink.platforms.windows.bring_fl_to_front": [],
   "fllink.platforms.windows.copy_as_admin": [
    "source",
    "target"
@@ -599,6 +647,7 @@
   "fllink.platforms.windows.fl_user_data": [],
   "fllink.platforms.windows.fl_window_title": [],
   "fllink.platforms.windows.ninja_finds_compiler": [],
+  "fllink.platforms.windows.press_clone_channel": [],
   "fllink.platforms.windows.press_move_mixer_track": [
    "left",
    "times"
@@ -689,6 +738,10 @@
    "before",
    "after"
   ],
+  "fllink.sdk.FL.add_project_root": [
+   "folder"
+  ],
+  "fllink.sdk.FL.browser": null,
   "fllink.sdk.FL.busy": [
    "reason",
    "seconds=",
@@ -696,6 +749,11 @@
   ],
   "fllink.sdk.FL.channel": [
    "ref"
+  ],
+  "fllink.sdk.FL.ensure_channel": [
+   "name",
+   "item",
+   "source="
   ],
   "fllink.sdk.FL.ensure_piano_roll_ready": [
    "timeout="
@@ -1040,7 +1098,8 @@
    "fl",
    "reason",
    "seconds=",
-   "keys="
+   "keys=",
+   "ask="
   ],
   "fllink.tap.ensure": [
    "fl",
@@ -1051,6 +1110,16 @@
   "fllink.tap.folder": [],
   "fllink.tap.install": [
    "bundle="
+  ],
+  "fllink.tap.on_batch_end": [
+   "fl"
+  ],
+  "fllink.tap.on_job_end": [
+   "now="
+  ],
+  "fllink.tap.on_job_start": [
+   "fl",
+   "now="
   ],
   "fllink.tap.open_window": [
    "fl",
@@ -1070,6 +1139,7 @@
   "fllink.tap.vst3_dir": [],
   "fllink.wake": null,
   "fllink.wake.open_port": [],
-  "fllink.wake.sandboxed": []
+  "fllink.wake.sandboxed": [],
+  "fllink.wake.wanted": []
  }
 }

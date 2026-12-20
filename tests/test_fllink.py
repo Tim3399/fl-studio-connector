@@ -1266,3 +1266,78 @@ def test_marker_steps_avoid_used_steps(fake):
     fake.steps[(fake.pattern, 0)] = {15, 0}
     p.write("808", [("C5", 0, 1)], replace=False)
     assert fake.steps[(fake.pattern, 0)] == {15, 0}                       # the user's steps stay
+
+
+def test_markers_are_not_fooled_by_real_notes(fake):
+    """Astra: the wrong channel may hold real notes right on the marker steps, and a channel may be nearly full."""
+    fl = fake.fl
+    p = fl.pattern("Intro")
+    fake.run_notes_script()
+    (fl.bridge.folder / "notes_armed.txt").write_text(fl.info()["session"])
+    p.write("808", [(n, b / 4, .25) for n in range(0, 13) for b in range(16)])  # every tick, every low pitch
+    fake.roll_stuck = 0                                                      # the piano roll shows 808, not Voc
+    with pytest.raises(FLError, match="wrong channel"):
+        p.write("Voc", [("C5", 0, 1)])
+    fake.roll_stuck = None
+    assert len(p.read("808")) == 13 * 16 and p.read("Voc") == []
+    fake.steps[(fake.pattern, 1)] = set(range(15))                           # Voc: one free step only
+    with pytest.raises(FLError, match="no two free steps"):
+        p.write("Voc", [("C5", 0, 1)])
+    fake.steps[(fake.pattern, 1)] = set(range(14))                           # two free steps: works
+    got = p.write("Voc", [("C5", 0, 1)], replace=False)
+    assert len(got["notes"]) == 15                                           # 14 user steps + the new note
+    assert fake.steps[(fake.pattern, 1)] == set(range(14))                   # markers gone, the user's steps stay
+
+
+def test_marker_matches_pitch_and_off_grid_tick(fake):
+    """A real note exactly at the marker's tick but another pitch is never taken for the marker."""
+    fl = fake.fl
+    p = fl.pattern("Intro")
+    fake.run_notes_script()
+    (fl.bridge.folder / "notes_armed.txt").write_text(fl.info()["session"])
+    p.write("808", [(f"C{o}", b / 4, .25) for o in (4, 5) for b in range(16)])  # dense: every 16th, two pitches
+    out = p.write("808", [("D5", 0, 1)], replace=False)
+    assert len(out["notes"]) == 33 and len(out["before"]) == 32
+
+
+@pytest.fixture
+def rack(fake, monkeypatch):
+    fake.browser = [("", -1), ("Generators", -100), ("3x Osc.fst", 4), ("FLEX.fst", 4), ("Kicks", -100),
+                    ("22in Kick.wav", 7), ("Snares", -100), ("22in Kick.wav", 7)]
+    monkeypatch.setattr("fllink.browser.platform.press_clone_channel", fake.clone)
+    monkeypatch.setattr("fllink.browser.time.sleep", lambda s: None)
+    return fake
+
+
+def test_ensure_channel_clones_and_loads(rack):
+    """Astra (live): Alt+C clone, editor shown, browser Enter: the clone becomes the item."""
+    fl = rack.fl
+    got = fl.ensure_channel("Bass", "3x Osc")
+    assert got == {"index": 2, "name": "Bass", "created": True, "loaded": "3x Osc.fst"}
+    assert rack.chan == ["808", "Voc", "Bass"] and rack.ctypes[2] == 2
+    assert fl.ensure_channel("bass", "3x Osc")["created"] is False                 # exists: nothing new
+    kick = fl.ensure_channel("Kick", "Snares/22in Kick.wav", source="808")         # the second one, by folder
+    assert kick["index"] == 1 and rack.chan == ["808", "Kick", "Voc", "Bass"] and rack.ctypes[1] == 0
+
+
+def test_ensure_channel_retries_alt_c(rack):
+    rack.clone_fails = 1                                                          # Astra: first Alt+C did nothing
+    assert rack.fl.ensure_channel("Lead", "FLEX")["index"] == 2
+    rack.clone_fails = 9
+    with pytest.raises(FLError, match="Alt\\+C did not clone"):
+        rack.fl.ensure_channel("Pad", "FLEX")
+    assert len(rack.chan) == 3
+
+
+def test_ensure_channel_stops_when_enter_hits_another_channel(rack):
+    """Astra (live): Enter renamed channel 2 instead of the selected clone."""
+    rack.enter_hits = 0
+    with pytest.raises(FLError, match="Enter changed 0 '808' -> 'FLEX'"):
+        rack.fl.ensure_channel("Lead", "FLEX")
+    assert rack.chan[2] == "Voc #2"                                              # the clone was not renamed
+
+
+def test_ensure_channel_unknown_item_changes_nothing(rack):
+    with pytest.raises(FLError, match="not found in FL's browser"):
+        rack.fl.ensure_channel("Lead", "Harmor", )
+    assert rack.chan == ["808", "Voc"]

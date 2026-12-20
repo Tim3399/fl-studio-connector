@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import random
 import re
 import sys
 import time
@@ -247,9 +248,17 @@ class Pattern(Labelled):
                  ("ui.setFocused", [3])])
         steps = self._probe_steps(ch.index)
         ppq = self.fl.info()["ppq"]
-        b.batch([("channels.setGridBit", [ch.index, s, 1, True]) for s in steps])
+        # odd pitches (C#-1..B-1) and an off-grid shift, new each run: a real note will not look like a marker
+        rnd = random.SystemRandom()
+        pitches, shifts = rnd.sample(range(1, 12), len(steps)), [rnd.randrange(1, max(2, ppq // 4)) for _ in steps]
+        ops = [("channels.setGridBit", [ch.index, s, 1, True]) for s in steps]
+        for s, p, sh in zip(steps, pitches, shifts):
+            ops += [("channels.setStepParameterByIndex", [ch.index, self.index, s, 0, p, True]),
+                    ("channels.setStepParameterByIndex", [ch.index, self.index, s, 7, sh, True])]
+        b.batch(ops)
+        probe = [{"time": s * ppq // 4 + sh, "number": p} for s, p, sh in zip(steps, pitches, shifts)]
         try:
-            state = run_notes_script(self.fl, {**request, "probe": [s * ppq // 4 for s in steps]}, focus=3)
+            state = run_notes_script(self.fl, {**request, "probe": probe}, focus=3)
         finally:
             b.batch([("channels.setGridBit", [ch.index, s, 0, True]) for s in steps])
             if not rack:                                   # FL opened it on the way: close it again
@@ -260,9 +269,14 @@ class Pattern(Labelled):
         """Two empty steps near the end of the pattern (16th steps), where real notes are least likely."""
         b = self.fl.bridge
         length = b.call("patterns.getPatternLength", self.index) or 16
-        candidates = list(range(int(length) - 1, -1, -1))[:64]
-        used = b.batch([("channels.getGridBit", [ch, s, True]) for s in candidates])
-        free = [s for s, u in zip(candidates, used) if not u]
+        candidates = list(range(int(length) - 1, -1, -1))  # from the end, where real notes are least likely
+        free = []
+        for k in range(0, len(candidates), 64):
+            part = candidates[k:k + 64]
+            used = b.batch([("channels.getGridBit", [ch, s, True]) for s in part])
+            free += [s for s, u in zip(part, used) if not u]
+            if len(free) >= 2:
+                break
         if len(free) < 2:
             raise FLError(f"Pattern {self.name!r}: no two free steps to mark the channel; nothing was changed.")
         return free[:2]
@@ -353,6 +367,20 @@ class ProjectCommands:
     """Mixed into FL."""
     notes_timeout = 120
     run_last_script = staticmethod(hotkey.run_last_script)
+
+    @property
+    def browser(self):
+        """FL's browser: selected() and find(item)."""
+        from .browser import Browser
+        return Browser(self)
+
+    def ensure_channel(self, name: str, item: str, source=None) -> dict:
+        """fl.ensure_channel("Bass", "3x Osc"): the channel `name`, created if missing by cloning a channel (Alt+C),
+        loading `item` from FL's browser into the clone (Enter) and naming it. Every step is checked; on any channel
+        that changed by mistake it stops with FLError. item: a browser name or "Folder/name" ("Kicks/22in Kick.wav").
+        FL must be in front. Returns {"index", "name", "created", "loaded"}."""
+        from .browser import ensure_channel
+        return ensure_channel(self, name, item, source)
 
     def piano_roll_status(self) -> dict:
         """Can FLLink write notes right now? installed (script in FL's piano-roll folder, its version), armed (it ran in
