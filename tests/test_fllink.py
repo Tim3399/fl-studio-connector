@@ -992,3 +992,63 @@ def test_tap_window_opens_when_work_starts(fake, monkeypatch):
     assert f.fl.tap_window(open_on_job=True) == {"open_on_job": True, "slot": last}
     assert f.log.count(("editor", 0, last)) == 3
     assert not any(e["what"] == "" and "focusEditor" in str(e) for e in f.fl.changes.entries())
+
+
+def _fake_render(take, x, first=0, block=512, rate=None):
+    """What FLLink Tap writes during FL's offline export."""
+    from fllink import tap
+    base = tap.folder() / f"take{take}-track0"
+    base.parent.mkdir(parents=True, exist_ok=True)
+    x.astype("<f4").tofile(base.with_suffix(".f32"))
+    n = len(x) // block
+    np.array([(first + k * block, block, 1) for k in range(n)],
+             dtype=[("time", "<i8"), ("frames", "<i4"), ("flags", "<i4")]).tofile(base.with_suffix(".idx"))
+    base.with_suffix(".json").write_text(json.dumps({"rate": rate or audio.RATE, "frames": len(x), "channels": x.shape[1],
+                                                     "overflow": False, "done": True, "offline": True}))
+
+
+def test_offline_export_arms_tap_and_cuts_bars(fake, tmp_path):
+    """Tim: export faster than real time. FL's own export renders, FLLink Tap records it (one click by the user)."""
+    f, fl = fake, fake.fl
+    last = f.slots - 1
+    f.fx[0] = {last: Plugin("FLLink Tap")}
+    target = tmp_path / "out" / "mix.wav"
+    job = fl.export(target, bars=(2, 4), offline=True)
+    assert "Ctrl+R" in job["ask_user"] and "mix.wav" in job["ask_user"]
+    assert f.fx[0][last].live["Offline"] == 1.0 and round(f.fx[0][last].live["Take"] * 9999) == job["take"]
+    # 120 BPM, 4/4: a bar is 2 s. Bars 2-4 are 2 s to 6 s of the song.
+    rate, n = audio.RATE, audio.RATE * 8
+    x = np.zeros((n, 2))
+    x[2 * rate: 6 * rate] = 0.25
+    _fake_render(job["take"], x)
+    got = fl.export_finish(timeout=3)
+    w, r = sf.read(target)
+    assert got["offline"] and r == rate and len(w) == 4 * rate and abs(w - 0.25).max() < 1e-3
+    with pytest.raises(Exception, match="No offline export is armed"):
+        fl.export_finish(timeout=1)
+
+
+def test_offline_export_stems_need_fllink_stems(fake, tmp_path):
+    f, fl = fake, fake.fl
+    last = f.slots - 1
+    f.fx[0] = {last: Plugin("FLLink Tap")}
+    with pytest.raises(RuntimeError, match="FLLink Stems"):
+        fl.export(tmp_path / "stems", stems=True, offline=True)
+    f.fx[0] = {last: Plugin("FLLink Stems")}
+    job = fl.export(tmp_path / "stems", stems=True, offline=True)
+    x = np.zeros((audio.RATE * 2, 6))
+    x[:, 0:2], x[:, 2:4] = 0.3, 0.1                        # master and input 1; input 2 silent
+    _fake_render(job["take"], x)
+    got = fl.export_finish(timeout=3)
+    assert set(got["files"]) == {"Master", "Input 1", "_silent"} and got["files"]["_silent"] == ["Input 2"]
+    assert (tmp_path / "stems" / "01 Input 1.wav").is_file()
+
+
+def test_offline_export_waits_and_keeps_job(fake, tmp_path):
+    f, fl = fake, fake.fl
+    f.fx[0] = {f.slots - 1: Plugin("FLLink Tap")}
+    fl.export(tmp_path / "m.wav", offline=True)
+    with pytest.raises(Exception, match="export_finish"):
+        fl.export_finish(timeout=0.3)
+    from fllink.export import offline
+    assert offline._job_file().is_file()

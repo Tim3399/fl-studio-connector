@@ -75,7 +75,8 @@ class Plugin:
         "Distructor": {"Slot 1 drive": none},
         "Fruity Blood Overdrive": {"PreBand": none, "Color": none, "PreAmp": none, "x 100": none, "PostFilter": none, "PostGain": none},
         "Fruity Soft Clipper": {"Threshold": lin(-40, 0, " dB"), "Post gain": lin(0, 160, "%", 0)},
-        "FLLink Tap": {"Record": none, "Take": none, "Track": none},
+        "FLLink Tap": {"Record": none, "Take": none, "Track": none, "Project": none, "Offline": none},
+        "FLLink Stems": {"Record": none, "Take": none, "Track": none, "Project": none, "Offline": none},
     }
 
     def __init__(self, name):

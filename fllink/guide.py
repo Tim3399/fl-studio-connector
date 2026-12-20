@@ -118,6 +118,10 @@ fl.export("~/Music/mix.mp3", bars=(17, 25))       render to a file without FL's 
 fl.export("~/Music/stems", stems=True)          master and every playing track to their own files ("full" by default),
                                                 one solo playback per track; stems=["Bass"] some; format="mp3";
                                                 preroll=1; returns the files with LUFS and peak
+fl.export("~/Music/mix.wav", offline=True)      LONG songs (> ~3 min): faster than real time. Arms FLLink Tap for FL's
+                                                own export and returns {"ask_user"}: pass it on (user presses Ctrl+R,
+                                                Start). Then fl.export_finish() writes the file to YOUR path. Short
+                                                songs: record live as above. Stems offline need FLLink Stems.
 fl.save()                         overwrites the OPEN project file and returns its checked path. At most TWO files
                                   per song: the main project and <name>_fllink.flp. Work in the main project (snapshot
                                   as undo). Never create other copies; fl.save_new_version() is refused.

@@ -57,6 +57,7 @@ ignore = [
 "fllink/guide.py" = ["S102", "S307"]
 "fllink/fl_script/**" = ["UP031"]           # runs inside FL's own Python; kept as written there
 "fllink/tap.py" = ["S311"]                  # random take ids, not security
+"fllink/export/offline.py" = ["S311", "S110"]   # random take ids; the hint-bar message is only a convenience
 
 [tool.codespell]
 skip = ".git,*.jpg,*.png,third_party,build"
