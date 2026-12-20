@@ -282,10 +282,10 @@ class Fake:
         class Note:
             def __init__(n): n.number, n.time, n.length, n.velocity, n.pan, n.color, n.slide, n.porta, n.muted, n.release, n.fcut, n.fres, n.pitchofs = 60, 0, 96, .8, .5, 0, False, False, False, .5, .5, .5, 0
         grid = self.steps.setdefault((self.pattern, ch), set())
-        marks = {}
+        marks = []                                        # the note objects themselves: id() of a deleted one
         for step in sorted(grid):                         # step-sequencer steps are notes in the piano roll too
             n = Note(); n.time, n.length = step * 24, 24
-            marks[id(n)] = step; rows.append(n)
+            marks.append((n, step)); rows.append(n)
         class Score:
             PPQ = 96
             noteCount = property(lambda s: len(rows))
@@ -304,11 +304,10 @@ class Fake:
             exec(compile(src, "<string>", "exec"), ns); ns["apply"]()
         finally:
             del sys.modules["flpianoroll"]
-            left = {id(n) for n in rows}
-            for key, step in marks.items():               # a deleted marker note clears its step
-                if key not in left:
+            for mark, step in marks:                      # a deleted marker note clears its step
+                if not any(n is mark for n in rows):
                     grid.discard(step)
-            rows[:] = [n for n in rows if id(n) not in marks]
+            rows[:] = [n for n in rows if not any(n is m for m, _ in marks)]
         self.last_script = "FLLinkNotes"
 
     def hotkey(self):
