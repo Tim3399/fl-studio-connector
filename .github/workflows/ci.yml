@@ -107,6 +107,25 @@ jobs:
       - name: GitHub Actions security (zizmor)
         run: zizmor --offline --format github .github/workflows/
 
+  conventions:
+    name: Commit and PR conventions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Conventional Commits subjects, no links to non-public places (CONTRIBUTING.md)
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.after }}
+        run: |
+          if [ "$BASE" = "0000000000000000000000000000000000000000" ]; then BASE=""; fi
+          if [ -n "$BASE" ]; then python .github/scripts/check_conventions.py "$BASE" "$HEAD"
+          else python .github/scripts/check_conventions.py; fi
+
   cpp-lint:
     name: C++ static analysis
     runs-on: ubuntu-latest
