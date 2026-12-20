@@ -19,6 +19,16 @@ PRIVATE = re.compile(r"claude\.ai/|Claude-Session:|Generated with \[?Claude Code
                      r"[A-Za-z]:\\Users\\[A-Za-z0-9]|/Users/[A-Za-z0-9][^/\s]*/|/home/[a-z][a-z0-9_-]*/|~/git/[A-Za-z0-9]")
 # A placeholder such as C:\Users\<name> or ~/git/<repo> is fine.
 SELF = ".github/scripts/check_conventions.py"
+# Published commits whose subject breaks a rule; history is not rewritten for them. One "<full sha> <reason>" a line.
+ALLOW = Path(".github/conventions-allow.txt")
+
+
+def allowed() -> set[str]:
+    try:
+        lines = ALLOW.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return set()
+    return {ln.split()[0] for ln in lines if ln.strip() and not ln.startswith("#")}
 
 
 def git(*args: str) -> str:
@@ -48,7 +58,7 @@ def main(argv: list[str]) -> int:
             if not line.strip():
                 continue
             sha, subject, body = line.strip("\n").split("\x00", 2)
-            if (p := subject_problem(subject)):
+            if (p := subject_problem(subject)) and sha not in allowed():
                 errors.append(f"commit {sha[:7]} '{subject}': {p}")
             if (m := PRIVATE.search(body)):
                 errors.append(f"commit {sha[:7]}: non-public link or path '{m.group(0)}'")
