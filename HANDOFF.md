@@ -132,6 +132,10 @@ plug-in keeps in the project, used to name the change log).
     items, the project saved, the export started) deterministically; it does it itself, or FLLink Tap shows the user
     the step in English (`tap.ask_until`, a blue card) and FLLink waits until the check passes. The API never returns
     "ask the user" texts to the model. FLError only when the step really failed, with what happened.
+15. **Checking never changes the project.** A check must only read (Astra, 20 Dec 2026: marker notes for the
+    piano-roll channel check changed real notes in six patterns, also on reads). The piano roll's channel is checked
+    by its window title (`ui.getFocusedFormCaption`) and `patterns.patternNumber` right before each run of FLLinkNotes;
+    no `setGridBit` or `setStepParameterByIndex` for checks. If it cannot be proven, stop before the first change.
 
 ## 6. What to know about FL and the API
 

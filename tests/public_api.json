@@ -173,7 +173,8 @@
    "fl",
    "request",
    "prompt=",
-   "focus="
+   "focus=",
+   "check="
   ],
   "fllink.audio": null,
   "fllink.audio.Clip": null,

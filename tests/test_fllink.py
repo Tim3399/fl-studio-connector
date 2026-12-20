@@ -1266,65 +1266,6 @@ def test_failed_job_carries_its_whole_error_for_the_tap(fake, tmp_path, monkeypa
     assert not ok and "x" * 300 in text
 
 
-def test_notes_refuse_when_the_piano_roll_shows_another_channel(fake):
-    """Astra (FL 26.1): the piano roll kept showing channel 808 after Voc was selected; move_notes lost a note."""
-    fl = fake.fl
-    p = fl.pattern("Intro")
-    fake.run_notes_script()
-    (fl.bridge.folder / "notes_armed.txt").write_text(fl.info()["session"])
-    p.write("808", [("C5", 0, 1), ("D5", 1, 1)])
-    fake.roll_stuck = 0
-    with pytest.raises(FLError, match="wrong channel"):
-        p.move_notes("808", "Voc")
-    fake.roll_stuck = None
-    assert [n["pitch"] for n in p.read("808")] == [60, 62] and p.read("Voc") == []
-    assert not any(fake.steps.get((fake.pattern, c)) for c in (0, 1))   # marker steps cleared again
-    assert ("hide", 3) in fake.log
-    assert 1 not in fake.visible                       # the rack FLLink's selection opened is closed again (Tim)
-
-
-def test_marker_steps_avoid_used_steps(fake):
-    fl = fake.fl
-    p = fl.pattern("Intro")
-    fake.run_notes_script()
-    (fl.bridge.folder / "notes_armed.txt").write_text(fl.info()["session"])
-    fake.steps[(fake.pattern, 0)] = {15, 0}
-    p.write("808", [("C5", 0, 1)], replace=False)
-    assert fake.steps[(fake.pattern, 0)] == {15, 0}                       # the user's steps stay
-
-
-def test_markers_are_not_fooled_by_real_notes(fake):
-    """Astra: the wrong channel may hold real notes right on the marker steps, and a channel may be nearly full."""
-    fl = fake.fl
-    p = fl.pattern("Intro")
-    fake.run_notes_script()
-    (fl.bridge.folder / "notes_armed.txt").write_text(fl.info()["session"])
-    p.write("808", [(n, b / 4, .25) for n in range(36, 52) for b in range(16)])  # dense drums on every 16th
-    fake.roll_stuck = 0                                                      # the piano roll shows 808, not Voc
-    with pytest.raises(FLError, match="wrong channel"):
-        p.write("Voc", [("C5", 0, 1)])
-    fake.roll_stuck = None
-    assert len(p.read("808")) == 16 * 16 and p.read("Voc") == []
-    fake.steps[(fake.pattern, 1)] = set(range(15))                           # Voc: one free step only
-    with pytest.raises(FLError, match="no two free steps"):
-        p.write("Voc", [("C5", 0, 1)])
-    fake.steps[(fake.pattern, 1)] = set(range(14))                           # two free steps: works
-    got = p.write("Voc", [("C5", 0, 1)], replace=False)
-    assert len(got["notes"]) == 15                                           # 14 user steps + the new note
-    assert fake.steps[(fake.pattern, 1)] == set(range(14))                   # markers gone, the user's steps stay
-
-
-def test_marker_matches_pitch_and_off_grid_tick(fake):
-    """A real note exactly at the marker's tick but another pitch is never taken for the marker."""
-    fl = fake.fl
-    p = fl.pattern("Intro")
-    fake.run_notes_script()
-    (fl.bridge.folder / "notes_armed.txt").write_text(fl.info()["session"])
-    p.write("808", [(f"C{o}", b / 4, .25) for o in (4, 5) for b in range(16)])  # dense: every 16th, two pitches
-    out = p.write("808", [("D5", 0, 1)], replace=False)
-    assert len(out["notes"]) == 33 and len(out["before"]) == 32
-
-
 @pytest.fixture
 def rack(fake, monkeypatch):
     fake.browser = [("", -1), ("Generators", -100), ("3x Osc.fst", 4), ("FLEX.fst", 4), ("Kicks", -100),
@@ -1424,25 +1365,76 @@ def test_channel_load_preset_file_from_browser(rack):
         rack.fl.channel("Soft Pluck").load("FLEX")
 
 
-def test_notes_armed_even_when_the_first_run_reports_an_error(fake):
-    """Tim: started FLLinkNotes three times, the card kept coming: a run that ended in "wrong channel" did not arm."""
-    fl = fake.fl
-    fl.notes_timeout = 10                                                    # time for the "user" on a slow runner
-    p = fl.pattern("Intro")
-    fake.roll_stuck = 0
-    import threading as _th
+def _arm(fake):
+    fake.run_notes_script()
+    (fake.fl.bridge.folder / "notes_armed.txt").write_text(fake.fl.info()["session"])
 
-    def user_starts_it():                                                   # once FLLink's request is there
-        for _ in range(200):
-            if any('"id"' in f.read_text(encoding="utf-8") for f in fake.tmp.rglob("notes_request.json")):
-                fake.run_notes_script()
-                return
-            time.sleep(0.02)
-    _th.Thread(target=user_starts_it, daemon=True).start()
-    with pytest.raises(FLError, match="wrong channel"):
-        p.write("Voc", [("C5", 0, 1)])
-    assert fl.piano_roll_status()["armed"]                                  # no second request to start it
-    fake.roll_stuck = None
-    before = fake.hotkeys
-    p.write("Voc", [("C5", 0, 1)])
-    assert fake.hotkeys == before + 1                                       # FLLink ran it by itself
+
+def _everything(fake):
+    """Every note property of every pattern and channel, the grid and the step parameters: what must not change."""
+    keys = ("number", "time", "length", "velocity", "pan", "color", "slide", "porta", "muted", "release", "fcut",
+            "fres", "pitchofs")
+    return ({k: [tuple(getattr(n, a) for a in keys) for n in v] for k, v in fake.scores.items()},
+            {k: set(v) for k, v in fake.steps.items()}, dict(fake.stepp), dict(fake.plen))
+
+
+def test_reading_notes_changes_nothing_in_any_case(fake):
+    """Astra (Abrakadabra, P0): a read changed real notes through the old marker notes. Now FLLink touches no note
+    to check the channel; read is free of side effects, also on the wrong channel."""
+    fl = fake.fl
+    p = fl.pattern("Intro")
+    _arm(fake)
+    p.write("808", [("C3", 0, 15.5),                                 # a long sustain over the whole pattern
+                    ("C5", 3.5, .25), ("D5", 3.75, .25),             # the last two 16ths
+                    *[("E5", k / 3, 1 / 3) for k in range(3)],         # triplets
+                    ("C4", 1, 1), ("E4", 1, 1), ("G4", 1, 1),         # a chord
+                    ("A4", 2, 0)])                                    # a step note of length 0 (Astra: 85 refused)
+    p.write("Voc", [{"pitch": 60, "start": 0, "length": 1, "slide": True}])  # a slide note
+    fake.steps[(fake.pattern, 0)] = {0, 15}                             # step-sequencer steps
+    before = _everything(fake)
+    for _ in range(3):
+        assert len(p.read("808")) == 10 + 2 and len(p.read("Voc")) == 1     # 10 notes + the 2 steps
+    assert _everything(fake) == before
+    fake.roll_stuck = 1                                                 # the piano roll shows Voc, not 808
+    with pytest.raises(FLError, match=r"not the piano roll of '808'.*no note was read or changed"):
+        p.read("808")
+    with pytest.raises(FLError, match="no note was read or changed"):
+        p.write("808", [("C5", 0, 1)])
+    assert _everything(fake) == before
+    assert not any("notes_request" in f.name and '"id"' in f.read_text() for f in fake.tmp.rglob("notes_request.json"))
+
+
+def test_move_notes_wrong_channel_changes_nothing(fake):
+    fl = fake.fl
+    p = fl.pattern("Intro")
+    _arm(fake)
+    p.write("808", [("C5", 0, 1), ("D5", 1, 1)])
+    before = _everything(fake)
+    fake.roll_stuck = 0                                                 # stays on 808 when Voc is wanted
+    with pytest.raises(FLError, match="not the piano roll of 'Voc'"):
+        p.move_notes("808", "Voc")
+    assert _everything(fake) == before
+
+
+def test_notes_need_unique_channel_names(fake):
+    fake.chan[1] = "808"
+    _arm(fake)
+    with pytest.raises(FLError, match="Two or more channels are named '808'"):
+        fake.fl.pattern("Intro").read(0)
+
+
+def test_notes_stop_when_fl_stays_on_another_pattern(fake, monkeypatch):
+    """TR: with the song playing FL stayed on another pattern."""
+    _arm(fake)
+    monkeypatch.setattr(fake.fl.bridge, "call", _stuck_pattern(fake.fl.bridge.call))
+    with pytest.raises(FLError, match="did not switch to pattern"):
+        fake.fl.pattern("Intro").read("808")
+
+
+def _stuck_pattern(real):
+    def call(name, *args, **kw):
+        if name == "patterns.patternNumber":
+            return 7
+        return real(name, *args, **kw)
+    return call
+

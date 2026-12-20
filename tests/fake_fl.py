@@ -215,7 +215,8 @@ class Fake:
             c = f.selected if f.enter_hits is None else f.enter_hits
             f.chan[c] = cap.rsplit(".", 1)[0]
             f.ctypes[c] = 0 if kind == 7 else 2
-        mod("ui", getProgTitle=lambda: f.title, launchAudioEditor=launch, setFocused=lambda w: f.log.append(("focus", w)),
+        mod("ui", getProgTitle=lambda: f.title, launchAudioEditor=launch, setFocused=lambda w: (f.log.append(("focus", w)), setattr(f, "focused", w)),
+            getFocusedFormCaption=lambda: f.caption(),
             showWindow=lambda w: (f.log.append(("show", w)), f.visible.add(w)),
             hideWindow=lambda w: (f.log.append(("hide", w)), f.visible.discard(w)), getVisible=lambda w: w in f.visible,
             navigateBrowser=browse, navigateBrowserTabs=tabs,
@@ -362,6 +363,13 @@ class Fake:
             self.chan[:], self.ctypes[:], self.targets[:] = self.undo
             self.undo = None
         return 0
+
+    def caption(self):
+        """FL's title of the focused window: the piano roll names its channel."""
+        if getattr(self, "focused", None) != 3:
+            return "Mixer - Master"
+        ch = self.selected if self.roll_stuck is None else self.roll_stuck
+        return "Piano roll - " + (self.chan[ch] if ch is not None else "")
 
     def node(self):
         return self.browser[self.cursor] if self.tabs[self.tab] == "ALL" else ("", -1)

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import random
 import re
 import sys
 import time
@@ -49,8 +48,8 @@ def note(row) -> dict:
     if not isinstance(row, dict):
         row = dict(zip(("pitch", "start", "length", "velocity"), row))
     row = {**row, "pitch": pitch(row["pitch"])}
-    if row["start"] < 0 or row["length"] <= 0 or not 0 <= row.get("velocity", 0.8) <= 1:
-        raise ValueError(f"Note {row}: start >= 0, length > 0 and velocity 0..1")
+    if row["start"] < 0 or row["length"] < 0 or not 0 <= row.get("velocity", 0.8) <= 1:
+        raise ValueError(f"Note {row}: start >= 0, length >= 0 (0 is a step note) and velocity 0..1")
     return row
 
 
@@ -245,53 +244,48 @@ class Pattern(Labelled):
         return {"moved": len(move), "kept": len(keep), "target_now": len(got)}
 
     def _run(self, channel, request: dict) -> dict:
-        """Open this pattern's piano roll for `channel` and run FLLinkNotes there. The piano roll does not say which
-        channel it shows (Astra: it kept showing the previous one, and notes went to the wrong channel). So FLLink
-        first sets two step-sequencer steps on the channel it means; FLLinkNotes must find them, removes them and only
-        then changes anything. If they are missing it changes nothing and FLLink raises FLError."""
+        """Open this pattern's piano roll for `channel` and run FLLinkNotes there. The piano roll script cannot tell
+        which channel it sees, so FLLink checks it WITHOUT touching any note (Astra: the earlier marker notes changed
+        real notes): FL's piano roll window names its channel in its title, read with ui.getFocusedFormCaption right
+        before each press of the shortcut. A title that does not name exactly this channel stops it before anything
+        is changed. Channel names must be unique for that."""
         ch = self.fl.channel(channel)
         b = self.fl.bridge
+        names = [r[1] for r in b.call("link.project")["channels"]]
+        if sum(_title(n) == _title(ch.name) for n in names) != 1:
+            raise FLError(f"Two or more channels are named {ch.name!r}; FLLink tells channels in the piano roll apart "
+                          "by name. Rename one first, e.g. fl.channel(index).rename('Bass 2'). Nothing was changed.")
         rack = b.call("ui.getVisible", 1)                  # Tim: the channel rack covered FLLink Tap's window
         self._go()
         # close and reopen the piano roll, so FL opens it for the selected channel
         b.batch([("ui.hideWindow", [3]), ("channels.selectOneChannel", [ch.index, True]), ("ui.showWindow", [3]),
                  ("ui.setFocused", [3])])
-        steps = self._probe_steps(ch.index)
-        ppq = self.fl.info()["ppq"]
-        # odd pitches (C#-1..B-1) and an off-grid shift, new each run: a real note will not look like a marker
-        rnd = random.SystemRandom()
-        pitches, shifts = rnd.sample(range(1, 12), len(steps)), [rnd.randrange(1, max(2, ppq // 4)) for _ in steps]
-        ops = [("channels.setGridBit", [ch.index, s, 1, True]) for s in steps]
-        for s, p, sh in zip(steps, pitches, shifts):
-            ops += [("channels.setStepParameterByIndex", [ch.index, self.index, s, 0, p, True]),
-                    ("channels.setStepParameterByIndex", [ch.index, self.index, s, 7, sh, True])]
-        b.batch(ops)
-        probe = [{"time": s * ppq // 4 + sh, "grid": s * ppq // 4, "number": p} for s, p, sh in zip(steps, pitches, shifts)]
         try:
-            state = run_notes_script(self.fl, {**request, "probe": probe}, focus=3)
-        except FLError as e:
-            if "wrong channel" not in str(e):
-                raise
-            # TR (4ca4433): markers missing on the right channel. Say what FL reports, so the cause can be told apart
-            got = b.batch([("patterns.patternNumber", []), ("transport.isPlaying", []),
-                           *[("channels.getGridBit", [ch.index, s, True]) for s in steps]])
-            raise FLError(f"{e} FL reports: pattern {got[0]} (wanted {self.index}), playing {bool(got[1])}, marker "
-                          f"steps {steps} set on {ch.name!r}: {[bool(x) for x in got[2:]]}.") from None
-        finally:                                           # TR: a marker stayed in another pattern; clear it in
-            self._go()                                     # this one, checked
-            b.batch([("channels.setGridBit", [ch.index, s, 0, True]) for s in steps])
-            left = [s for s, on in zip(steps, b.batch([("channels.getGridBit", [ch.index, s, True]) for s in steps]))
-                    if on]
-            if left:
-                print(f"FLLink: marker steps {left} of {ch.name!r} in pattern {self.name!r} could not be cleared.",
-                      file=sys.stderr, flush=True)
+            state = run_notes_script(self.fl, request, focus=3, check=lambda: self._roll_shows(ch))
+        finally:
             if not rack:                                   # FL opened it on the way: close it again
                 b.call("ui.hideWindow", 1)
         return {"notes": state["notes"], "before": state["before"]}
 
+    def _roll_shows(self, ch) -> None:
+        """Raise FLError unless FL's focused window is the piano roll of `ch` in this pattern. Reads only."""
+        b = self.fl.bridge
+        caption, pattern = "", None
+        for _ in range(10):                                # FL may need a moment after showWindow
+            caption, pattern = b.batch([("ui.getFocusedFormCaption", []), ("patterns.patternNumber", [])])
+            caption = caption or ""
+            if "piano roll" in caption.lower() and _title(caption.rsplit(" - ", 1)[-1]) == _title(ch.name):
+                break
+            time.sleep(0.1)
+        else:
+            raise FLError(f"FL's focused window is {caption!r}, not the piano roll of {ch.name!r}. FLLink stopped "
+                          "before the piano-roll script ran: no note was read or changed.")
+        if pattern != self.index:
+            raise FLError(f"FL shows pattern {pattern}, not {self.name!r} ({self.index}). FLLink stopped before the "
+                          "piano-roll script ran: no note was read or changed.")
+
     def _go(self) -> None:
-        """Make this pattern FL's current one, checked (TR: with the song playing a marker landed in another
-        pattern)."""
+        """Make this pattern FL's current one, checked (TR: with the song playing FL stayed on another pattern)."""
         b = self.fl.bridge
         for _ in range(5):
             b.call("patterns.jumpToPattern", self.index)
@@ -301,21 +295,9 @@ class Pattern(Labelled):
         raise FLError(f"FL did not switch to pattern {self.name!r} ({self.index}); it stays on pattern "
                       f"{b.call('patterns.patternNumber')}. Nothing was changed. (Is the song playing in song mode?)")
 
-    def _probe_steps(self, ch: int) -> list[int]:
-        """Two empty steps near the end of the pattern (16th steps), where real notes are least likely."""
-        b = self.fl.bridge
-        length = b.call("patterns.getPatternLength", self.index) or 16
-        candidates = list(range(int(length) - 1, -1, -1))  # from the end, where real notes are least likely
-        free = []
-        for k in range(0, len(candidates), 64):
-            part = candidates[k:k + 64]
-            used = b.batch([("channels.getGridBit", [ch, s, True]) for s in part])
-            free += [s for s, u in zip(part, used) if not u]
-            if len(free) >= 2:
-                break
-        if len(free) < 2:
-            raise FLError(f"Pattern {self.name!r}: no two free steps to mark the channel; nothing was changed.")
-        return free[:2]
+
+def _title(text: str) -> str:
+    return " ".join(text.split()).strip().lower()
 
 
 def _note_dirs(fl) -> list:
@@ -346,10 +328,23 @@ def _ran_since(fl, session: str) -> bool:
     return False
 
 
-def run_notes_script(fl, request: dict, prompt: bool = True, focus: int | None = None) -> dict:
-    """Hand a request to the piano-roll script FLLinkNotes and wait for its answer (notes_state.json)."""
-    b, rid, start = fl.bridge, uuid.uuid4().hex, time.time()
+def run_notes_script(fl, request: dict, prompt: bool = True, focus: int | None = None, check=None) -> dict:
+    """Hand a request to the piano-roll script FLLinkNotes and wait for its answer (notes_state.json). check() runs
+    right before every press of the shortcut and before asking the user; it raises to stop. Whatever happens, the
+    request is withdrawn afterwards, so a later start of FLLinkNotes can never apply it somewhere else."""
     dirs = _note_dirs(fl)
+    try:
+        return _run_notes(fl, request, prompt, focus, check, dirs)
+    finally:
+        for d in dirs:
+            try:
+                (d / "notes_request.json").write_text("{}", encoding="utf-8")
+            except OSError:
+                pass
+
+
+def _run_notes(fl, request, prompt, focus, check, dirs) -> dict:
+    b, rid, start = fl.bridge, uuid.uuid4().hex, time.time()
     for d in dirs:
         try:
             (d / "notes_request.json").write_text(json.dumps({"id": rid, **request}), encoding="utf-8")
@@ -385,6 +380,8 @@ def run_notes_script(fl, request: dict, prompt: bool = True, focus: int | None =
                 if focus is not None:            # must not end in "start FLLinkNotes" again: refocus, press again
                     b.batch([("ui.showWindow", [focus]), ("ui.setFocused", [focus])])
                     time.sleep(0.2)
+                if check:
+                    check()                      # the right channel's piano roll, read right before the press
                 pressed = fl.run_last_script()
                 if not pressed:
                     break
@@ -399,6 +396,8 @@ def run_notes_script(fl, request: dict, prompt: bool = True, focus: int | None =
             with tap.busy(fl, "Click into FL once: FLLink then writes the notes (FL must be in front)",
                           fl.notes_timeout, ask=True):
                 while state is None and time.monotonic() < end:
+                    if check:
+                        check()
                     if fl.run_last_script():
                         state = wait(4)
                     else:
@@ -415,25 +414,17 @@ def run_notes_script(fl, request: dict, prompt: bool = True, focus: int | None =
         print("\nIn FL: Piano roll > tools menu (wrench) > Scripts > FLLinkNotes, once. After that FLLink runs it "
               "by itself in this FL session.", file=sys.stderr, flush=True)
         again = armed.is_file() and armed.read_text(encoding="utf-8") == session
+        if check:
+            check()                                  # the user will run it in the piano roll FLLink opened
         with tap.busy(fl, ("FLLink pressed Ctrl+Alt+Y three times but FLLinkNotes did not answer (another script ran "
                            "last?). " if again else "Once per FL session: ") +
                       "In the open Piano roll click the wrench (tools menu) > Scripts > FLLinkNotes. FLLink goes on by "
                       "itself.", fl.notes_timeout, ask=True):
             state = wait(fl.notes_timeout)
     if state is None:
-        for d in dirs:
-            try:
-                (d / "notes_request.json").write_text("{}", encoding="utf-8")
-            except OSError:
-                pass
         raise FLError("The piano-roll script FLLinkNotes did not run, nothing was changed. FLLink Tap asked the user "
                       f"for {fl.notes_timeout:.0f} s to start it (Piano roll > tools menu > Scripts > FLLinkNotes); "
                       "run the step again to ask once more. (The piano roll script did not run; nothing was changed.)")
-    for d in dirs:                                   # TR: the copy the script did not read stayed behind
-        try:
-            (d / "notes_request.json").write_text("{}", encoding="utf-8")
-        except OSError:
-            pass
     if state.get("error"):
         raise FLError("Piano roll script FLLinkNotes: " + state["error"])
     return state

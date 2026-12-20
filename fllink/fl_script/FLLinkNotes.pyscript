@@ -44,7 +44,7 @@ def build(row):
     n = flp.Note()
     n.number = int(row["pitch"])
     n.time = int(round(row["start"] * ppq))
-    n.length = max(1, int(round(row["length"] * ppq)))
+    n.length = max(0, int(round(row["length"] * ppq)))      # 0: a step note (Astra: 85 of them were refused)
     for keys, kind in ((FLOATS, float), (INTS, int), (FLAGS, bool)):
         for key in keys:
             if row.get(key) is not None and hasattr(n, key):
