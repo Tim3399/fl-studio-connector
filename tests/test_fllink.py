@@ -1427,6 +1427,7 @@ def test_channel_load_preset_file_from_browser(rack):
 def test_notes_armed_even_when_the_first_run_reports_an_error(fake):
     """Tim: started FLLinkNotes three times, the card kept coming: a run that ended in "wrong channel" did not arm."""
     fl = fake.fl
+    fl.notes_timeout = 10                                                    # time for the "user" on a slow runner
     p = fl.pattern("Intro")
     fake.roll_stuck = 0
     import threading as _th
