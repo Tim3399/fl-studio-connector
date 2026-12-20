@@ -166,6 +166,11 @@ def busy(fl, reason: str, seconds: float | None = None, keys: bool = False, ask:
     finally:
         _busy = outer
         status(busy=outer)
+        if outer is None:                        # FL brought the channel rack or piano roll over the window (Tim)
+            try:
+                open_window(fl)
+            except Exception:                    # noqa: S110 - only a display, never fail the work for it
+                pass
 
 
 _busy: dict | None = None

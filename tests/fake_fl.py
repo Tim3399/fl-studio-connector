@@ -111,6 +111,7 @@ class Fake:
         self.loaded, self.colors, self.chan, self.pats, self.pl, self.steps = [], {}, ["808", "Voc"], {1: "Intro"}, {}, {}
         self.pattern, self.selected, self.scores, self.last_script, self.hotkeys = 1, None, {}, None, 0
         self.targets, self.mixer_sel, self.keyboard = [1, 2], None, True
+        self.visible = set()         # open FL windows (ui.showWindow numbers: 1 channel rack, 3 piano roll)
         self.roll_stuck = None       # channel the piano roll keeps showing, whatever is selected (Astra, FL 26.1)
         system = tmp / "FL" / "Data" / "System"
         system.mkdir(parents=True)
@@ -165,7 +166,7 @@ class Fake:
         def target(c, t, g): f.targets[c] = t; f.log.append(("link", c, t))
         mod("channels", channelCount=lambda g: len(f.chan), getTargetFxTrack=lambda c, g: f.targets[c], getChannelName=lambda c, g: f.chan[c],
             setChannelName=lambda c, n, g: f.chan.__setitem__(c, n), getChannelColor=cc["get"], setChannelColor=cc["set"],
-            setTargetFxTrack=target, selectOneChannel=lambda c, g: setattr(f, "selected", c),
+            setTargetFxTrack=target, selectOneChannel=lambda c, g: (setattr(f, "selected", c), f.visible.add(1)),   # FL shows the rack
             setGridBit=lambda i, n, v, g: (steps(i).add if v else steps(i).discard)(n), getGridBit=lambda i, n, g: n in steps(i))
         def idle_only():                                 # FL 2026 on Windows: refused while it handles MIDI
             if f.strict_idle and not f.in_idle:
@@ -188,8 +189,9 @@ class Fake:
         mod("arrangement", selectionStart=lambda: f.sel[0], selectionEnd=lambda: f.sel[1],
             selectionClear=lambda: setattr(f, "sel", (0, 0)), selectionSet=lambda a, b, *r: setattr(f, "sel", (a, b)),
             addAutoTimeMarker=lambda t, n: f.log.append(("marker", t, n)))
-        mod("ui", getProgTitle=lambda: f.title, launchAudioEditor=launch, setFocused=lambda w: f.log.append(("focus", w)), showWindow=lambda w: f.log.append(("show", w)),
-            hideWindow=lambda w: f.log.append(("hide", w)))
+        mod("ui", getProgTitle=lambda: f.title, launchAudioEditor=launch, setFocused=lambda w: f.log.append(("focus", w)),
+            showWindow=lambda w: (f.log.append(("show", w)), f.visible.add(w)),
+            hideWindow=lambda w: (f.log.append(("hide", w)), f.visible.discard(w)), getVisible=lambda w: w in f.visible)
         def save(cmd, value):                   # FL saves after the callback, next to the open project
             def write():
                 p = f.project

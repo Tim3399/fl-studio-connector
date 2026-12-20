@@ -240,6 +240,7 @@ class Pattern(Labelled):
         then changes anything. If they are missing it changes nothing and FLLink raises FLError."""
         ch = self.fl.channel(channel)
         b = self.fl.bridge
+        rack = b.call("ui.getVisible", 1)                  # Tim: the channel rack covered FLLink Tap's window
         b.call("patterns.jumpToPattern", self.index)
         # close and reopen the piano roll, so FL opens it for the selected channel
         b.batch([("ui.hideWindow", [3]), ("channels.selectOneChannel", [ch.index, True]), ("ui.showWindow", [3]),
@@ -251,6 +252,8 @@ class Pattern(Labelled):
             state = run_notes_script(self.fl, {**request, "probe": [s * ppq // 4 for s in steps]}, focus=3)
         finally:
             b.batch([("channels.setGridBit", [ch.index, s, 0, True]) for s in steps])
+            if not rack:                                   # FL opened it on the way: close it again
+                b.call("ui.hideWindow", 1)
         return {"notes": state["notes"], "before": state["before"]}
 
     def _probe_steps(self, ch: int) -> list[int]:

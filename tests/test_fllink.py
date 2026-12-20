@@ -1255,6 +1255,7 @@ def test_notes_refuse_when_the_piano_roll_shows_another_channel(fake):
     assert [n["pitch"] for n in p.read("808")] == [60, 62] and p.read("Voc") == []
     assert not any(fake.steps.get((fake.pattern, c)) for c in (0, 1))   # marker steps cleared again
     assert ("hide", 3) in fake.log
+    assert 1 not in fake.visible                       # the rack FLLink's selection opened is closed again (Tim)
 
 
 def test_marker_steps_avoid_used_steps(fake):
