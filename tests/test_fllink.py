@@ -1222,3 +1222,29 @@ def test_failed_job_carries_its_whole_error_for_the_tap(fake, tmp_path, monkeypa
     from fllink import connector
     text, ok = connector.run(fake.fl, {}, "raise RuntimeError('x' * 300)")
     assert not ok and "x" * 300 in text
+
+
+def test_notes_refuse_when_the_piano_roll_shows_another_channel(fake):
+    """Astra (FL 26.1): the piano roll kept showing channel 808 after Voc was selected; move_notes lost a note."""
+    fl = fake.fl
+    p = fl.pattern("Intro")
+    fake.run_notes_script()
+    (fl.bridge.folder / "notes_armed.txt").write_text(fl.info()["session"])
+    p.write("808", [("C5", 0, 1), ("D5", 1, 1)])
+    fake.roll_stuck = 0
+    with pytest.raises(FLError, match="wrong channel"):
+        p.move_notes("808", "Voc")
+    fake.roll_stuck = None
+    assert [n["pitch"] for n in p.read("808")] == [60, 62] and p.read("Voc") == []
+    assert not any(fake.steps.get((fake.pattern, c)) for c in (0, 1))   # marker steps cleared again
+    assert ("hide", 3) in fake.log
+
+
+def test_marker_steps_avoid_used_steps(fake):
+    fl = fake.fl
+    p = fl.pattern("Intro")
+    fake.run_notes_script()
+    (fl.bridge.folder / "notes_armed.txt").write_text(fl.info()["session"])
+    fake.steps[(fake.pattern, 0)] = {15, 0}
+    p.write("808", [("C5", 0, 1)], replace=False)
+    assert fake.steps[(fake.pattern, 0)] == {15, 0}                       # the user's steps stay

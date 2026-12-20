@@ -26,14 +26,17 @@ try:
 except ImportError:
     ilmcp = None
 
-VERSION = 6
+VERSION = 7
 BASE = r"@@BASE@@"          # filled in by `fllink install`
 WAKE_STATUS = 0xBF          # CC on MIDI channel 16
 WAKE_CC = 119
 
 _MODULES = {"arrangement": arrangement, "channels": channels, "general": general,
             "mixer": mixer, "patterns": patterns, "playlist": playlist, "plugins": plugins, "transport": transport}
-_UI_ALLOWED = ("launchAudioEditor", "setFocused", "getFocused", "setHintMsg", "showWindow")
+_UI_ALLOWED = ("launchAudioEditor", "setFocused", "getFocused", "setHintMsg", "showWindow", "hideWindow",
+               "navigateBrowser", "navigateBrowserTabs", "getFocusedNodeCaption", "getFocusedNodeFileType",
+               "toggleBrowserNode", "isBrowserAutoHide", "getFocusedFormCaption", "getFocusedFormID",
+               "getFocusedPluginName", "getVisible", "showPicker", "enter")
 # These open a dialog (which blocks FL's scripts) or start recording into the project.
 _BLOCKED = ("transport.record", "transport.globalTransport", "general.processRECEvent",
             "general.restoreUndo", "general.restoreUndoLevel", "patterns.clearPattern")

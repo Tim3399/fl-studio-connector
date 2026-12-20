@@ -200,7 +200,8 @@ class Pattern(Labelled):
         keep = [n for n in src if not (wanted is None or n["pitch"] in wanted)]
         if not move:
             return {"moved": 0, "kept": len(keep), "target_now": None}
-        got = self.write(target, move, replace=False)["notes"]
+        out = self.write(target, move, replace=False)
+        got, before = out["notes"], out.get("before")
 
         def key(n):                                  # every property FLLinkNotes reads, not only the main four
             return (n["pitch"], round(n["start"] * 96), round(n["length"] * 96),
@@ -223,16 +224,45 @@ class Pattern(Labelled):
             raise FLError(f"Pattern {self.name!r}: {len(missing)} of {len(move)} notes did not arrive on "
                           f"{target!r} unchanged (first: {missing[0]}). The source {source!r} was NOT changed; "
                           "remove the copies on the target with write(target, ...) from its 'before'.")
-        self.write(source, keep, replace=True)
+        if isinstance(before, list) and sorted(map(key, got)) != sorted(map(key, [*before, *move])):
+            raise FLError(f"Pattern {self.name!r}: {target!r} now holds {len(got)} notes, expected "
+                          f"{len(before)} + {len(move)}. The source {source!r} was NOT changed; check the piano roll.")
+        left = self.write(source, keep, replace=True)["notes"]
+        if sorted(map(key, left)) != sorted(map(key, keep)):
+            raise FLError(f"Pattern {self.name!r}: {source!r} holds {len(left)} notes after the move, expected "
+                          f"{len(keep)}. Check it; the moved notes are on {target!r}.")
         return {"moved": len(move), "kept": len(keep), "target_now": len(got)}
 
     def _run(self, channel, request: dict) -> dict:
+        """Open this pattern's piano roll for `channel` and run FLLinkNotes there. The piano roll does not say which
+        channel it shows (Astra: it kept showing the previous one, and notes went to the wrong channel). So FLLink
+        first sets two step-sequencer steps on the channel it means; FLLinkNotes must find them, removes them and only
+        then changes anything. If they are missing it changes nothing and FLLink raises FLError."""
         ch = self.fl.channel(channel)
         b = self.fl.bridge
         b.call("patterns.jumpToPattern", self.index)
-        b.batch([("channels.selectOneChannel", [ch.index, True]), ("ui.showWindow", [3]), ("ui.setFocused", [3])])
-        state = run_notes_script(self.fl, request)
+        # close and reopen the piano roll, so FL opens it for the selected channel
+        b.batch([("ui.hideWindow", [3]), ("channels.selectOneChannel", [ch.index, True]), ("ui.showWindow", [3]),
+                 ("ui.setFocused", [3])])
+        steps = self._probe_steps(ch.index)
+        ppq = self.fl.info()["ppq"]
+        b.batch([("channels.setGridBit", [ch.index, s, 1, True]) for s in steps])
+        try:
+            state = run_notes_script(self.fl, {**request, "probe": [s * ppq // 4 for s in steps]}, focus=3)
+        finally:
+            b.batch([("channels.setGridBit", [ch.index, s, 0, True]) for s in steps])
         return {"notes": state["notes"], "before": state["before"]}
+
+    def _probe_steps(self, ch: int) -> list[int]:
+        """Two empty steps near the end of the pattern (16th steps), where real notes are least likely."""
+        b = self.fl.bridge
+        length = b.call("patterns.getPatternLength", self.index) or 16
+        candidates = list(range(int(length) - 1, -1, -1))[:64]
+        used = b.batch([("channels.getGridBit", [ch, s, True]) for s in candidates])
+        free = [s for s, u in zip(candidates, used) if not u]
+        if len(free) < 2:
+            raise FLError(f"Pattern {self.name!r}: no two free steps to mark the channel; nothing was changed.")
+        return free[:2]
 
 
 def _note_dirs(fl) -> list:
@@ -245,7 +275,7 @@ def _note_dirs(fl) -> list:
     return found
 
 
-def run_notes_script(fl, request: dict, prompt: bool = True) -> dict:
+def run_notes_script(fl, request: dict, prompt: bool = True, focus: int | None = None) -> dict:
     """Hand a request to the piano-roll script FLLinkNotes and wait for its answer (notes_state.json)."""
     b, rid, start = fl.bridge, uuid.uuid4().hex, time.time()
     dirs = _note_dirs(fl)
@@ -276,6 +306,9 @@ def run_notes_script(fl, request: dict, prompt: bool = True) -> dict:
     # The shortcut repeats the LAST script, so it is only safe after ours ran in this FL session.
     if armed.is_file() and armed.read_text(encoding="utf-8") == session:
         with fl.busy("Writing notes (Ctrl+Alt+Y)", seconds=4, keys=True):
+            if focus is not None:                # the Tap window that busy() opened took FL's inner focus
+                b.call("ui.setFocused", focus)
+                time.sleep(0.2)
             pressed = fl.run_last_script()
             if pressed:
                 state = wait(4)
@@ -327,18 +360,18 @@ class ProjectCommands:
         version = int(m[1]) if (m := re.search(r"^VERSION = (\d+)", text, re.M)) else (1 if text else None)
         armed_file = self.bridge.folder / "notes_armed.txt"
         armed = armed_file.is_file() and armed_file.read_text(encoding="utf-8") == self.info()["session"]
-        todo = ("Run `fllink install`: FLLinkNotes is missing or too old." if not version or version < 2 else
+        todo = ("Run `fllink install`: FLLinkNotes is missing or too old." if not version or version < 3 else
                 "" if armed else "Ask the user once per FL session: Piano roll > tools menu > Scripts > FLLinkNotes.")
         if not todo:
             todo = platform.KEYSTROKE_HINT
-        return {"installed": bool(version), "version": version, "armed": armed, "ready": bool(version and version >= 2 and armed),
+        return {"installed": bool(version), "version": version, "armed": armed, "ready": bool(version and version >= 3 and armed),
                 "todo": todo}
 
     def ensure_piano_roll_ready(self, timeout: float | None = None) -> dict:
         """Arm the piano-roll script: if it has not run in this FL session, wait (up to notes_timeout) for the user to
         start FLLinkNotes once, which only reads. Afterwards notes are written without the user. Returns the status."""
         status = self.piano_roll_status()
-        if status["ready"] or not status["installed"] or status["version"] < 2:
+        if status["ready"] or not status["installed"] or status["version"] < 3:
             return status
         from . import tap
         old, self.notes_timeout = self.notes_timeout, timeout or self.notes_timeout

@@ -9,7 +9,7 @@ import json
 
 import flpianoroll as flp
 
-VERSION = 2
+VERSION = 3
 OWN = r"@@OWN@@"            # this script's folder, filled in by `fllink install`
 BASE = r"@@BASE@@"          # the controller script's folder
 FLOATS = ("velocity", "pan", "release", "fcut", "fres")
@@ -96,6 +96,22 @@ def apply(form=None):
         write_state(folder, {"id": request["id"], "error": "cannot clear the request: %s" % e})
         return
     state = {"id": request["id"], "version": VERSION}
+    probe = request.get("probe") or []
+    if probe:
+        # FLLink set step-sequencer steps at these ticks on the channel it means. The piano roll has no channel name,
+        # so these notes prove it shows that channel. Missing: it shows another one; change nothing.
+        found = []
+        for t in probe:
+            hit = [i for i in range(flp.score.noteCount) if flp.score.getNote(i).time == t and i not in found]
+            if not hit:
+                state["error"] = ("wrong channel: the piano roll does not show the channel FLLink selected (marker "
+                                  "note at tick %d missing). Nothing was changed." % t)
+                say(state["error"])
+                write_state(folder, state)
+                return
+            found.append(hit[0])
+        for i in sorted(found, reverse=True):
+            flp.score.deleteNote(i)
     try:
         state["before"] = read_notes()
         if "notes" in request:

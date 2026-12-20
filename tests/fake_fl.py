@@ -111,6 +111,7 @@ class Fake:
         self.loaded, self.colors, self.chan, self.pats, self.pl, self.steps = [], {}, ["808", "Voc"], {1: "Intro"}, {}, {}
         self.pattern, self.selected, self.scores, self.last_script, self.hotkeys = 1, None, {}, None, 0
         self.targets, self.mixer_sel, self.keyboard = [1, 2], None, True
+        self.roll_stuck = None       # channel the piano roll keeps showing, whatever is selected (Astra, FL 26.1)
         system = tmp / "FL" / "Data" / "System"
         system.mkdir(parents=True)
         self.system = system
@@ -187,7 +188,8 @@ class Fake:
         mod("arrangement", selectionStart=lambda: f.sel[0], selectionEnd=lambda: f.sel[1],
             selectionClear=lambda: setattr(f, "sel", (0, 0)), selectionSet=lambda a, b, *r: setattr(f, "sel", (a, b)),
             addAutoTimeMarker=lambda t, n: f.log.append(("marker", t, n)))
-        mod("ui", getProgTitle=lambda: f.title, launchAudioEditor=launch, setFocused=lambda w: f.log.append(("focus", w)), showWindow=lambda w: f.log.append(("show", w)))
+        mod("ui", getProgTitle=lambda: f.title, launchAudioEditor=launch, setFocused=lambda w: f.log.append(("focus", w)), showWindow=lambda w: f.log.append(("show", w)),
+            hideWindow=lambda w: f.log.append(("hide", w)))
         def save(cmd, value):                   # FL saves after the callback, next to the open project
             def write():
                 p = f.project
@@ -275,9 +277,15 @@ class Fake:
 
     # ---- piano roll: runs the real script against a small score ----
     def run_notes_script(self):
-        _f, rows = self, self.scores.setdefault((self.pattern, self.selected), [])
+        ch = self.selected if self.roll_stuck is None else self.roll_stuck
+        _f, rows = self, self.scores.setdefault((self.pattern, ch), [])
         class Note:
             def __init__(n): n.number, n.time, n.length, n.velocity, n.pan, n.color, n.slide, n.porta, n.muted, n.release, n.fcut, n.fres, n.pitchofs = 60, 0, 96, .8, .5, 0, False, False, False, .5, .5, .5, 0
+        grid = self.steps.setdefault((self.pattern, ch), set())
+        marks = {}
+        for step in sorted(grid):                         # step-sequencer steps are notes in the piano roll too
+            n = Note(); n.time, n.length = step * 24, 24
+            marks[id(n)] = step; rows.append(n)
         class Score:
             PPQ = 96
             noteCount = property(lambda s: len(rows))
@@ -296,6 +304,11 @@ class Fake:
             exec(compile(src, "<string>", "exec"), ns); ns["apply"]()
         finally:
             del sys.modules["flpianoroll"]
+            left = {id(n) for n in rows}
+            for key, step in marks.items():               # a deleted marker note clears its step
+                if key not in left:
+                    grid.discard(step)
+            rows[:] = [n for n in rows if id(n) not in marks]
         self.last_script = "FLLinkNotes"
 
     def hotkey(self):
