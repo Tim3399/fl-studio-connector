@@ -4,6 +4,7 @@ import pytest
 from test_fllink import fake as fake_fixture
 from fllink import style
 from fllink.bridge import FLError
+from fake_fl import Plugin
 
 
 def test_classify():
@@ -90,3 +91,36 @@ def test_no_keyboard_no_move(fake):
     with pytest.raises(FLError, match="Tastatur"):
         fake.fl.style(apply=True)
     assert fake.names[1] == "Vox" and not fake.colors        # nothing half done
+
+
+def test_sorting_warns_in_the_tap_window(fake, monkeypatch):
+    """While FLLink presses Alt+arrow, FLLink Tap is in front with a hands-off warning, and the mixer gets the keys."""
+    import json
+    from fllink import tap
+    _song(fake)
+    last = fake.slots - 1
+    fake.fx[0] = {last: Plugin("FLLink Tap")}
+    seen, keys = [], fake.move_keys
+
+    def move(steps):
+        seen.append(json.loads((tap.folder() / "status.json").read_text(encoding="utf-8"))["busy"])
+        return keys(steps)
+
+    monkeypatch.setattr(fake.fl, "move_mixer_keys", move)
+    fake.fl.style(apply=True)
+    assert seen and seen[0]["keys"] is True and "Mixer" in seen[0]["reason"] and seen[0]["until"] > seen[0]["since"]
+    assert ("editor", 0, last) in fake.log                     # the window came to the front
+    assert json.loads((tap.folder() / "status.json").read_text(encoding="utf-8"))["busy"] is None
+
+
+def test_busy_nests_and_restores(fake):
+    import json
+    from fllink import tap
+    read = lambda: json.loads((tap.folder() / "status.json").read_text(encoding="utf-8"))["busy"]
+    with fake.fl.busy("Aufnahme", seconds=10):
+        with fake.fl.busy("Kurz", keys=True) as update:
+            assert read()["reason"] == "Kurz" and read()["until"] is None and read()["keys"] is True
+            update(seconds=5)
+            assert read()["until"] - read()["since"] == 5
+        assert read()["reason"] == "Aufnahme" and read()["keys"] is False
+    assert read() is None

@@ -7,6 +7,8 @@ if(NOT EXISTS "${vst3sdk_SOURCE_DIR}/pluginterfaces")
 endif()
 
 # One version for FLLink and the plug-in: read it from fllink/__init__.py.
+# A configure dependency, so an incremental build picks up a new version (it showed the old one before).
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../fllink/__init__.py")
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../fllink/__init__.py" fllink_version_line REGEX "^__version__ = ")
 string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+" FLLINK_VERSION "${fllink_version_line}")
 if(NOT FLLINK_VERSION)

@@ -321,7 +321,7 @@ def serve(fl=None, once: bool = False) -> None:
     seen = paths.session_dir() / "tap" / "connector.json"            # FLLink Tap shows whether the connector runs
     seen.parent.mkdir(parents=True, exist_ok=True)
 
-    from . import __version__
+    from . import __version__, tap
     live: dict = {"job": None, "queue": 0, "last": None, "done": 0}  # what FLLink Tap shows about the jobs
 
     def heartbeat():                                         # also during a long recording
@@ -356,12 +356,18 @@ def serve(fl=None, once: bool = False) -> None:
                 purpose, source = head.get("purpose", ""), head.get("source", "exec")
                 print(f"{time.strftime('%H:%M:%S')}  {source}: {purpose or '(script)'}", flush=True)
                 started = time.time()
+                if started - tap.last_job_end > tap.IDLE and tap.settings()["open_on_job"]:
+                    try:                                     # new work begins: show FLLink Tap's window
+                        tap.open_window(fl)
+                    except Exception as e:                   # only a convenience; never fail the job for it
+                        print(f"FLLink Tap window not opened: {e}", flush=True)
                 live.update(job={"purpose": purpose, "source": source, "started": round(started, 1)},
                             queue=len(jobs) - n - 1)
                 try:
                     text, ok = run(fl, env, code, purpose, source)
                 except Exception as e:                      # FL gone, port lost: report, keep serving
                     text, ok = f"{type(e).__name__}: {e}", False
+                tap.last_job_end = time.time()
                 live.update(job=None, done=live["done"] + 1,
                             last={"purpose": purpose, "source": source, "ok": ok,
                                   "seconds": round(time.time() - started, 1), "ended": round(time.time(), 1)})

@@ -384,6 +384,22 @@ class FL(ProjectCommands, StyleCommands):
         from . import tap
         return tap.ensure(self, self.track(track).index)
 
+    def busy(self, reason: str, seconds: float | None = None, keys: bool = False):
+        """with fl.busy("Mixer wird sortiert", seconds=20, keys=True): ... FLLink Tap's window comes to the front and
+        warns the user not to touch mouse and keyboard, with the time left. Use it around anything that presses keys
+        or must not be disturbed. Yields update(reason=None, seconds=None)."""
+        from . import tap
+        return tap.busy(self, reason, seconds, keys)
+
+    def tap_window(self, open_on_job: bool | None = None) -> dict:
+        """Open FLLink Tap's window on the master now. open_on_job=True/False switches whether the connector opens it
+        by itself when a job starts after a quiet spell (default on). Returns the setting and the slot."""
+        from . import tap
+        data = tap.set_open_on_job(open_on_job) if open_on_job is not None else tap.settings()
+        if open_on_job is not False:
+            data["slot"] = tap.open_window(self)
+        return data
+
     def scan(self) -> list[dict]:
         """Every mixer track in use with level, pan, EQ, effects, channels and sends."""
         return self.bridge.call("link.scan")
@@ -415,11 +431,11 @@ class FL(ProjectCommands, StyleCommands):
         """Set FL up to play `bars` and give a function that records one pass. Puts everything back afterwards.
         Its solo, mute, selection and tap steps are undone here, so the change log leaves them out.
         preroll: bars played before the range and cut off, so reverbs, delays and compressors are already running."""
-        with self.changes.quiet(), self._section_steps(bars, preroll) as found:
+        with self.changes.quiet(), self.busy("Nimmt auf") as update, self._section_steps(bars, preroll, update) as found:
             yield found
 
     @contextmanager
-    def _section_steps(self, bars, preroll: float = 0):
+    def _section_steps(self, bars, preroll: float = 0, update=None):
         i, b = self.info(), self.bridge
         if i["recording"]:
             raise FLError("FL nimmt gerade auf. Erst stoppen.")
@@ -457,6 +473,8 @@ class FL(ProjectCommands, StyleCommands):
                 meters.start()
 
             b.call("transport.setSongPos", start - pre_ticks, 2)
+            if update:
+                update(f"Nimmt auf: {_where(bars)}" + (f", Spur {solo} solo" if solo else ""), pre + seconds + 0.4)
             if solo:
                 b.call("mixer.soloTrack", solo, 1, 3)
             try:

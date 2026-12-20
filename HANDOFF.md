@@ -43,6 +43,8 @@ and 26.1. Notes, clips and channel names matched. Only three of them contain not
 | Colour, tag and sort mixer, channels and playlist by instrument group (HIG system colours) | `style.py`, `FL.style` |
 | Start check that puts the tap into the master's last slot without reordering | `tap.ensure`, `FL.ensure_tap`, `fllink check`, MCP `check_start` |
 | Plug-in window: status, transport, meters, LUFS, correlation, clips, FLLink's current job, slot check (Apple HIG colours and sizes) | `plugin/source/tapeditor.cpp`, job status from `connector.serve` |
+| Open the tap's window when FLLink starts working (after 30 s quiet; `fl.tap_window`, `fllink tap-window on/off`) | `tap.open_window`, `connector.serve` |
+| Hands-off warning in the tap's window while FLLink presses keys or records (`fl.busy`, used by sorting, notes shortcut, recordings) | `tap.busy`, `tapeditor.cpp` |
 | Log per project of what the AI changed | `changelog.py`, `fllink log` |
 | Public project: all documentation in English, MIT licence | this file, `README.md`, `LICENSE` |
 
@@ -204,6 +206,7 @@ Codex / ChatGPT desktop (checked 19 Dec 2026, codex-cli 0.146.0 on macOS):
 | 7 | ChatGPT desktop (local mode) with `AGENTS.md` and `fllink connect`: a small task on 4 bars | One script does several steps, the log shows source `exec` |
 | 10 | FLLink Tap (rebuilt): bottom row shows the connector; "Connector starten" opens a terminal with `fllink connect` (Mac and Windows) | Row turns green within 2 s |
 | 11 | FLLink Tap window (0.6.0): play in FL, run a job with `# purpose:` | Transport and bar follow FL; LUFS near FL's own meter; the job shows while it runs, then ✓ or Fehler; slot warning when the tap is not last |
+| 12 | `fl.style(apply=True)` with a track out of order, tap window closed | Tap window comes to the front with the orange warning and countdown; Alt+arrow still moves the mixer track (focus stays in FL's mixer, not in the plug-in); warning disappears afterwards |
 | 9 | Windows: `exec.cmd` from the Codex sandbox reaches the connector (same `%TEMP%` inside and outside?) | Answer and exit codes as on the Mac |
 | 8 | Windows: tests, loopMIDI, `install-plugin --rebuild`, steps 1 to 7 | Done 19 Dec 2026 except 3, 5 and 7 (section 6b) |
 

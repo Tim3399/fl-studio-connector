@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -58,6 +59,86 @@ def status(**fields) -> None:
         os.replace(tmp, path)
     except OSError:
         pass                                       # only a display; never let it break a command
+
+
+# ---- open the window when FLLink starts working ----
+
+IDLE = 30.0                     # a job after this many quiet seconds counts as the start of new work
+last_job_end = 0.0              # when the connector finished its last job; 0: none yet
+
+
+def _settings_path() -> Path:
+    return folder() / "settings.json"
+
+
+def settings() -> dict:
+    """The plug-in window's settings: {"open_on_job": bool} (default True)."""
+    try:
+        data = json.loads(_settings_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    return {"open_on_job": bool(data.get("open_on_job", True))}
+
+
+def set_open_on_job(on: bool) -> dict:
+    data = settings()
+    data["open_on_job"] = bool(on)
+    path = _settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return data
+
+
+def open_window(fl, track: int = 0) -> int | None:
+    """Open (or bring to the front) the window of FLLink Tap on a mixer track, the master by default, wherever the tap
+    sits. FL's mixer.focusEditor opens a closed plug-in window too (live test, FL 2026 on Windows, 19 Dec 2026).
+    Returns the 0-based slot, or None when the track has no tap."""
+    taps = [s["slot"] for s in fl.bridge.call("link.slots", track) if s["plugin"] in TAPS]
+    if not taps:
+        return None
+    fl.bridge.call("mixer.focusEditor", track, taps[-1])
+    return taps[-1]
+
+
+# ---- "hands off": the window warns while FLLink presses keys or records ----
+
+UNKNOWN_LIMIT = 600             # a warning without a known end disappears after this many seconds (crash safety)
+
+
+@contextmanager
+def busy(fl, reason: str, seconds: float | None = None, keys: bool = False):
+    """While the block runs, FLLink Tap's window comes to the front and shows a large warning not to use mouse and
+    keyboard, with the reason and the time left. keys=True: FLLink presses shortcuts in FL (Alt+arrow in the mixer),
+    so any key the user presses lands in the same place. Yields update(reason=None, seconds=None) to change the text or
+    restart the countdown. Nested blocks show the inner one and restore the outer one afterwards."""
+    global _busy
+    outer = _busy
+
+    def show(text: str, secs: float | None) -> None:
+        global _busy
+        now = time.time()
+        _busy = {"reason": text, "since": round(now, 1), "keys": bool(keys or (outer or {}).get("keys")),
+                 "until": round(now + secs, 1) if secs else None}
+        status(busy=_busy)
+
+    show(reason, seconds)
+    if outer is None:
+        try:
+            open_window(fl)                      # front first: a following ui.setFocused gives FL back the keyboard
+        except Exception:                        # noqa: S110 - only a display, never fail the work for it
+            pass
+
+    def update(reason: str | None = None, seconds: float | None = None) -> None:
+        show(reason or _busy["reason"], seconds)
+
+    try:
+        yield update
+    finally:
+        _busy = outer
+        status(busy=outer)
+
+
+_busy: dict | None = None
 
 
 def report(clip, where: str) -> None:

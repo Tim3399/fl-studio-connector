@@ -21,6 +21,9 @@
 // "slot") and <home>/FLLink/tap/connector.json (`fllink connect`: heartbeat "time", "version", the running "job",
 // "queue", "done" and the "last" job). Transport, meters and loudness come from the audio thread (TapState).
 //
+// While FLLink presses keys or records ("busy" in status.json, from tap.busy), an orange card covers the lower half:
+// "FLLink arbeitet", what it does and the time left. It never takes the keyboard focus.
+//
 // When the connector does not run, a button opens <home>/FLLink/connect.command (macOS, opens in Terminal) or
 // connect.cmd (Windows), which FLLink writes; so the plug-in starts the connector without knowing any program path.
 #include "tapeditor.h"
@@ -62,6 +65,7 @@ namespace FLLink {
 using namespace VSTGUI;
 
 static constexpr double kContactSeconds = 30.0;
+static constexpr double kBusyLimit = 600.0;        // tap.UNKNOWN_LIMIT: a warning without an end ends after this
 static constexpr double kConnectorSeconds = 5.0;   // the connector writes its heartbeat every second
 static constexpr CCoord kWidth = 480, kHeight = 368;
 
@@ -389,7 +393,7 @@ public:
 		// header: state with a distinct shape per state, so it never depends on color alone (HIG Color)
 		double contact = std::max (heartbeat, state->contact.load ());
 		bool recording = state->recording.load ();
-		bool connected = t - contact < kContactSeconds;
+		bool connected = t - contact < kContactSeconds || connectorUp;   // FL spoke lately, or `fllink connect` runs
 		std::string headline;
 		CColor stateColor;
 		int shape;                                                 // 0 circle, 1 square, 2 ring
@@ -594,7 +598,16 @@ public:
 			fit (dc, msg, CRect (x0 + kMargin + 20, y - 2, right, y + 18));
 		}
 
+		// hands off: while FLLink presses keys or records, a large warning covers the lower half
+		if (busyActive (t))
+			drawBusy (dc, t);
+
 		// connector row
+		if (busyActive (t))
+		{
+			setDirty (false);
+			return;                                                // the warning covers it
+		}
 		bool starting = !connectorUp && t - startedAt < 15.0;
 		dc->setFillColor (Theme::separator);
 		dc->drawRect (CRect (x0, y0 + kHeight - 50, x0 + kWidth, y0 + kHeight - 49), kDrawFilled);
@@ -661,6 +674,55 @@ public:
 	}
 
 private:
+	bool busyActive (double t) const
+	{
+		if (busySince <= 0)
+			return false;
+		if (busyUntil > 0)
+			return t < busyUntil + 5.0;                            // a few seconds of grace for the last steps
+		return t - busySince < kBusyLimit;                         // no known end: never longer than this
+	}
+
+	// Orange card with dark text (contrast 9:1), a warning shape and words, the reason and the time left.
+	void drawBusy (CDrawContext* dc, double t)
+	{
+		CRect card (x0 + kMargin, y0 + 178, x0 + kWidth - kMargin, y0 + kHeight - kMargin);
+		rounded (dc, card, 10, Theme::orange);
+		const CColor ink (0, 0, 0);
+		CCoord left = card.left + 16, right = card.right - 16, y = card.top + 14;
+		dc->setFillColor (ink);
+		dc->drawPolygon ({CPoint (left + 14, y), CPoint (left + 28, y + 26), CPoint (left, y + 26)}, kDrawFilled);
+		dc->setFillColor (Theme::orange);
+		dc->drawRect (CRect (left + 12.5, y + 8, left + 15.5, y + 18), kDrawFilled);
+		dc->drawRect (CRect (left + 12.5, y + 20, left + 15.5, y + 23), kDrawFilled);
+		dc->setFont (kSystemFont, 22, kBoldFace);
+		dc->setFontColor (ink);
+		dc->drawString ("FLLink arbeitet", CRect (left + 40, y - 2, right, y + 28), kLeftText);
+		dc->setFont (kSystemFont, 15, kBoldFace);
+		dc->drawString (busyKeys ? "Maus und Tastatur nicht benutzen" : "FL bitte nicht bedienen",
+		                CRect (left, y + 36, right, y + 56), kLeftText);
+		dc->setFont (kSystemFont, kBody);
+		fit (dc, busyReason, CRect (left, y + 62, right, y + 80));
+		CCoord barTop = card.bottom - 40;
+		std::string left_;
+		if (busyUntil > 0)
+		{
+			double rest = std::max (0.0, busyUntil - t), total = std::max (0.1, busyUntil - busySince);
+			left_ = rest > 0 ? "noch " + clock (rest + 0.999) : "gleich fertig";
+			CRect track (left, barTop + 24, right, barTop + 30);
+			rounded (dc, track, 3, CColor (0, 0, 0, 60));
+			CRect done = track;
+			done.right = track.left + track.getWidth () * std::clamp (1.0 - rest / total, 0.0, 1.0);
+			if (done.right > done.left + 1)
+				rounded (dc, done, 3, ink);
+		}
+		else
+			left_ = "seit " + clock (t - busySince);
+		dc->setFont (mono, 17, kBoldFace);
+		dc->setFontColor (ink);
+		dc->drawString (left_.c_str (), CRect (left, barTop, right, barTop + 22), kLeftText);
+	}
+
 	static std::string join (const std::vector<std::string>& parts)
 	{
 		std::string s;
@@ -754,6 +816,11 @@ private:
 		if (json.empty ())
 			return;
 		heartbeat = number (json, "time", 0.0);
+		std::string busy = field (json, "busy");
+		busySince = number (busy, "since", 0.0);
+		busyUntil = number (busy, "until", 0.0);
+		busyKeys = field (busy, "keys") == "true";
+		busyReason = field (busy, "reason");
 		std::string slot = field (json, "slot");
 		slotKnown = !slot.empty ();
 		slotOk = field (slot, "ok") == "true";
@@ -793,6 +860,9 @@ private:
 	bool slotKnown = false, slotOk = false;
 	int slotVisual = 0;
 	std::string slotWhere;
+	double busySince = 0, busyUntil = 0;
+	bool busyKeys = false;
+	std::string busyReason;
 	CRect button, resetArea;
 	std::string summary, file;
 };
