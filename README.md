@@ -19,10 +19,19 @@ configuration. Prefer `fllink exec` wherever the app allows it.
 
 **In your own Python:** `from fllink import FL`.
 
-**Status:** version 0.5. The test suite runs against a simulated FL. On a Mac with FL Studio 2026 (26.1.7) the
-connection, recording, mixer, effects, snapshots, patterns and multitrack recording were tested live. The piano-roll
-notes, the MCP server against a live FL, and everything on Windows have not been tested live yet. `fllink exec` was
-tested live, also from inside Codex's sandbox through `fllink connect`. Try it on a copy of your project first.
+**The tool settles it, not the model.** FLLink checks every precondition of a call itself and fixes what it can
+(MIDI port, connector, browser view, piano-roll window, pattern). What only the user can do (start the piano-roll
+script once, press Ctrl+R, save a file) FLLink asks for itself, in English, on a blue card in FLLink Tap's window, and
+waits until the check passes. The API never hands the model a sentence to pass on to the user, so a model that sees
+FLLink for the first time can rely on every call either doing its job or stopping with a complete error. Checking
+never changes the project: a check only reads.
+
+**Status:** version 0.6. The test suite runs against a simulated FL. Connection, recording, mixer, effects,
+snapshots, patterns and multitrack recording were tested live on macOS (FL 26.1.7) in 0.5. The 0.6 features were
+tested live on Windows only (FL 26.1.6): the self-created MIDI port, the task queue in FLLink Tap, `move_notes` and
+`ensure_channel` with FLEX. Not tested live yet: everything new in 0.6 on macOS, the read-only piano-roll channel
+check, the browser search, the Done card and the connector start from FLLink Tap. Try it on a copy of your project
+first.
 
 ## Setup
 
@@ -45,8 +54,9 @@ Requirements: Python 3.11 or newer, FL Studio 2025 or newer (2026 recommended).
    - Windows: FL 2026 scans VST3 plug-ins only in `C:\Program Files\Common Files\VST3`; folders added under Plugin
      search paths are scanned as VST2 only. The plug-in therefore goes there, and Windows asks once for admin rights.
 5. Restart FL.
-   - Start `fllink connect` first, so the port exists, then in Options > MIDI settings: select the input `FLLink`,
-     controller type `FLLink`, Enable. FL remembers this by the port's name.
+   - Start `fllink connect` once, so the port exists, then in Options > MIDI settings: select the input `FLLink`,
+     controller type `FLLink`, Enable. FL remembers this by the port's name. Later FLLink Tap starts the connector
+     by itself (see [Recording](#recording)).
    - Options > Manage plugins > Find plugins.
 6. **FLLink Tap belongs on the master only, in its LAST slot (slot 10 in FL 26.1).** The plug-in passes audio through
    unchanged and only records while FLLink arms it. `fllink check` (`fl.ensure_tap()` in code, MCP tool `check_start`)
@@ -68,10 +78,24 @@ the recording.
 
 The plug-in's window shows that everything works: a status light (red "Recording" while recording, green "Connected to
 FLLink" when FLLink talked to FL within the last 30 s, grey "Ready" otherwise), L/R meters with peak hold, and the
-latest recording with its range, length, LUFS, true peak and file. FLLink writes `~/FLLink/tap/status.json` for it. The
-bottom row shows whether the connector runs ("Connector running"). When it does not, the button "Start connector" opens
-`~/FLLink/connect.command` (macOS, in Terminal) or `%USERPROFILE%\FLLink\connect.cmd` (Windows), which `fllink install`
-and `fllink connect` write. So after starting FL you can start the connector from the plug-in.
+latest recording with its range, length, LUFS, true peak and file. FLLink writes `~/FLLink/tap/status.json` for it.
+The header shows the version and the commit the plug-in was built from, so you can see which build FL loaded.
+
+It is also where FLLink talks to the user:
+
+- **Tasks:** the running task and the queue. Tasks that come less than 10 s apart form one batch with one progress
+  bar ("Task 3 of 12 · about 0:40 left") instead of a new countdown per task.
+- **Hands off:** while FLLink presses keys in FL (sorting, browser, piano-roll shortcut) a card asks the user not to
+  touch mouse and keyboard, with the time left.
+- **Asks (blue):** when a step needs the user, the card says what to do in FL, in English, and FLLink waits until its
+  check passes (up to 5 minutes by default, 15 for an offline export).
+- **Done:** when a batch has finished, a green card (orange if a task failed) with the number of tasks and the time
+  comes to the front together with FL. A click closes it.
+- **Errors:** shown in full, in English.
+- **Connector:** the bottom row shows whether the connector runs. If it stops, FLLink Tap starts it again by itself
+  (setting `start_connector`, on by default) by opening `~/FLLink/connect.command` (macOS, in Terminal) or
+  `%USERPROFILE%\FLLink\connect.cmd` (Windows), which `fllink install` and `fllink connect` write; the button
+  "Start connector" does the same by hand. A script sent while the connector starts waits up to 30 s for it.
 
 ![FLLink Tap](docs/fllink-tap.jpg)
 
@@ -198,9 +222,10 @@ file, each track soloed and recorded at the master (one playback per track). `pr
 and delay tails from before the range are in it.
 
 Long songs, faster than real time: `fl.export(path, offline=True)` arms FLLink Tap (parameter "Offline") for FL's own
-export and returns `ask_user`, the sentence asking the user to press Ctrl+R and Start in FL. FL renders offline, the
-tap records that render (the host reports VST3 `kOffline` processing) and `fl.export_finish()` cuts the bars and
-writes the file to FLLink's path; the file FL writes itself does not matter. FL's script API has no render command
+export, and FLLink Tap asks the user to press Ctrl+R and Start in FL. FL renders offline, the tap records that render
+(the host reports VST3 `kOffline` processing), and the same call waits for it (up to `timeout`, 900 s), cuts the bars
+and writes the file to FLLink's path; the answer is the same as without `offline`. The file FL writes itself does not
+matter. FL's script API has no render command
 and its command-line renderer (`FL64.exe /R`) does not run while FL is open, so one click by the user is needed.
 With FLLink Stems in the master's last slot the same render also writes its aux inputs as stems.
 
@@ -208,20 +233,45 @@ Project files: at most two per song, the main project and one FLLink project `<n
 happens in the main project, with `fl.snapshot()`/`fl.restore()` as undo; `fl.save()` overwrites the open file and
 returns the path it checked on disk. FL's API cannot save to a chosen path (only `midi.FPT_Save` and `FPT_SaveNew`,
 which would create numbered copies such as `Song_2.flp`), so FLLink never creates project files:
-`fl.use_fllink_project()` checks whether the FLLink project is open and otherwise returns the sentence asking the user to
-save or open it by hand. `fl.save_new_version()` is refused. Snapshots do not bring back plug-ins.
+`fl.use_fllink_project()` checks whether the FLLink project is open; if not, FLLink Tap asks the user to save or open it
+and the call waits until it is. `fl.save()` asks the same way when the project was never saved.
+`fl.save_new_version()` is refused. Snapshots do not bring back plug-ins.
 
 ## Names, colours, notes, playlist
 
 ```python
 fl.track("Insert 5").rename("Lead Vox").color("#ff8800")      # likewise fl.channel, fl.pattern, fl.playlist_track
 fl.channel("Kick").to_mixer("Drums")
-p = fl.pattern("Verse", create=True); p.length(bars=4)
+p = fl.pattern("Verse", create=True); p.length(bars=4)        # at most 32 bars in FL 26.1, see below
 p.steps("Kick", "x...x...x...x...")                           # step sequencer
 old = p.write("Piano", [("C5", 0, 1), ("E5", 1, 1, 0.7)])     # pitch, start, length, velocity in beats
 p.write("Piano", old["before"])                               # undo
+p.read("Piano")                                               # notes as dicts
+p.move_notes("Ch 0", "Kick", pitches=["C5"])                  # move notes to another channel, checked
 fl.marker(17, "Drop"); fl.select((17, 25)); fl.play(17); fl.stop()
 ```
+
+### Channels, instruments, samples and presets
+
+```python
+fl.ensure_channel("Bass", "3x Osc")          # the channel, created if missing
+fl.ensure_channel("Kick", "Kicks/22in Kick.wav")
+fl.channel("Lead").load("Pluck.fst")         # a preset file, sample or plug-in from FL's browser
+fl.channel("Lead").presets(); fl.channel("Lead").preset("Pluck")   # internal presets, then .params()
+fl.browser.find("FLEX"); fl.browser.selected()
+```
+
+FL's script API cannot add a channel or load an instrument, sample or preset file into one. FLLink therefore uses FL's
+own keys, and checks every step: `ensure_channel` returns the channel if it exists; otherwise it clones a channel
+(Alt+C, the channel count is checked), finds the item with the browser's search (Ctrl+F, in the browser's "All" tab,
+folders never match), loads it into the clone with Enter and compares the full channel list before and after, so a
+load into the wrong channel stops with an error. If the load fails, the clone is removed with FL's undo and the list
+is checked again. FL must be in front while it runs; FLLink Tap shows the hands-off card. `preset()` steps through a
+generator's internal presets until FL reports the wanted name.
+
+`move_notes` reads the source, adds the notes to the target, reads the target back and compares every note property
+(pitch, start, length, velocity, pan, release, filter, colour, fine pitch, slide, porta, mute). Only then does it
+remove them from the source; on any difference the source stays as it was.
 
 ### Colour, name and sort by instrument group
 
@@ -242,10 +292,16 @@ tracks, so the mixer is sorted with FL's own shortcut Alt+Left/Right (Mac Opt), 
 (Mac: the same Accessibility permission as below). Plug-ins, sends and channel links move with the track. Playlist
 tracks keep their order (FL offers only Shift+mouse wheel for that).
 
-Notes need a piano-roll script. The first time in each FL session you start it yourself: Piano roll > tools menu >
-Scripts > `FLLinkNotes`. After that FLLink presses the shortcut "repeat last script" (Ctrl+Alt+Y, Mac Cmd+Opt+Y). If you
-run another piano-roll script in between, run `FLLinkNotes` once afterwards, or the shortcut repeats the other one. On a
-Mac the terminal needs the "Accessibility" permission for the shortcut.
+Notes need a piano-roll script. The first time in each FL session the user starts it: Piano roll > tools menu >
+Scripts > `FLLinkNotes`. FLLink Tap asks for this on a card and waits; the model does nothing. After that FLLink
+presses the shortcut "repeat last script" (Ctrl+Alt+Y, Mac Cmd+Opt+Y), up to three times, and asks again only if the
+script still does not answer. If you run another piano-roll script in between, the shortcut repeats that one, and
+FLLink Tap asks for `FLLinkNotes` again. On a Mac the terminal needs the "Accessibility" permission for the shortcut.
+
+Before every press FLLink checks, by reading only, that FL's focused window is the piano roll of the right channel
+(its title) and that the right pattern is selected. Otherwise it stops before the script runs, and no note is read or
+changed. Channel names must therefore be unique. When a call ends, for any reason, its request is withdrawn, so a later
+manual start of `FLLinkNotes` never applies it elsewhere.
 
 FL starts piano-roll scripts only from its menu; neither controller scripts nor the command line can start one, and its
 documentation names no other way ([piano roll scripting](https://www.image-line.com/fl-studio-learning-content/fl-studio-online-manual/html/pianoroll_scripting_api.htm)).
@@ -330,10 +386,14 @@ log follows the project across renames and machines. Without a tap the id is the
 
 - Scripts cannot move plug-ins to another slot. `restore` sets plug-ins added since the snapshot to mix 0.
 - Scripts cannot place, move or delete pattern clips in the playlist. You do that by hand.
+- Scripts cannot delete channels. Channels are added and loaded only through FL's own keys and browser
+  (`ensure_channel`, `load`), with FL in front.
+- Patterns: FL 26.1 keeps at most 32 bars per pattern (asked for 124, it kept 32). `length()` reads back what FL kept
+  and warns; split longer parts into several patterns.
+- Scripts cannot start a piano-roll script or an export; the user does that once, asked by FLLink Tap.
 - The WaveShaper's curve and Distructor's modules can only be set through presets.
 - `restore` also brings back names and colours, but not notes and not markers.
 - You choose a compressor's sidechain input in the plug-in window.
-- Only effects can be loaded, not instruments.
 - `set("Name", "-18 dB")` needs a plug-in that shows its values; otherwise use raw values 0..1. While searching, the
   control jumps back and forth for a moment.
 - A range is computed with the current tempo. With tempo changes in the song, its length is off.
