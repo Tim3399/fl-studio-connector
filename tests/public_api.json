@@ -48,7 +48,10 @@
   "run": [
    "file"
   ],
-  "scan": []
+  "scan": [],
+  "tap-window": [
+   "auto"
+  ]
  },
  "python": {
   "fllink": null,
@@ -686,6 +689,11 @@
    "before",
    "after"
   ],
+  "fllink.sdk.FL.busy": [
+   "reason",
+   "seconds=",
+   "keys="
+  ],
   "fllink.sdk.FL.channel": [
    "ref"
   ],
@@ -794,6 +802,9 @@
    "rename=",
    "sort=",
    "groups="
+  ],
+  "fllink.sdk.FL.tap_window": [
+   "open_on_job="
   ],
   "fllink.sdk.FL.theme": [],
   "fllink.sdk.FL.track": [
@@ -1025,6 +1036,12 @@
    "tracks"
   ],
   "fllink.tap.build": [],
+  "fllink.tap.busy": [
+   "fl",
+   "reason",
+   "seconds=",
+   "keys="
+  ],
   "fllink.tap.ensure": [
    "fl",
    "track=",
@@ -1035,10 +1052,18 @@
   "fllink.tap.install": [
    "bundle="
   ],
+  "fllink.tap.open_window": [
+   "fl",
+   "track="
+  ],
   "fllink.tap.report": [
    "clip",
    "where"
   ],
+  "fllink.tap.set_open_on_job": [
+   "on"
+  ],
+  "fllink.tap.settings": [],
   "fllink.tap.status": [
    "**fields"
   ],

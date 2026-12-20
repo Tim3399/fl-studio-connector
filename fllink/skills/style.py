@@ -31,18 +31,19 @@ GROUPS: list[tuple[str, str, str, int, tuple[str, ...]]] = [
       "massive", "sylenth", "flute", "brass", "horn", "horns", "sax", "trumpet")),
     ("pads", "PD", "Pads", 0x00DAC3,         # Mint
      ("pad", "pads", "string", "strings", "atmo", "atmos", "ambient", "ambience", "drone", "texture", "orchestra",
-      "violin", "cello", "viola", "choir")),
+      "violin", "cello", "viola")),
     ("guitar", "GT", "Guitar", 0xB78A66,     # Brown
      ("guitar", "gtr", "git", "acoustic", "uke", "ukulele")),
     ("vocals", "VX", "Vocals", 0xFF375F,     # Pink
      ("vocal", "vocals", "vox", "voc", "voice", "adlib", "adlibs", "bgv", "backing", "harmony", "harmonies", "rap",
-      "singer", "gesang", "stimme", "chant", "hook", "dub", "double", "dbl")),
+      "singer", "gesang", "stimme", "chant", "hook", "dub", "double", "dbl", "duet", "spoken", "verse", "chorus",
+      "choir")),
     ("fx", "FX", "FX", 0x30D158,             # Green
      ("fx", "sfx", "riser", "rise", "sweep", "impact", "uplifter", "downlifter", "noise", "whoosh", "transition",
       "reverse", "rev", "fall", "boom", "foley")),
     ("returns", "RT", "Returns/Bus", 0x8E8E93,  # Gray
      ("reverb", "verb", "delay", "bus", "return", "send", "aux", "group", "parallel", "room", "hall", "plate",
-      "echo", "chorus", "sidechain", "sc")),
+      "echo", "sidechain", "sc")),
 ]
 THEME = "system"
 _BY_KEY = {g[0]: g for g in GROUPS}
@@ -62,14 +63,27 @@ def _words(text: str) -> list[str]:
 
 
 def classify(*names: str) -> str | None:
-    """Group for the given names, the first one counting most: an existing tag, else the keywords.
+    """Group for the given names, the first one counting most (track name before channels before plug-ins):
+    the keywords, else an existing tag (so a rerun of fl.style() corrects an earlier wrong tag). In "Group | Detail" names the part before "|" decides ("Kick | 808" is
+    drums, "Hook | Lead" vocals); the whole name only counts when that part names no instrument ("Bus | Drums").
     On a tie the later word wins, as names end in the instrument ("Lead Vox", "Synth Bass", "Bass Guitar").
     Returns/bus words only decide when no instrument word does ("Vocal Reverb" stays with the vocals)."""
     for name in names:
+        base = _base(name)
+        head = _keywords(base.split("|", 1)[0]) if "|" in base else None
+        if head and head != "returns":
+            return head
+        if group := _keywords(base):
+            return group
+    for name in names:                      # a tag only decides when the words do not: a rerun corrects old guesses
         if m := _TAG.match(name or ""):
             return _BY_TAG[m[1]]
-    for name in names:
-        words = _words(name or "")
+    return None
+
+
+def _keywords(text: str) -> str | None:
+    words = _words(text)
+    if words:
         hits = {}
         for key, _, _, _, keywords in GROUPS:
             at = [i for i, w in enumerate(words) for k in keywords if w == k or (len(k) >= 4 and w.startswith(k))]
@@ -228,6 +242,10 @@ class StyleCommands:
         idx = [self.track(t).index if not isinstance(t, int) else t for t in order]
         if 0 in idx or len(set(idx)) != len(idx):
             raise ValueError("order: jede Spur einmal, ohne Master")
+        with self.busy("Mixer wird sortiert (Alt+Pfeil)", seconds=1.5 * len(idx), keys=True):
+            return self._sort_mixer(idx)
+
+    def _sort_mixer(self, idx: list[int]) -> list[list[int]]:
         pos = {t: t for t in idx}               # track (by original index) -> where it is now
         moves = []
         for p, t in enumerate(idx, start=1):
@@ -243,5 +261,6 @@ class StyleCommands:
 
     def unsort_mixer(self, moves: list) -> None:
         """Undo sort_mixer() or style(): the moves backwards."""
-        for src, dst in reversed(moves):
-            self.move_mixer_track(dst, src)
+        with self.busy("Mixer-Reihenfolge wird zur\u00fcckgesetzt (Alt+Pfeil)", seconds=1.5 * len(moves), keys=True):
+            for src, dst in reversed(moves):
+                self.move_mixer_track(dst, src)
