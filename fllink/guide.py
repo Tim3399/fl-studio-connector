@@ -74,11 +74,15 @@ fl.style()                                     plan: group per track (Drums, Bas
 fl.style(apply=True, groups={"Lead": "synth"}) colour + tag mixer, channels, named playlist tracks; sort the mixer
                                                (FL's Alt+arrow, needs FL in front). Undo: fl.restore(r["snapshot"]),
                                                then fl.unsort_mixer(r["moves"]). Show the plan to the user first.
-p = fl.pattern("Verse", create=True); p.length(bars=4)
+p = fl.pattern("Verse", create=True); p.length(bars=4)   returns the length FL KEPT; "warning" if it kept less: split
 p.steps("Kick", "x...x...x...x...")            step sequencer, 16 steps a bar; best for drums
 p.write("Piano", [("C5", 0, 1), ("E5", 0, 1, 0.7)])   (pitch, start, length, velocity) in beats, C5 = MIDI 60;
                                                replaces the channel's notes in this pattern, replace=False adds
 p.read("Piano")                                notes as dicts; change them and write them back
+p.move_notes("Ch 0", "Kick", pitches=["C5"])   move notes to another channel, checked; source kept on any mismatch
+fl.channel("Lead").presets(); .preset("Pluck") the generator's internal presets (steps with FL's nextPreset), then
+                                               .params() with FL's text and unit. Preset FILES cannot be loaded.
+fl.add_project_root("D:/Music")                where the user saves projects, if fl.project_files() cannot find it
 fl.piano_roll_status()                         before writing notes: installed, armed, todo. Notes go through FL's
 fl.ensure_piano_roll_ready()                   piano-roll script FLLinkNotes; FL lets only the user start it, once per
                                                FL session (Piano roll > tools menu > Scripts > FLLinkNotes). This waits
@@ -141,7 +145,9 @@ How to work
 4. EQ with Fruity Parametric EQ 2 (t.parametric_eq), never the mixer track's built-in EQ (t.eq); leave the built-in
    EQ as the user set it. Plugins cannot be reordered by script and load into the next free slot, so plan a chain's order before adding it.
 5. A compressor's sidechain input can only be chosen in the plugin window: ask the user to do it.
-6. Pattern clips cannot be placed on the playlist by script: tell the user which pattern belongs at which bar.
+6. FL's script API cannot create channels, load samples into a sampler, load preset files or place pattern clips on
+   the playlist (FL 2026's own assistant module is not reachable from scripts). Check fl.project() first; ask the
+   user for exactly the channels/samples missing and which pattern belongs at which bar, then check again.
    Do not write notes or rename anything unless the task asks for it. p.write returns the earlier notes.
 7. Put reverb and delay on their own send tracks (dry=0, wet=100). Stereo widening by delay or phase harms mono:
    check c.stats["stereo"] afterwards. Keep everything below about 120 Hz mono.
