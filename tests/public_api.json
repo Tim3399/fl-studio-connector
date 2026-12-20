@@ -335,6 +335,26 @@
    "names"
   ],
   "fllink.effects.reference": [],
+  "fllink.export": null,
+  "fllink.export.offline": null,
+  "fllink.export.offline.arm": [
+   "fl",
+   "path",
+   "bars",
+   "fmt",
+   "stems",
+   "overwrite"
+  ],
+  "fllink.export.offline.collect": [
+   "fl",
+   "timeout="
+  ],
+  "fllink.export.offline.cut": [
+   "x",
+   "idx",
+   "rate",
+   "job"
+  ],
   "fllink.fx": null,
   "fllink.fx.base": null,
   "fllink.fx.base.Effect": null,
@@ -682,7 +702,11 @@
    "stems=",
    "one_pass=",
    "preroll=",
-   "overwrite="
+   "overwrite=",
+   "offline="
+  ],
+  "fllink.sdk.FL.export_finish": [
+   "timeout="
   ],
   "fllink.sdk.FL.info": [],
   "fllink.sdk.FL.listen": [
