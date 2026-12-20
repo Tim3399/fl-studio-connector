@@ -28,6 +28,10 @@
 // connect.cmd (Windows), which FLLink writes; so the plug-in starts the connector without knowing any program path.
 #include "tapeditor.h"
 
+#ifndef FLLINK_BUILD_STR
+#define FLLINK_BUILD_STR "dev"
+#endif
+
 #include "public.sdk/source/vst/vstguieditor.h"
 #include "vstgui/lib/cdrawcontext.h"
 #include "vstgui/lib/cframe.h"
@@ -437,7 +441,8 @@ public:
 		dc->drawString (headline.c_str (), CRect (x0 + kMargin + 20, y0 + 14, right - 120, y0 + 34), kLeftText);
 		dc->setFont (kSystemFont, kSmall);
 		dc->setFontColor (Theme::secondary);
-		dc->drawString ("FLLink Tap " FLLINK_VERSION_STR, CRect (right - 120, y0 + 14, right, y0 + 34), kRightText);
+		dc->drawString ("FLLink Tap " FLLINK_VERSION_STR " \xC2\xB7 " FLLINK_BUILD_STR, CRect (right - 180, y0 + 14, right, y0 + 34),
+		                kRightText);
 
 		// transport, from FL's process context
 		std::string transport = state->playing.load () ? "\xE2\x96\xB6  Playing" : "\xE2\x96\xA0  Stopped";
@@ -542,7 +547,9 @@ public:
 		dc->setFont (kSystemFont, kSmall);
 		dc->setFontColor (Theme::secondary);
 		std::string jobHead = "Job";
-		if (queue > 0)
+		if (batchTotal > 1)                                        // jobs in a row (Tim): where in the batch we are
+			jobHead += format ("  \xC2\xB7  task %d of %d", std::min (batchDone + 1, batchTotal), batchTotal);
+		else if (queue > 0)
 			jobHead += format ("  \xC2\xB7  %d waiting", queue);
 		if (jobsDone > 0)
 			jobHead += format ("  \xC2\xB7  %d done", jobsDone);

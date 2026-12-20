@@ -239,6 +239,7 @@
    "hits="
   ],
   "fllink.browser.Browser.selected": [],
+  "fllink.browser.Browser.to_all_tab": [],
   "fllink.browser.Browser.walk": [
    "item",
    "max_steps=",

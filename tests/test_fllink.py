@@ -1401,6 +1401,13 @@ def test_ensure_channel_removes_the_clone_when_enter_loads_nothing(rack):
     assert rack.chan == ["808", "Voc", "Bass"]
 
 
+def test_browser_goes_to_all_by_name_never_stays_in_starred(rack):
+    """Tim/TR: the browser ended up in Starred/Tags and found nothing. FLLink steps to the tab FL names ALL."""
+    rack.tab = 3                                                                 # TAGS
+    assert rack.fl.ensure_channel("Lead", "FLEX")["loaded"] == "FLEX.fst"
+    assert rack.tabs[rack.tab] == "ALL"
+
+
 def test_ensure_channel_unknown_item_changes_nothing(rack):
     with pytest.raises(FLError, match="not found in FL's browser"):
         rack.fl.ensure_channel("Lead", "Harmor", )

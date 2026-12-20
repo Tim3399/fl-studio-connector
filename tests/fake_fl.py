@@ -113,6 +113,7 @@ class Fake:
         self.targets, self.mixer_sel, self.keyboard = [1, 2], None, True
         # FL's browser: one tab of (caption, file type), folders <= -100; the cursor; what ui.enter hits
         self.browser, self.cursor, self.enter_hits = [("", -1)], 0, None
+        self.tabs, self.tab = ["ALL", "PLUGINS", "STARRED", "TAGS"], 0   # only ALL lists the browser here
         self.ctypes, self.clone_fails = [0, 0], 0
         self.stepp = {}              # step parameters (pattern, channel, step, param): 0 pitch, 7 shift in ticks
         self.visible = set()         # open FL windows (ui.showWindow numbers: 1 channel rack, 3 piano roll)
@@ -197,6 +198,12 @@ class Fake:
         mod("arrangement", selectionStart=lambda: f.sel[0], selectionEnd=lambda: f.sel[1],
             selectionClear=lambda: setattr(f, "sel", (0, 0)), selectionSet=lambda a, b, *r: setattr(f, "sel", (a, b)),
             addAutoTimeMarker=lambda t, n: f.log.append(("marker", t, n)))
+        def tabs(direction):                             # FL: steps through ALL, STARRED, TAGS, ...; returns the name
+            f.tab = (f.tab + (1 if direction == 43 else -1)) % len(f.tabs)
+            f.cursor = 0
+            f.log.append(("tab", f.tabs[f.tab]))
+            return f.tabs[f.tab]
+
         def browse(direction, shift):
             f.cursor = max(0, min(len(f.browser) - 1, f.cursor + (1 if direction == 41 else -1)))
             return f.browser[f.cursor][0]
@@ -211,8 +218,8 @@ class Fake:
         mod("ui", getProgTitle=lambda: f.title, launchAudioEditor=launch, setFocused=lambda w: f.log.append(("focus", w)),
             showWindow=lambda w: (f.log.append(("show", w)), f.visible.add(w)),
             hideWindow=lambda w: (f.log.append(("hide", w)), f.visible.discard(w)), getVisible=lambda w: w in f.visible,
-            navigateBrowser=browse, navigateBrowserTabs=lambda d: (setattr(f, "cursor", 0), "ALL")[1],
-            getFocusedNodeCaption=lambda: f.browser[f.cursor][0], getFocusedNodeFileType=lambda: f.browser[f.cursor][1],
+            navigateBrowser=browse, navigateBrowserTabs=tabs,
+            getFocusedNodeCaption=lambda: f.node()[0], getFocusedNodeFileType=lambda: f.node()[1],
             enter=enter)
         def save(cmd, value):                   # FL saves after the callback, next to the open project
             def write():
@@ -355,6 +362,9 @@ class Fake:
             self.chan[:], self.ctypes[:], self.targets[:] = self.undo
             self.undo = None
         return 0
+
+    def node(self):
+        return self.browser[self.cursor] if self.tabs[self.tab] == "ALL" else ("", -1)
 
     def clone(self):
         """Alt+C in the channel rack: a copy of the selected channel right after it."""

@@ -269,6 +269,14 @@ class Pattern(Labelled):
         probe = [{"time": s * ppq // 4 + sh, "grid": s * ppq // 4, "number": p} for s, p, sh in zip(steps, pitches, shifts)]
         try:
             state = run_notes_script(self.fl, {**request, "probe": probe}, focus=3)
+        except FLError as e:
+            if "wrong channel" not in str(e):
+                raise
+            # TR (4ca4433): markers missing on the right channel. Say what FL reports, so the cause can be told apart
+            got = b.batch([("patterns.patternNumber", []), ("transport.isPlaying", []),
+                           *[("channels.getGridBit", [ch.index, s, True]) for s in steps]])
+            raise FLError(f"{e} FL reports: pattern {got[0]} (wanted {self.index}), playing {bool(got[1])}, marker "
+                          f"steps {steps} set on {ch.name!r}: {[bool(x) for x in got[2:]]}.") from None
         finally:
             b.batch([("channels.setGridBit", [ch.index, s, 0, True]) for s in steps])
             if not rack:                                   # FL opened it on the way: close it again

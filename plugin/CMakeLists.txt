@@ -40,6 +40,16 @@ smtg_add_vst3plugin(FLLinkTap
     ${vst3sdk_SOURCE_DIR}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
 )
 target_compile_features(FLLinkTap PRIVATE cxx_std_17)
-target_compile_definitions(FLLinkTap PRIVATE FLLINK_VERSION_STR="${PROJECT_VERSION}")
+# The commit it was built from, shown in the window: a live test can see which build FL has loaded (TR, 20 Dec 2026)
+set(FLLINK_BUILD "dev")
+find_package(Git QUIET)
+if(GIT_FOUND)
+    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --short=7 HEAD WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                    OUTPUT_VARIABLE FLLINK_BUILD OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(NOT FLLINK_BUILD)
+        set(FLLINK_BUILD "dev")
+    endif()
+endif()
+target_compile_definitions(FLLinkTap PRIVATE FLLINK_VERSION_STR="${PROJECT_VERSION}" FLLINK_BUILD_STR="${FLLINK_BUILD}")
 target_link_libraries(FLLinkTap PRIVATE sdk vstgui_support)
 smtg_target_set_bundle(FLLinkTap BUNDLE_IDENTIFIER org.fllink.tap COMPANY_NAME "FLLink")

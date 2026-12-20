@@ -14,9 +14,10 @@ from .platforms import current as platform
 
 BROWSER, RACK = 4, 1                    # ui.showWindow numbers
 FOLDER = -100                           # getFocusedNodeFileType: folders and collections are <= -100
-NEXT, PREV = 41, 40
-# Never ui.navigateBrowserTabs: it cycles through ALL tabs, Starred and Tags included, and there is no call to read the
-# current tab, so the view cannot be restored (Tim, live c7fa201: the browser ended up in Starred and found nothing).
+NEXT, PREV, TAB_RIGHT = 41, 40, 43
+# ui.navigateBrowserTabs cycles through all tabs, Starred and Tags included (Tim, live c7fa201: the browser ended up in
+# Starred and found nothing). It returns the new tab's name, so FLLink only uses it to go to the tab "ALL", checked by
+# that name, and stops there.
 
 
 def _plain(text: str) -> str:
@@ -48,33 +49,47 @@ class Browser:
     def focus(self) -> None:
         self.fl.bridge.batch([("ui.showWindow", [BROWSER]), ("ui.setFocused", [BROWSER])])
 
+    def to_all_tab(self) -> bool:
+        """Go to the browser tab "ALL" (TR: in TAGS the search finds only "FL CLOUD"). Steps right through the tabs
+        and stops at the one FL names "ALL"; False if no tab has that name."""
+        seen: list[str] = []
+        for _ in range(16):
+            name = self.fl.bridge.call("ui.navigateBrowserTabs", TAB_RIGHT) or ""
+            if _plain(name) == "all":
+                return True
+            if name in seen:                                     # once round: there is no "ALL"
+                return False
+            seen.append(name)
+        return False
+
     def listing(self, timeout: float = 120) -> None:
-        """Make sure the browser lists items. TR: after loading a plug-in it showed the TAGS/favourites view with an
-        empty list and answered ('', -1). FLLink tries itself (focus, a step down); if that fails FLLink Tap asks
-        the user and FLLink waits until the browser lists items again. It never switches tabs (see NEXT above)."""
+        """Make sure the browser shows the tab ALL and lists items. FLLink does it itself; if that fails FLLink Tap
+        asks the user and FLLink waits until the browser lists items again."""
         b = self.fl.bridge
         self.focus()
-        if self.selected() != ("", -1):
-            return
-        for _ in range(3):
-            b.call("ui.navigateBrowser", NEXT, False)
+        if self.to_all_tab():
+            for _ in range(3):
+                if self.selected() != ("", -1):
+                    return
+                b.call("ui.navigateBrowser", NEXT, False)
             if self.selected() != ("", -1):
                 return
         from . import tap
         end = time.monotonic() + timeout
-        with tap.busy(self.fl, "FL's browser shows an empty list. In the browser (left side of FL) click 'All' at "
-                               "the top and select any item in the list. FLLink goes on by itself.", timeout, ask=True):
+        with tap.busy(self.fl, "FL's browser shows no list FLLink can use. In the browser (left side of FL) click "
+                               "'All' at the top and select any item in the list. FLLink goes on by itself.",
+                      timeout, ask=True):
             while time.monotonic() < end:
                 time.sleep(0.5)
                 if self.selected() != ("", -1):
                     return
-        raise FLError("FL's browser showed an empty list and nobody switched it to 'All' although FLLink Tap asked. "
+        raise FLError("FL's browser showed no usable list and nobody switched it to 'All' although FLLink Tap asked. "
                       "Nothing was changed; run the step again to ask once more.")
 
-    def find(self, item: str, max_steps: int = 1500, step: int = 40, hits: int = 40) -> tuple[str, int]:
+    def find(self, item: str, max_steps: int = 1500, step: int = 40, hits: int = 200) -> tuple[str, int]:
         """Select `item` in FL's browser: a name ("FLEX", "22in Kick.wav") or a path whose last folder must match too
-        ("Kicks/22in Kick.wav"). First with FL's own search (Ctrl+F, the name, Enter, then F3 through up to `hits`
-        results; Tim: walking the whole browser takes too long), then by walking the browser as a fallback.
+        ("Kicks/22in Kick.wav"). First with FL's own search in the tab ALL (Ctrl+F, the name, Enter), then through
+        the short result list, opening its folders; walking the whole browser only as a fallback (Tim: too slow).
         Returns (caption, file type); FLError if it is not found."""
         try:
             return self.search(item, hits)
@@ -85,27 +100,28 @@ class Browser:
         except FLError as e:
             raise FLError(f"{first} Walking the browser: {e}") from None
 
-    def search(self, item: str, hits: int = 40) -> tuple[str, int]:
-        """FL's browser search: Ctrl+F, the name, Enter; then F3 to the next result until the caption (and folder)
-        match. Needs FL in front (keys)."""
+    def search(self, item: str, hits: int = 200) -> tuple[str, int]:
+        """FL's browser search: Ctrl+F, the name, Enter. FL shows the results with their folders (TR: the selection
+        lands on a folder such as "3x Osc" in Channel presets, F3 does not move it), so FLLink walks down the result
+        list, opening folders, to the item itself. Needs FL in front (keys)."""
         parent, name = _split(item)
         self.listing()
         if not platform.press_browser_search(name.rsplit(".", 1)[0] if "." in name else name):
             raise FLError("FL's browser search needs FL in front (keys did not reach it).")
         time.sleep(0.6)
-        last = None
-        for _ in range(hits):
-            now = self.selected()
-            if (_same(now[0], name) and not (now[1] is not None and now[1] <= FOLDER)   # TR: a folder named
-                    and (parent is None or _plain(self.folder_of() or "") == _plain(parent))):  # "3x Osc" matched
-                return now
-            if now == last and now[0]:                           # F3 does not move any more: no more results
-                break
-            last = now
-            platform.press_next_search_hit()
-            time.sleep(0.15)
-        platform.press_escape()
-        raise FLError(f"FL's browser search found no {item!r} (searched for {name!r}).")
+        now = self.selected()
+        if self._hit(now, name, parent):
+            return now
+        try:
+            return self._scan(name, parent, hits, 20)
+        except FLError:
+            platform.press_escape()
+            raise FLError(f"FL's browser search found no {item!r} in its first {hits} results "
+                          f"(searched for {name!r}).") from None
+
+    def _hit(self, now: tuple[str, int], name: str, parent: str | None) -> bool:
+        return (_same(now[0], name) and not (now[1] is not None and now[1] <= FOLDER)   # never a folder (TR)
+                and (parent is None or _plain(self.folder_of() or "") == _plain(parent)))
 
     def folder_of(self, most: int = 60) -> str | None:
         """The folder the selected item is in: step up to the nearest folder line, then back down."""
@@ -124,8 +140,11 @@ class Browser:
     def walk(self, item: str, max_steps: int = 1500, step: int = 40) -> tuple[str, int]:
         """Walk the browser (opening folders on the way) until `item` is selected. Slow on a big library."""
         parent, name = _split(item)
-        b = self.fl.bridge
         self.listing()
+        return self._scan(name, parent, max_steps, step)
+
+    def _scan(self, name: str, parent: str | None, max_steps: int, step: int) -> tuple[str, int]:
+        b = self.fl.bridge
         walked, seen, folder, same = 0, [], None, 0
         while walked < max_steps:
             ops = []
@@ -138,15 +157,14 @@ class Browser:
             for k, (cap, kind) in enumerate(rows):
                 if kind is not None and kind <= FOLDER:
                     folder = cap
-                elif _same(cap, name) and (parent is None or (folder or "").lower() == parent.lower()):
+                elif _same(cap, name) and (parent is None or _plain(folder or "") == _plain(parent)):
                     return self._back_to(name, step - 1 - k)
                 same = same + 1 if seen and seen[-1] == cap else 0
                 seen.append(cap)
             if same >= step:                                      # the end of the list: nothing moves any more
                 break
-        raise FLError(f"{item!r} not found in FL's browser ({walked} items looked at). Check the name, or give the "
+        raise FLError(f"{name!r} not found in FL's browser ({walked} items looked at). Check the name, or give the "
                       "folder too, e.g. 'Kicks/22in Kick.wav'.")
-
 
     def _back_to(self, name: str, most: int) -> tuple[str, int]:
         """The batch walked on past the item (or stopped at the end of the list): step back until it is selected."""
