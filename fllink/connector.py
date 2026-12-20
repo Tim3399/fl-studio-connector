@@ -396,7 +396,9 @@ def serve(fl=None, once: bool = False) -> None:
                 tap.on_job_end()
                 live.update(job=None, done=live["done"] + 1,
                             last={"purpose": purpose, "source": source, "ok": ok,
-                                  "seconds": round(time.time() - started, 1), "ended": round(time.time(), 1)})
+                                  "seconds": round(time.time() - started, 1), "ended": round(time.time(), 1),
+                                  # FLLink Tap shows the whole error (Tim); the end of a long one matters most
+                                  **({} if ok else {"error": text[-6000:]})})
                 (box / "done" / f"{path.stem}.txt").write_text(text + "\n", encoding="utf-8")
                 (box / "done" / f"{path.stem}.{'ok' if ok else 'err'}").touch()
             live["queue"] = 0

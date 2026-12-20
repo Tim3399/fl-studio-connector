@@ -1207,3 +1207,18 @@ def test_notes_wait_for_a_click_when_fl_is_not_in_front(fake):
     fl.run_last_script, fl.notes_timeout = (lambda: False), 0.3
     with pytest.raises(FLError, match="could not bring FL to the front"):
         p.write("Voc", [("C5", 0, 1)])
+
+
+def test_windows_errors_get_an_english_line():
+    from fllink import guide
+    e = OSError(13, "Zugriff verweigert", "C:/x.wav")
+    e.winerror = 5
+    assert guide._english(e) == f"In English: {__import__('os').strerror(13)}: C:/x.wav\n"
+    assert guide._english(ValueError("x")) == ""
+
+
+def test_failed_job_carries_its_whole_error_for_the_tap(fake, tmp_path, monkeypatch):
+    """Tim: errors must show in full in FLLink Tap."""
+    from fllink import connector
+    text, ok = connector.run(fake.fl, {}, "raise RuntimeError('x' * 300)")
+    assert not ok and "x" * 300 in text

@@ -599,8 +599,15 @@ public:
 		}
 
 		// hands off: while FLLink presses keys or records, a large warning covers the lower half
+		errorCard = CRect ();
 		if (busyActive (t))
 			drawBusy (dc, t);
+		else if (errorShown ())
+		{
+			drawError (dc);
+			setDirty (false);
+			return;                                                // the error covers the connector row
+		}
 
 		// connector row
 		if (busyActive (t))
@@ -654,6 +661,12 @@ public:
 			invalid ();
 			event.consumed = true;
 		}
+		else if (!errorCard.isEmpty () && errorCard.pointInside (event.mousePosition))
+		{
+			errorDismissed = lastEnded;
+			invalid ();
+			event.consumed = true;
+		}
 		else if (resetArea.pointInside (event.mousePosition))
 		{
 			state->clips = 0;
@@ -673,7 +686,107 @@ public:
 		}
 	}
 
+	void onMouseWheelEvent (MouseWheelEvent& event) override
+	{
+		if (errorCard.isEmpty () || !errorCard.pointInside (event.mousePosition))
+			return;
+		errorScroll = std::max (0, errorScroll + (event.deltaY < 0 ? 3 : -3));
+		invalid ();
+		event.consumed = true;
+	}
+
 private:
+	bool errorShown () const
+	{
+		return !lastOk && !lastError.empty () && lastEnded > 0 && lastEnded != errorDismissed && !(connectorUp && jobStarted > 0);
+	}
+
+	// Breaks text into lines that fit `width`: at spaces, inside long words if needed, never inside a UTF-8 character.
+	static std::vector<std::string> wrap (CDrawContext* dc, const std::string& text, CCoord width)
+	{
+		std::vector<std::string> lines;
+		size_t start = 0;
+		while (start <= text.size ())
+		{
+			size_t end = text.find ('\n', start);
+			std::string para = text.substr (start, end == std::string::npos ? std::string::npos : end - start);
+			std::string line;
+			size_t i = 0;
+			while (i < para.size ())
+			{
+				size_t n = 1;
+				while (i + n < para.size () && ((unsigned char)para[i + n] & 0xC0) == 0x80)
+					++n;
+				std::string ch = para.substr (i, n);
+				if (dc->getStringWidth ((line + ch).c_str ()) > width && !line.empty ())
+				{
+					size_t space = line.rfind (' ');
+					if (ch != " " && space != std::string::npos && space > 0)
+					{
+						lines.push_back (line.substr (0, space));
+						line = line.substr (space + 1);
+					}
+					else
+					{
+						lines.push_back (line);
+						line.clear ();
+					}
+					if (ch == " ")
+					{
+						i += n;
+						continue;
+					}
+				}
+				line += ch;
+				i += n;
+			}
+			lines.push_back (line);
+			if (end == std::string::npos)
+				break;
+			start = end + 1;
+		}
+		while (!lines.empty () && lines.back ().empty ())
+			lines.pop_back ();
+		return lines;
+	}
+
+	// Red card with the failed job's WHOLE answer, wrapped; the wheel scrolls, a click closes it until the next error.
+	void drawError (CDrawContext* dc)
+	{
+		CRect card (x0 + kMargin, y0 + 178, x0 + kWidth - kMargin, y0 + kHeight - kMargin);
+		errorCard = card;
+		rounded (dc, card, 10, CColor (70, 22, 24));
+		CCoord left = card.left + 14, right = card.right - 14, y = card.top + 10;
+		dc->setFont (kSystemFont, 15, kBoldFace);
+		dc->setFontColor (Theme::red);
+		std::string head = "Error: " + (lastPurpose.empty () ? std::string ("script") : lastPurpose);
+		fit (dc, head, CRect (left, y, right - 70, y + 20));
+		dc->setFont (kSystemFont, kSmall);
+		dc->setFontColor (Theme::secondary);
+		dc->drawString ("click to close", CRect (right - 70, y + 2, right, y + 18), kRightText);
+		dc->setFont (mono, kSmall);
+		dc->setFontColor (Theme::label);
+		auto lines = wrap (dc, lastError, right - left);
+		const CCoord lineHeight = 14;
+		CCoord top = y + 26, bottom = card.bottom - 10;
+		int fits = std::max (1, (int)((bottom - top) / lineHeight));
+		if ((int)lines.size () > fits)
+			fits = std::max (1, fits - 1);                         // the last row says where you are
+		int maxScroll = std::max (0, (int)lines.size () - fits);
+		errorScroll = std::min (errorScroll, maxScroll);
+		for (int k = 0; k < fits && errorScroll + k < (int)lines.size (); ++k)
+			dc->drawString (lines[errorScroll + k].c_str (),
+			                CRect (left, top + k * lineHeight, right, top + (k + 1) * lineHeight), kLeftText);
+		if (maxScroll > 0)
+		{
+			dc->setFont (kSystemFont, kSmall);
+			dc->setFontColor (Theme::secondary);
+			std::string more = format ("lines %d-%d of %d, scroll for more", errorScroll + 1,
+			                           std::min ((int)lines.size (), errorScroll + fits), (int)lines.size ());
+			dc->drawString (more.c_str (), CRect (left, bottom - lineHeight, right, bottom), kRightText);
+		}
+	}
+
 	bool busyActive (double t) const
 	{
 		if (busySince <= 0)
@@ -704,8 +817,10 @@ private:
 		                busyKeys ? "Do not use mouse and keyboard" : "Please do not use FL",
 		                CRect (left, y + 36, right, y + 56), kLeftText);
 		dc->setFont (kSystemFont, kBody);
-		fit (dc, busyReason, CRect (left, y + 62, right, y + 80));
 		CCoord barTop = card.bottom - 40;
+		auto reason = wrap (dc, busyReason, right - left);         // the whole text, as many lines as fit
+		for (size_t k = 0; k < reason.size () && y + 62 + (k + 1) * 16 <= barTop; ++k)
+			dc->drawString (reason[k].c_str (), CRect (left, y + 62 + k * 16, right, y + 62 + (k + 1) * 16), kLeftText);
 		std::string left_;
 		if (busyUntil > 0)
 		{
@@ -809,6 +924,10 @@ private:
 		std::string last = field (beat, "last");
 		lastPurpose = field (last, "purpose");
 		lastOk = field (last, "ok") == "true";
+		std::string err = field (last, "error");
+		if (err != lastError)
+			errorScroll = 0;                                       // a new error starts at its first line
+		lastError = err;
 		lastSeconds = number (last, "seconds", 0.0);
 		lastEnded = number (last, "ended", 0.0);
 		std::error_code ec;
@@ -860,6 +979,10 @@ private:
 	std::string jobPurpose, lastPurpose;
 	double jobStarted = 0, lastSeconds = 0, lastEnded = 0;
 	bool lastOk = false;
+	std::string lastError;                     // the failed job's whole answer, shown in the red card
+	double errorDismissed = 0;                 // lastEnded of the error the user closed
+	int errorScroll = 0;                       // first line shown
+	CRect errorCard;
 	bool slotKnown = false, slotOk = false;
 	int slotVisual = 0;
 	std::string slotWhere;
