@@ -101,6 +101,24 @@ def open_window(fl, track: int = 0) -> int | None:
     return taps[-1]
 
 
+def on_job_start(fl, now: float | None = None) -> bool:
+    """Called by the connector when a job starts: opens the window if the last job ended more than IDLE seconds ago
+    (or none ran yet) and the setting allows it. Returns whether it opened. Never raises: only a convenience."""
+    now = time.time() if now is None else now
+    if now - last_job_end <= IDLE or not settings()["open_on_job"]:
+        return False
+    try:
+        return open_window(fl) is not None
+    except Exception as e:
+        print(f"FLLink Tap window not opened: {e}", flush=True)
+        return False
+
+
+def on_job_end(now: float | None = None) -> None:
+    global last_job_end
+    last_job_end = time.time() if now is None else now
+
+
 # ---- "hands off": the window warns while FLLink presses keys or records ----
 
 UNKNOWN_LIMIT = 600             # a warning without a known end disappears after this many seconds (crash safety)

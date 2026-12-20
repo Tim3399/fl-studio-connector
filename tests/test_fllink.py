@@ -976,26 +976,23 @@ def test_tap_window_opens_when_work_starts(fake, monkeypatch):
     from fllink import connector, tap
     f, last = fake, fake.slots - 1
     f.fx[0] = {0: Plugin("Fruity Limiter"), last: Plugin("FLLink Tap")}
-    box = connector.mailbox()
-
-    def job(code):
-        (box / "jobs").mkdir(parents=True, exist_ok=True)
-        (box / "jobs" / f"{len(f.log)}-{code[:3]}.py").write_text(code, encoding="utf-8")
-        connector.serve(fl=f.fl, once=True)
-
+    opened = lambda: f.log.count(("editor", 0, last))
     monkeypatch.setattr(tap, "last_job_end", 0.0)
-    job("# purpose: first\nx = 1")
-    assert f.log.count(("editor", 0, last)) == 1
-    job("x = 2")                                          # still working: no second pop-up
-    assert f.log.count(("editor", 0, last)) == 1
-    monkeypatch.setattr(tap, "IDLE", -1)
-    job("x = 3")                                          # after a quiet spell: opens again
-    assert f.log.count(("editor", 0, last)) == 2
+    box = connector.mailbox()                               # through the connector: the first job opens it
+    (box / "jobs").mkdir(parents=True, exist_ok=True)
+    (box / "jobs" / "first.py").write_text("# purpose: first\nx = 1", encoding="utf-8")
+    connector.serve(fl=f.fl, once=True)
+    assert opened() == 1 and tap.last_job_end > 0
+    t = 1000.0                                              # the rule itself, with explicit times
+    tap.on_job_end(t)
+    assert not tap.on_job_start(f.fl, t + 5)                # still working: no second pop-up
+    assert tap.on_job_start(f.fl, t + tap.IDLE + 1) and opened() == 2     # after a quiet spell: again
     assert f.fl.tap_window(open_on_job=False) == {"open_on_job": False}
-    job("x = 4")
-    assert f.log.count(("editor", 0, last)) == 2
+    assert not tap.on_job_start(f.fl, t + 999) and opened() == 2
     assert f.fl.tap_window(open_on_job=True) == {"open_on_job": True, "slot": last}
-    assert f.log.count(("editor", 0, last)) == 3
+    assert opened() == 3
+    f.fx[0] = {}                                            # no tap: nothing to open, no error
+    assert not tap.on_job_start(f.fl, t + 999)
     assert not any(e["what"] == "" and "focusEditor" in str(e) for e in f.fl.changes.entries())
 
 
