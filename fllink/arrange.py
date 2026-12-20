@@ -79,6 +79,54 @@ class Labelled:
 class Channel(Labelled):
     module, kind, flags = "channels", "Channel", (True,)
 
+    # Generator presets. FL's script API can list a generator's internal presets and step to the next/previous one,
+    # but cannot jump to one or load a preset FILE: preset() steps until FL reports the wanted name.
+    def presets(self) -> list[str]:
+        """Names of the generator's internal presets (empty for plug-ins without any, such as the Sampler)."""
+        b = self.fl.bridge
+        n = b.call("plugins.getPresetCount", self.index, -1, True)
+        return b.batch([("plugins.getName", [self.index, -1, 6, i, True]) for i in range(n)]) if n else []
+
+    def current_preset(self) -> str:
+        """The preset FL reports as loaded (plugins.getName with FPN_Patch); empty if the plug-in does not say."""
+        return self.fl.bridge.call("plugins.getName", self.index, -1, 3, 0, True)
+
+    def preset(self, ref) -> dict:
+        """Load an internal preset by name (exact, else a unique part) or number, by stepping with nextPreset.
+        Returns {"preset", "steps", "params"} with the parameters read back (name, value 0..1, FL's text with unit)."""
+        names = self.presets()
+        if not names:
+            raise FLError(f"{self.name!r} has no internal presets FL can step through. FL's script API cannot load "
+                          "preset files; ask the user to load it from FL's browser, then read it with params().")
+        if isinstance(ref, int):
+            if not 0 <= ref < len(names):
+                raise ValueError(f"Preset {ref} out of range 0..{len(names) - 1}")
+            want = names[ref]
+        else:
+            hits = [x for x in names if x.lower() == ref.lower()] or [x for x in names if ref.lower() in x.lower()]
+            if len(hits) != 1:
+                raise ValueError(f"Preset {ref!r} is {'ambiguous' if hits else 'unknown'}: {(hits or names)[:40]}")
+            want = hits[0]
+        b = self.fl.bridge
+        for step in range(len(names) + 1):
+            if self.current_preset().strip().lower() == want.strip().lower():
+                return {"preset": want, "steps": step, "params": self.params()}
+            b.call("plugins.nextPreset", self.index, -1, True)
+        raise FLError(f"Stepped through all {len(names)} presets of {self.name!r} but FL never reported {want!r} as "
+                      "loaded (this plug-in may not report its current preset). Nothing else was changed.")
+
+    def params(self) -> list[dict]:
+        """The generator's parameters: index, name, value (0..1) and FL's text with unit."""
+        b = self.fl.bridge
+        n = b.call("plugins.getParamCount", self.index, -1, True)
+        ops = []
+        for i in range(n):
+            ops += [("plugins.getParamName", [i, self.index, -1, True]), ("plugins.getParamValue", [i, self.index, -1, True]),
+                    ("plugins.getParamValueString", [i, self.index, -1, True])]
+        got = b.batch(ops) if ops else []
+        return [{"index": i, "name": got[3 * i], "value": got[3 * i + 1], "text": got[3 * i + 2]}
+                for i in range(n) if got[3 * i]]
+
     def to_mixer(self, track):
         """Route the channel to a mixer track."""
         self.fl.bridge.call("channels.setTargetFxTrack", self.index, self.fl.track(track).index, True)
@@ -138,6 +186,40 @@ class Pattern(Labelled):
 
     def read(self, channel) -> list[dict]:
         return self._run(channel, {})["notes"]
+
+    def move_notes(self, source, target, pitches=None) -> dict:
+        """Move notes of this pattern from one channel to another, checked: read the source, ADD to the target, read
+        the target back and compare pitch, start, length and velocity of every moved note; only then remove them from
+        the source. On any difference the source stays as it was and FLError says what differs. pitches (a list of
+        MIDI numbers or names like "C5") moves only those, e.g. the kick from a drum part on one channel.
+        Returns {"moved", "kept", "target_now"}. Run it once per pattern; a second run finds nothing to move."""
+        wanted = None if pitches is None else {pitch(p) for p in pitches}
+        src = self.read(source)
+        move = [n for n in src if wanted is None or n["pitch"] in wanted]
+        keep = [n for n in src if not (wanted is None or n["pitch"] in wanted)]
+        if not move:
+            return {"moved": 0, "kept": len(keep), "target_now": None}
+        got = self.write(target, move, replace=False)["notes"]
+
+        def key(n):
+            return (n["pitch"], round(n["start"] * 96), round(n["length"] * 96), round(n.get("velocity", 0.8) * 100))
+
+        have = {}
+        for n in got:
+            have[key(n)] = have.get(key(n), 0) + 1
+        missing = []
+        for n in move:
+            k = key(n)
+            if have.get(k):
+                have[k] -= 1
+            else:
+                missing.append(n)
+        if missing:
+            raise FLError(f"Pattern {self.name!r}: {len(missing)} of {len(move)} notes did not arrive on "
+                          f"{target!r} unchanged (first: {missing[0]}). The source {source!r} was NOT changed; "
+                          "remove the copies on the target with write(target, ...) from its 'before'.")
+        self.write(source, keep, replace=True)
+        return {"moved": len(move), "kept": len(keep), "target_now": len(got)}
 
     def _run(self, channel, request: dict) -> dict:
         ch = self.fl.channel(channel)

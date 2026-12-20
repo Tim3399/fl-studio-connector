@@ -1131,3 +1131,40 @@ def test_unsafe_calls_finish_in_on_idle(fake):
     fake.strict_idle = True
     p = fake.fl.pattern("Len", create=True)
     assert p.name == "Len" and p.length(8)["bars"] == 8
+
+
+def test_move_notes_between_channels(fake):
+    """Astra: all 688 notes sat on channel 0. Move them per pattern, checked, source kept on a mismatch."""
+    fl = fake.fl
+    p = fl.pattern("Intro")
+    fake.run_notes_script()                                                   # the user started it once
+    (fl.bridge.folder / "notes_armed.txt").write_text(fl.info()["session"])
+    p.write("808", [("C5", 0, 1), ("D5", 1, 1), ("C5", 2, .5, .6)])
+    got = p.move_notes("808", "Voc", pitches=["C5"])
+    assert got == {"moved": 2, "kept": 1, "target_now": 2}
+    assert [n["pitch"] for n in p.read("808")] == [62] and {n["pitch"] for n in p.read("Voc")} == {60}
+    assert p.move_notes("808", "Voc", pitches=["C5"])["moved"] == 0          # second run: nothing doubled
+    real = p.write
+
+    def lossy(channel, notes, replace=True):                                 # the target loses a note
+        out = real(channel, notes, replace)
+        return {**out, "notes": [n for n in out["notes"] if n["pitch"] != 62]} if channel == "Voc" else out
+
+    p.write = lossy
+    with pytest.raises(FLError, match="NOT changed"):
+        p.move_notes("808", "Voc")
+    assert [n["pitch"] for n in p.read("808")] == [62]
+
+
+def test_generator_presets(fake):
+    fake.gens[1] = {"presets": ["Init", "Soft Pluck", "Hard Pluck"], "cur": 0,
+                    "params": {"Cutoff": (0.5, "2.1 kHz"), "Release": (0.2, "180 ms")}}
+    ch = fake.fl.channel("Voc")
+    assert ch.presets() == ["Init", "Soft Pluck", "Hard Pluck"]
+    got = ch.preset("hard")
+    assert got["preset"] == "Hard Pluck" and got["steps"] == 2 and fake.gens[1]["cur"] == 2
+    assert got["params"][0] == {"index": 0, "name": "Cutoff", "value": 0.5, "text": "2.1 kHz"}
+    with pytest.raises(ValueError, match="ambiguous"):
+        ch.preset("Pluck")
+    with pytest.raises(FLError, match="cannot load preset files"):
+        fake.fl.channel("808").preset("Kick")

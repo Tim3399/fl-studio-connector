@@ -104,6 +104,7 @@ class Fake:
         self.mutes, self.solos, self.eq, self.routes = set(), set(), {}, {(2, 3): 0.5, (1, 0): .8, (2, 0): .8, (3, 0): .8}
         self.fx = {0: {}, 2: {0: Plugin("Fruity Limiter")}}
         self.strict_idle = self.in_idle = False
+        self.gens = {}
         self.plen = {}                                   # pattern lengths in steps; FL caps at 512 (32 bars), as seen live
         self.slots, self.modern, self.play_time = 25, modern, 0
         self.fx_off, self.passes, self.title, self.changed = set(), [], 'FL Studio 2026', 0
@@ -225,9 +226,28 @@ class Fake:
             else: rack.pop(s, None)
             f.log.append(("ilmcp", name, t, s))
         if f.modern: mod("ilmcp", addEffect=add_effect)
+        gen = lambda c: f.gens.setdefault(c, {"presets": [], "cur": 0, "params": {}})   # generators on channels
+        def pcount(t, s=-1, g=False):
+            return len(gen(t)["params"]) if s == -1 else len(pkeys(t, s))
+        def pname(i, t, s=-1, g=False):
+            return list(gen(t)["params"])[i] if s == -1 else pkeys(t, s)[i]
+        def pval(i, t, s=-1, g=False):
+            return list(gen(t)["params"].values())[i][0] if s == -1 else chk(t, s).values[pkeys(t, s)[i]]
+        def pstr(i, t, s=-1, g=False):
+            return list(gen(t)["params"].values())[i][1] if s == -1 else pvs(i, t, s, g)
+        def next_preset(t, s=-1, g=False):
+            x = gen(t)
+            x["cur"] = (x["cur"] + 1) % max(1, len(x["presets"]))
+        def get_name(t, s=-1, flag=0, pi=0, g=False):
+            x = gen(t)
+            if flag == 6:
+                return x["presets"][pi]
+            if flag == 3:
+                return x["presets"][x["cur"]] if x["presets"] else ""
+            return ""
         mod("plugins", isValid=lambda t, s, g: chk(t, s) is not None, getPluginName=lambda t, s, u, g: chk(t, s).name,
-            getParamCount=lambda t, s, g: len(pkeys(t, s)), getParamName=lambda i, t, s, g: pkeys(t, s)[i],
-            getParamValue=lambda i, t, s, g: chk(t, s).values[pkeys(t, s)[i]], setParamValue=setp, getParamValueString=pvs)
+            getParamCount=pcount, getParamName=pname, getParamValue=pval, setParamValue=setp, getParamValueString=pstr,
+            getPresetCount=lambda t, s=-1, g=False: len(gen(t)["presets"]), nextPreset=next_preset, getName=get_name)
         return M
 
     def load(self):
