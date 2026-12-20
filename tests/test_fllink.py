@@ -35,6 +35,28 @@ def fake(request, tmp_path, monkeypatch):
     return f
 
 
+@pytest.fixture
+def serving(fake, monkeypatch):
+    """Starts the connector in a thread and ends it with the test: a connector left running would also serve the next
+    test's mailboxes and run its scripts against an old fake FL."""
+    import threading
+    from fllink import connector
+    monkeypatch.setattr(connector, "STALE", 60)
+    threads = []
+
+    def start():
+        t = threading.Thread(target=connector.serve, kwargs={"fl": fake.fl}, daemon=True)
+        t.start()
+        threads.append(t)
+
+    yield start
+    connector._halt.set()
+    for t in threads:
+        t.join(5)
+    connector._halt.clear()
+    assert not any(t.is_alive() for t in threads)
+
+
 def test_scan(fake):
     rows = {r["name"]: r for r in fake.fl.scan()}
     assert list(rows) == ["Master", "Kick", "Vocals", "Reverb Bus"]
@@ -593,9 +615,8 @@ def test_docs_write_agents_file(tmp_path, capsys, monkeypatch):
     assert "fllink exec" in text and "fl.multitrack" in text
 
 
-def test_sandbox_goes_through_the_connector(fake, monkeypatch, capsys):
+def test_sandbox_goes_through_the_connector(fake, serving, monkeypatch, capsys):
     import io as _io
-    import threading
     from fllink import cli, connector, wake
     monkeypatch.setenv("CODEX_SANDBOX", "seatbelt")
     with pytest.raises(RuntimeError, match="connect"):
@@ -605,9 +626,7 @@ def test_sandbox_goes_through_the_connector(fake, monkeypatch, capsys):
         cli.main(["exec"])
     assert "fllink connect" in capsys.readouterr().out and fake.mutes == set()
 
-    monkeypatch.setattr(connector, "STALE", 60)
-    t = threading.Thread(target=connector.serve, kwargs={"fl": fake.fl}, daemon=True)
-    t.start()
+    serving()
     for _ in range(200):
         if connector.running(): break
         __import__("time").sleep(0.01)
@@ -653,18 +672,16 @@ def test_sandbox_goes_through_the_connector(fake, monkeypatch, capsys):
     assert "ZeroDivisionError" in capsys.readouterr().out
 
 
-def test_workspace_mailbox_when_temp_moves(fake, monkeypatch, capsys, tmp_path):
+def test_workspace_mailbox_when_temp_moves(fake, serving, monkeypatch, capsys, tmp_path):
     """The ChatGPT app's sandbox on Windows gives every command its own %TEMP%: the agent's folder holds the mailbox."""
     import tempfile
-    import threading
     from fllink import cli, connector
     monkeypatch.delenv("FLLINK_MAILBOX")
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "temp-a"))
     ws = tmp_path / "astra"
     cli.main(["docs", "--write", str(ws)])
     assert (ws / ".fllink" / "exec.cmd").is_file() and connector.workspaces() == [ws.resolve()]
-    monkeypatch.setattr(connector, "STALE", 60)
-    threading.Thread(target=connector.serve, kwargs={"fl": fake.fl}, daemon=True).start()
+    serving()
     for _ in range(200):
         if (ws / ".fllink" / "connector.json").is_file(): break
         __import__("time").sleep(0.01)

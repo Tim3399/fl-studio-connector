@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -22,6 +23,7 @@ BEAT = 1.0                  # the connector writes its heartbeat this often
 STALE = 5.0                 # without a heartbeat for this long it counts as gone
 
 
+_halt = threading.Event()   # ends every serve() loop; tests use it so no connector outlives its test
 WORKSPACE_BOX = ".fllink"     # a mailbox inside an agent's working folder, made by `fllink docs --write DIR`
 
 
@@ -318,7 +320,6 @@ def serve(fl=None, once: bool = False) -> None:
         print(f"Also serving {b}", flush=True)
     print("Leave this window open; Ctrl+C ends it.", flush=True)
     import signal
-    import threading
     stop = threading.Event()
 
     def _end(*_):
@@ -392,7 +393,7 @@ def serve(fl=None, once: bool = False) -> None:
                 (box / "done" / f"{path.stem}.txt").write_text(text + "\n", encoding="utf-8")
                 (box / "done" / f"{path.stem}.{'ok' if ok else 'err'}").touch()
             live["queue"] = 0
-            if once:
+            if once or _halt.is_set():
                 return
             time.sleep(0.02)
     except KeyboardInterrupt:
