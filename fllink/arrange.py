@@ -350,8 +350,9 @@ def run_notes_script(fl, request: dict, prompt: bool = True, focus: int | None =
                 except (OSError, ValueError):
                     continue
                 if state.get("id") == rid or (fresh and state.get("error") and not state.get("id")):
-                    if not state.get("error"):
-                        armed.write_text(session, encoding="utf-8")
+                    # FLLinkNotes ran, so it is FL's last script and the shortcut repeats it, even when this run
+                    # reported an error (Tim: the card to start it came again and again after a "wrong channel")
+                    armed.write_text(session, encoding="utf-8")
                     return state
             time.sleep(0.05)
 
@@ -360,13 +361,18 @@ def run_notes_script(fl, request: dict, prompt: bool = True, focus: int | None =
     if not (armed.is_file() and armed.read_text(encoding="utf-8") == session) and _ran_since(fl, session):
         armed.write_text(session, encoding="utf-8")         # the user started it without FLLink waiting (TR)
     if armed.is_file() and armed.read_text(encoding="utf-8") == session:
-        with fl.busy("Writing notes (Ctrl+Alt+Y)", seconds=4, keys=True):
-            if focus is not None:                # the Tap window that busy() opened took FL's inner focus
-                b.call("ui.setFocused", focus)
-                time.sleep(0.2)
-            pressed = fl.run_last_script()
-            if pressed:
+        with fl.busy("Writing notes (Ctrl+Alt+Y)", seconds=12, keys=True):
+            pressed = False
+            for _ in range(3):                   # Tim: one press that got no answer (busy FL, focus elsewhere)
+                if focus is not None:            # must not end in "start FLLinkNotes" again: refocus, press again
+                    b.batch([("ui.showWindow", [focus]), ("ui.setFocused", [focus])])
+                    time.sleep(0.2)
+                pressed = fl.run_last_script()
+                if not pressed:
+                    break
                 state = wait(4)
+                if state is not None:
+                    break
         if not pressed and prompt:
             # Windows may refuse to bring FL to the front from a background program, and the shortcut only reaches
             # the window in front. Ask for one click into FL, then press it as soon as FL is in front.
@@ -390,8 +396,11 @@ def run_notes_script(fl, request: dict, prompt: bool = True, focus: int | None =
         from . import tap
         print("\nIn FL: Piano roll > tools menu (wrench) > Scripts > FLLinkNotes, once. After that FLLink runs it "
               "by itself in this FL session.", file=sys.stderr, flush=True)
-        with tap.busy(fl, "Once per FL session: in the open Piano roll click the wrench (tools menu) > Scripts > "
-                          "FLLinkNotes. FLLink goes on by itself.", fl.notes_timeout, ask=True):
+        again = armed.is_file() and armed.read_text(encoding="utf-8") == session
+        with tap.busy(fl, ("FLLink pressed Ctrl+Alt+Y three times but FLLinkNotes did not answer (another script ran "
+                           "last?). " if again else "Once per FL session: ") +
+                      "In the open Piano roll click the wrench (tools menu) > Scripts > FLLinkNotes. FLLink goes on by "
+                      "itself.", fl.notes_timeout, ask=True):
             state = wait(fl.notes_timeout)
     if state is None:
         for d in dirs:

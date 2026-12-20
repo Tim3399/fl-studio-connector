@@ -1422,3 +1422,19 @@ def test_channel_load_preset_file_from_browser(rack):
     rack.enter_hits = 0
     with pytest.raises(FLError, match="not only channel 1"):
         rack.fl.channel("Soft Pluck").load("FLEX")
+
+
+def test_notes_armed_even_when_the_first_run_reports_an_error(fake):
+    """Tim: started FLLinkNotes three times, the card kept coming: a run that ended in "wrong channel" did not arm."""
+    fl = fake.fl
+    p = fl.pattern("Intro")
+    fake.roll_stuck = 0
+    import threading as _th
+    _th.Timer(0.05, fake.run_notes_script).start()                          # the user starts it once
+    with pytest.raises(FLError, match="wrong channel"):
+        p.write("Voc", [("C5", 0, 1)])
+    assert fl.piano_roll_status()["armed"]                                  # no second request to start it
+    fake.roll_stuck = None
+    before = fake.hotkeys
+    p.write("Voc", [("C5", 0, 1)])
+    assert fake.hotkeys == before + 1                                       # FLLink ran it by itself
