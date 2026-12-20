@@ -58,8 +58,15 @@ jobs:
                 [ "$released" = 0 ] || { echo "::error::v$version is already released; raise __version__"; exit 1; }
               fi ;;
             push:main)
-              [ "$released" = 0 ] || { echo "::error::v$version is already released; main only takes new versions from int-<version>"; exit 1; }
-              release=true ;;
+              if [ "$released" = 0 ]; then
+                release=true
+              else
+                # The same content again (a re-run, or history rewritten without changing files) is fine;
+                # anything else on main must come with a new version.
+                git fetch -q --depth=1 origin tag "v$version"
+                [ "$(git rev-parse "v$version^{tree}")" = "$(git rev-parse "HEAD^{tree}")" ] || { echo "::error::v$version is already released with other content; main only takes new versions from int-<version>"; exit 1; }
+                echo "::notice::Same content as the released v$version, nothing to release"
+              fi ;;
           esac
           echo "release=$release" >> "$GITHUB_OUTPUT"
           echo "FLLink $version (release: $release)" >> "$GITHUB_STEP_SUMMARY"
