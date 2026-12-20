@@ -40,7 +40,7 @@ and 26.1. Notes, clips and channel names matched. Only three of them contain not
 | Include notes when available | `FL.notes`, `score.py` |
 | Deliver measurements, not let the LLM estimate them | `audio.measure`, `meters.py` |
 | Name and colour tracks, use piano roll and playlist | `arrange.py` |
-| Colour, tag and sort mixer, channels and playlist by instrument group (HIG system colours) | `style.py`, `FL.style` |
+| Colour, tag and sort mixer, channels and playlist by instrument group (HIG system colours) | `skills/style.py`, `FL.style` |
 | Start check that puts the tap into the master's last slot without reordering | `tap.ensure`, `FL.ensure_tap`, `fllink check`, MCP `check_start` |
 | Plug-in window: status, transport, meters, LUFS, correlation, clips, FLLink's current job, slot check (Apple HIG colours and sizes) | `plugin/source/tapeditor.cpp`, job status from `connector.serve` |
 | Open the tap's window when FLLink starts working (after 30 s quiet; `fl.tap_window`, `fllink tap-window on/off`) | `tap.open_window`, `connector.serve` |
@@ -75,14 +75,18 @@ tap.py ◄── ~/FLLink/tap/take*.f32 ◄── FLLink Tap (VST3 in FL's mixer
 | --- | --- |
 | `fllink/fl_script/device_FLLink.py` | Controller script in FL. Runs lists of allowed API calls, never code |
 | `fllink/fl_script/FLLinkNotes.pyscript` | Piano-roll script that reads and writes notes |
-| `fllink/bridge.py`, `wake.py` | File exchange and MIDI wake-up (Windows: winmm, Mac: mido) |
-| `fllink/sdk.py` | `FL`, `Track`, `Effect`, `Multitrack`: recording, value search, snapshot and restore |
+| `fllink/platforms/` | **Everything that differs between macOS and Windows**, and the only place that asks for the system: `macos.py` and `windows.py` offer the same names (MIDI port, FL folders, window title, shortcuts, VST3 folder, admin copy, launcher); the rest calls `platforms.current`. `tests/test_platforms.py` enforces both rules |
+| `fllink/bridge.py`, `wake.py` | File exchange and MIDI wake-up (the port itself: `platforms`) |
+| `fllink/sdk.py` | `FL`, `Track`, `Multitrack`: recording, snapshot and restore |
+| `fllink/fx/` | `base.py`: `Effect` for any plug-in, value search by display text. One module per plug-in FLLink knows well, found through the registry in `__init__.py` |
+| `fllink/skills/` | Commands that do a whole job in one call. `style.py`: instrument groups, the HIG "system" theme, `fl.style()`, sorting the mixer with Alt+arrow. `SkillCommands` hands every skill to `FL` |
+| `fllink/knowledge/` | Search and `knowledge()`; one Markdown file per article in `articles/` |
 | `fllink/tap.py` | FLLink Tap: build, install, start check, recording, status file for its window |
 | `fllink/changelog.py` | Per-project log of every change made through the bridge |
 | `fllink/effects.py` | Effect commands in real units, table `SPECS` |
 | `fllink/arrange.py`, `hotkey.py` | Names, colours, patterns, notes, markers; shortcuts for the piano-roll script and moving mixer tracks |
-| `fllink/style.py` | Instrument groups, the HIG "system" theme, `fl.style()`, sorting the mixer with Alt+arrow |
-| `fllink/audio.py`, `meters.py` | LUFS, true peak, bands, overlaps; system-capture fallback; FL's meters |
+| `fllink/style.py` | Only keeps the old import path valid; the code is in `fllink/skills/style.py` |
+| `fllink/audio.py`, `meters.py` | LUFS, true peak, bands, overlaps; FL's meters |
 | `fllink/score.py` | Reads `.flp` and `.mid`, never writes |
 | `fllink/plugindb.py`, `paths.py` | Plug-in database (user's and FL's built-in), presets, FL folders |
 | `fllink/guide.py` | The model's guide (`INSTRUCTIONS`), `run_code` for whole scripts, reporting recordings |
@@ -90,7 +94,6 @@ tap.py ◄── ~/FLLink/tap/take*.f32 ◄── FLLink Tap (VST3 in FL's mixer
 | `fllink/connector.py` | `fllink connect`: mailbox protocol, shims `exec.sh` / `exec.ps1` / `exec.cmd`, one session for all scripts; heartbeat `~/FLLink/tap/connector.json` and launcher `~/FLLink/connect.command` / `connect.cmd` for FLLink Tap's start button |
 | `fllink/mcp_server.py` | MCP server: `run_python`, `check_start`, resources, prompt |
 | `fllink/cli.py` | `install`, `install-plugin`, `check`, `doctor`, `learn`, `scan`, `listen`, `multitrack`, `notes`, `run`, `exec`, `connect`, `docs`, `log`, `restore`, `mcp` |
-| `fllink/mac/fltap.swift` | Core Audio process tap, only for `FLLINK_CAPTURE=system` on macOS |
 | `plugin/` | FLLink Tap: `fllinktap.cpp` (recorder), `tapeditor.cpp` (window, VSTGUI), CMake |
 
 How a call runs: the host writes `command.json` with an id and sends CC 119 on MIDI channel 16. FL calls `OnMidiMsg`,
@@ -117,7 +120,13 @@ plug-in keeps in the project, used to name the change log).
 8. **No LLM client and no API key inside FLLink.** Approving code is the job of the app the model runs in.
 9. **Never move or remove the user's plug-ins.** The start check only places the tap and only removes older taps.
    `link.clear` refuses any slot that does not hold the named plug-in.
-10. **Record inside FL, not from the OS.** System capture stays a fallback.
+10. **Record inside FL, never from the OS.** FLLink Tap is the only recorder; the system-capture fallback was removed in 0.6.0.
+11. **Operating-system code only in `fllink/platforms`.** A new difference between macOS and Windows gets one
+    function with the same name and parameters in `macos.py` and `windows.py`.
+12. **The public API is frozen in `tests/public_api.json`.** Adding passes. Moving code is fine while the old import
+    path still works. Removing or renaming is a decision for the pull request, not a side effect.
+13. **One new thing is one new file:** a plug-in class in `fx/`, a skill in `skills/`, an article in
+    `knowledge/articles/`, an export method in `export/`.
 
 ## 6. What to know about FL and the API
 

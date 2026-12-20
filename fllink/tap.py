@@ -20,6 +20,7 @@ import numpy as np
 from scipy.signal import resample_poly
 
 from . import audio
+from .platforms import current as platform
 
 NAME = "FLLink Tap"
 STEMS = "FLLink Stems"          # prototype: the tap with 16 extra inputs, for stems in one playback
@@ -153,13 +154,7 @@ def report(clip, where: str) -> None:
 def vst3_dir() -> Path:
     if os.environ.get("FLLINK_VST3_DIR"):
         return Path(os.environ["FLLINK_VST3_DIR"]).expanduser()
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Audio" / "Plug-Ins" / "VST3"
-    if sys.platform == "win32":
-        # FL 2026 (26.1.6) scans VST3 only in the system folder; extra search paths are scanned as VST2 only, so the
-        # per-user folder %LOCALAPPDATA%\Programs\Common\VST3 is never found. Writing here needs admin rights.
-        return Path(os.environ.get("COMMONPROGRAMFILES", r"C:\Program Files\Common Files")) / "VST3"
-    return Path.home() / ".vst3"
+    return platform.vst3_dir()
 
 
 def build() -> Path:
@@ -182,8 +177,8 @@ def build() -> Path:
                         "base", "pluginterfaces", "public.sdk", "cmake", "vstgui4"], check=True)
     out = ROOT / "build" / "plugin"
     ninja = shutil.which("ninja") or next((str(p) for p in [Path(sys.executable).parent / "ninja"] if p.exists()), None)
-    if sys.platform == "win32" and not os.environ.get("VSCMD_VER"):
-        ninja = None                                # outside a VS developer shell Ninja finds no compiler
+    if not platform.ninja_finds_compiler():
+        ninja = None                                # Windows outside a VS developer shell
     gen = ["-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}"] if ninja else []
     subprocess.run([cmake, "-S", str(ROOT / "plugin"), "-B", str(out), *gen, "-DCMAKE_BUILD_TYPE=Release"], check=True)
     subprocess.run([cmake, "--build", str(out), "--config", "Release", "--target", "FLLinkTap"], check=True)
@@ -202,21 +197,9 @@ def install(bundle: Path | None = None) -> Path:
             shutil.rmtree(target)
         shutil.copytree(bundle, target, symlinks=True)
     except PermissionError:
-        if sys.platform != "win32":
+        if not platform.copy_as_admin(Path(bundle), target):       # Windows: the system VST3 folder, UAC prompt
             raise
-        _copy_elevated(Path(bundle), target)
     return target
-
-
-def _copy_elevated(source: Path, target: Path) -> None:
-    """Copy the bundle with admin rights; Windows shows its UAC prompt. robocopy /MIR replaces an older copy."""
-    args = f'"{source}" "{target}" /MIR /NFL /NDL /NJH /NJS'
-    ps = (f"$p = Start-Process robocopy.exe -ArgumentList '{args}' -Verb RunAs -Wait -PassThru; "
-          "exit $p.ExitCode")
-    code = subprocess.run(["powershell", "-NoProfile", "-Command", ps]).returncode
-    if code >= 8 or not (target / "Contents").is_dir():    # robocopy: 0-7 is success
-        raise PermissionError(f"Kopieren nach {target} fehlgeschlagen (robocopy {code}). Als Administrator "
-                              "ausführen oder FLLINK_VST3_DIR auf einen Ordner setzen, den FL als VST3 durchsucht.")
 
 
 # ---- start check ----
@@ -298,7 +281,7 @@ def _ensure(fl, track: int = 0, info: dict | None = None, slots: list | None = N
 # ---- recording ----
 
 class PluginTap:
-    """A recorder for FL.listen: same interface as audio.LoopbackRecorder, but exact.
+    """The recorder for FL.listen: record(seconds, start) returns the audio of FLLink Tap's take.
     aligned=True tells the caller that the audio already starts at the song position."""
     aligned = True
 

@@ -175,13 +175,14 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install build && python -m build
-      - name: Wheel carries the version and the FL scripts
+      - name: Wheel carries the version, the FL scripts and the knowledge articles
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           ls dist
           test -f "dist/fllink-$VERSION-py3-none-any.whl"
           python -m zipfile -l dist/*.whl | grep -q "fllink/fl_script/device_FLLink.py"
+          python -m zipfile -l dist/*.whl | grep -q "fllink/knowledge/articles/kick-bass.md"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: python-package

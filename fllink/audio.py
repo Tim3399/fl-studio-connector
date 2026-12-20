@@ -1,10 +1,8 @@
-"""Record what FL plays, measure it, and prepare clips for the model."""
+"""Measure what FLLink Tap recorded, and prepare clips for the model."""
 from __future__ import annotations
 
 import io
 import math
-import os
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -27,106 +25,6 @@ class Clip:
 
     def __str__(self):
         return f"{self.label} ({self.seconds:.1f} s): {self.stats}"
-
-
-class LoopbackRecorder:
-    """Windows: loopback of the output device. Mac: a Core Audio process tap on FL alone
-    (macOS 14.4+, see mac/fltap.swift). FLLINK_AUDIO_DEVICE picks an input device instead,
-    e.g. BlackHole on a Mac."""
-
-    def record(self, seconds: float, start) -> np.ndarray:
-        wanted = os.environ.get("FLLINK_AUDIO_DEVICE")
-        if sys.platform == "darwin" and not wanted:
-            return MacTap().record(seconds, start)
-        import soundcard as sc
-        if sys.platform == "win32":
-            mic = sc.get_microphone(wanted or str(sc.default_speaker().id), include_loopback=True)
-        else:
-            try:
-                mic = sc.get_microphone(wanted or "BlackHole")
-            except Exception as e:
-                raise RuntimeError(f"Kein Aufnahmegerät '{wanted or 'BlackHole'}'. FLLINK_AUDIO_DEVICE prüfen.") from e
-        with mic.recorder(samplerate=RATE, channels=2, blocksize=2048) as rec:
-            rec.record(numframes=RATE // 10)             # let the stream settle
-            start()
-            blocks, left = [], int(seconds * RATE)
-            while left > 0:
-                n = min(left, RATE // 2)
-                blocks.append(rec.record(numframes=n))
-                left -= n
-        return np.concatenate(blocks)
-
-
-def mac_tap_binary() -> Path:
-    """Build the process-tap helper once with the system's swiftc, rebuild when the source changes."""
-    import shutil
-    import subprocess
-    from . import paths
-    source = Path(__file__).parent / "mac" / "fltap.swift"
-    binary = paths.session_dir() / "bin" / "fltap"
-    if binary.is_file() and binary.stat().st_mtime >= source.stat().st_mtime:
-        return binary
-    swiftc = shutil.which("swiftc")
-    if not swiftc:
-        raise RuntimeError("swiftc fehlt. Einmal `xcode-select --install` ausführen "
-                           "oder FLLINK_AUDIO_DEVICE auf ein Eingangsgerät wie BlackHole setzen.")
-    binary.parent.mkdir(parents=True, exist_ok=True)
-    done = subprocess.run([swiftc, "-O", "-o", str(binary), str(source)], capture_output=True, text=True)
-    if done.returncode:
-        raise RuntimeError(f"fltap ließ sich nicht bauen:\n{done.stderr[-2000:]}")
-    return binary
-
-
-class MacTap:
-    """Reads the helper's float32 stream on a thread, so Core Audio never waits for us."""
-
-    def record(self, seconds: float, start) -> np.ndarray:
-        import subprocess
-        import threading
-        import time
-        proc = subprocess.Popen([str(mac_tap_binary()), os.environ.get("FLLINK_TAP_BUNDLE", "com.image-line")],
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        head = proc.stderr.readline().decode(errors="replace").strip()
-        if not head.startswith("rate="):
-            proc.kill()
-            raise RuntimeError(f"Aufnahme über Core Audio fehlgeschlagen: {head or proc.stderr.read().decode(errors='replace')}")
-        rate = int(head.split()[0].split("=")[1])
-        chunks: list[bytes] = []
-        got = [0]
-
-        def pump():
-            while chunk := proc.stdout.read1(65536):
-                chunks.append(chunk)
-                got[0] += len(chunk)
-
-        reader = threading.Thread(target=pump, daemon=True)
-        reader.start()
-        try:
-            deadline = time.monotonic() + 3
-            while got[0] < rate // 10 * 8:                 # let the stream settle
-                if time.monotonic() > deadline or proc.poll() is not None:
-                    raise RuntimeError("Der Core-Audio-Tap liefert keine Daten.")
-                time.sleep(0.005)
-            start()
-            mark = got[0] - got[0] % 8
-            need = int(seconds * rate) * 8
-            deadline = time.monotonic() + seconds + 5
-            while got[0] < mark + need:
-                if time.monotonic() > deadline or proc.poll() is not None:
-                    raise RuntimeError("Der Core-Audio-Tap hat vorzeitig aufgehört.")
-                time.sleep(0.02)
-        finally:
-            proc.stdin.close()
-            try:
-                proc.wait(2)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-        data = b"".join(chunks)[mark: mark + need]
-        x = np.frombuffer(data, dtype="<f4").reshape(-1, 2).astype(np.float64)
-        if rate != RATE:
-            g = math.gcd(RATE, rate)
-            x = resample_poly(x, RATE // g, rate // g, axis=0)
-        return x
 
 
 def latency(x: np.ndarray, max_seconds: float) -> int:

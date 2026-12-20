@@ -212,18 +212,8 @@ def launcher() -> Path:
     """~/FLLink/connect.command (macOS: opens in Terminal) or connect.cmd (Windows): starts the connector in its own
     window. FLLink Tap's button opens this file, so the plug-in needs to know no program paths."""
     from . import paths
-    py = Path(sys.executable)
-    if sys.platform == "win32":
-        console = py.with_name("python.exe") if py.name.lower() == "pythonw.exe" else py
-        path = paths.session_dir() / "connect.cmd"
-        path.write_text(f'@title FLLink connector\r\n@"{console}" -m fllink connect\r\n'
-                        f'@if errorlevel 1 pause\r\n', encoding="utf-8")
-    else:
-        path = paths.session_dir() / ("connect.command" if sys.platform == "darwin" else "connect.sh")
-        path.write_text(f'#!/bin/sh\n# FLLink connector: leave this window open while you work with FL Studio.\n'
-                        f'exec "{py}" -m fllink connect\n', encoding="utf-8")
-        os.chmod(path, 0o755)                               # noqa: S103 - a script the user runs
-    return path
+    from .platforms import current as platform
+    return platform.write_launcher(paths.session_dir(), Path(sys.executable))
 
 
 def _header(code: str) -> dict:
