@@ -13,8 +13,20 @@ def test_classify():
     assert style.classify("Lead Vox") == "vocals" and style.classify("Bass Guitar") == "guitar"   # tie: last word
     assert style.classify("Vocal Reverb") == "vocals"          # an instrument word beats a return word
     assert style.classify("Reverb Bus") == "returns" and style.classify("Insert 7") is None
-    assert style.classify("DR Something") == "drums"           # an existing tag decides
+    assert style.classify("DR Something") == "drums"           # a tag decides when the words do not
+    assert style.classify("SY Hook | Lead") == "vocals" and style.classify("BA Kick | 808") == "drums"   # rerun fixes
+    assert style.styled_name("vocals", "SY Hook | Lead") == "VX Hook | Lead"
     assert style.classify("Insert 3", "Snare") == "drums"      # later names count when the first says nothing
+
+
+def test_classify_group_before_bar():
+    """Names from the live test (WHYK_Mix_v01): the part before "|" decides, then the whole name."""
+    expect = {"Kick | 808": "drums", "Hook | Lead": "vocals", "Duet | Lead": "vocals", "Spoken | Lead": "vocals",
+              "Perc | Bell": "drums", "Spoken | Echo": "vocals", "Verse | Lead": "vocals", "Chorus | Double": "vocals",
+              "Choir | Pad": "vocals", "Bass | Sub": "bass", "FX | Riser": "fx", "Bus | Drums": "drums",
+              "Reverb | Hall": "returns", "Insert 9 | 808": "bass"}
+    assert {n: style.classify(n) for n in expect} == expect
+    assert style.classify("Hook | Lead", "Synth", "Fruity Reeverb 2") == "vocals"   # track name before channel/plug-in
 
 
 fake = fake_fixture

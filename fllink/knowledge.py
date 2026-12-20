@@ -104,7 +104,7 @@ Do not report skipped one-pass stems as measured, ignore `m.skipped`, or assume 
         """Make the project readable at a glance before mixing, without changing the sound.
 
 ### Diagnose
-Run `p = fl.style()`: it changes nothing and returns per mixer track the guessed group (Drums, Bass, Keys, Synth/Lead, Pads, Guitar, Vocals, FX, Returns/Bus), the new name with its two-letter tag, the colour and the new mixer order. Check `p["notes"]` for tracks without a group. Names can lie: a channel called "Lead" may be a vocal. When the scan or a short listen says otherwise, pass `groups={"Lead": "vocals"}`; `None` leaves a track alone.
+Run `p = fl.style()`: it changes nothing and returns per mixer track the guessed group (Drums, Bass, Keys, Synth/Lead, Pads, Guitar, Vocals, FX, Returns/Bus), the new name with its two-letter tag, the colour and the new mixer order. Check `p["notes"]` for tracks without a group. The track name decides before channels and plug-ins; in names like "Hook | Lead" the part before "|" decides. Names can lie: a channel called "Lead" may be a vocal. When the scan or a short listen says otherwise, pass `groups={"Lead": "vocals"}`; `None` leaves a track alone.
 
 ### Act and check
 Tell the user what will change, then `r = fl.style(apply=True)`. Sorting presses FL's Alt+arrow shortcut, so FL must be in front; if it is not, FLLink raises an error before changing anything. Use `sort=False` to only colour and tag, `rename=False` to keep names. Verify with `fl.scan()`. Undo with `fl.restore(r["snapshot"])` first, then `fl.unsort_mixer(r["moves"])`.
