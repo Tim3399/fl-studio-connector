@@ -1,5 +1,9 @@
 # FLLink
 
+[![CI](https://github.com/Tim3399/fl-studio-connector/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Tim3399/fl-studio-connector/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/Tim3399/fl-studio-connector/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/Tim3399/fl-studio-connector/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Tim3399/fl-studio-connector/badge)](https://scorecard.dev/viewer/?uri=github.com/Tim3399/fl-studio-connector)
+
 FLLink is the interface between a language model and the FL Studio project you have open. The model writes Python,
 FLLink runs it against FL, records the result inside FL and returns measurements and the WAV file. It runs on macOS and
 Windows. **FLLink needs no API key and no account:** the model runs in whatever app you already use.
@@ -406,6 +410,8 @@ Every push to `int-*` and every pull request into `main` also runs these; each o
 | Secrets scan | [gitleaks](https://github.com/gitleaks/gitleaks) | API keys and passwords in the whole git history |
 | Tests (…) | [pip-audit](https://github.com/pypa/pip-audit) | known vulnerabilities in the installed dependencies, per OS and Python |
 | CodeQL (python, c-cpp, actions) | [CodeQL](https://codeql.github.com/) | security and quality queries; results under Security > Code scanning |
+| Dependency review | [dependency-review-action](https://github.com/actions/dependency-review-action) | pull requests only: new dependencies with known vulnerabilities (moderate or worse) or GPL/AGPL licenses |
+| Scorecard | [OpenSSF Scorecard](https://github.com/ossf/scorecard) | security practices of the repository, weekly and on `main`; score in the badge above |
 
 Rules and exceptions live in `pyproject.toml` (`[tool.ruff]`, `[tool.codespell]`). Run them locally before pushing:
 
