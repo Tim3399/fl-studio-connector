@@ -43,7 +43,7 @@ def arm(fl, path: Path, bars, fmt: str, stems: bool, overwrite: bool) -> dict:
     for t in targets:
         if t.exists() and not overwrite:
             raise FileExistsError(f"{t} exists. Choose another name, or pass overwrite=True.")
-    take = random.randint(1, 9999)  # noqa: S311 - a take number, not a secret
+    take = random.randint(1, 9999)
     d = tap.folder()
     d.mkdir(parents=True, exist_ok=True)
     for ext in (".f32", ".idx", ".json"):
@@ -58,7 +58,7 @@ def arm(fl, path: Path, bars, fmt: str, stems: bool, overwrite: bool) -> dict:
     _job_file().write_text(json.dumps(job), encoding="utf-8")
     try:                                         # also say it in FL's hint bar, where the user looks
         fl.bridge.call("ui.setHintMsg", "FLLink: press Ctrl+R and Start to export (any file name)")
-    except Exception:  # noqa: S110 - the hint is a courtesy; ask_user carries the request
+    except Exception:
         pass
     where = "the whole song" if bars == "full" else f"bars {bars[0]} to {bars[1]}"
     job["ask_user"] = ("Please start FL's export now: File > Export > WAV file (Ctrl+R), mode Song (\"Full song\"), "
