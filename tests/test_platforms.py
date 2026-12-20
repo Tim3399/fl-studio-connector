@@ -31,8 +31,9 @@ def test_only_platforms_asks_for_the_operating_system():
 
 
 def test_launchers(tmp_path):
-    mac = macos.write_launcher(tmp_path, Path("/usr/bin/python3"))
-    assert mac.name == "connect.command" and '"/usr/bin/python3" -m fllink connect' in mac.read_text()
+    python = Path("/usr/bin/python3")                              # written as this system spells the path
+    mac = macos.write_launcher(tmp_path, python)
+    assert mac.name == "connect.command" and f'exec "{python}" -m fllink connect' in mac.read_text()
     win = windows.write_launcher(tmp_path, Path("C:/Python/pythonw.exe"))
     assert win.name == "connect.cmd" and "python.exe" in win.read_text() and "pythonw" not in win.read_text()
     assert connector.launcher() == paths.session_dir() / current.write_launcher(tmp_path, Path("x")).name
