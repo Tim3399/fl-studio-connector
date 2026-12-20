@@ -546,7 +546,7 @@ class FL(ProjectCommands, StyleCommands):
 
     def export(self, path: str | Path, bars: tuple[float, float] | str = "full", format: str | None = None,
                stems: bool | list[str | int] = False, one_pass: bool = False, preroll: float = 0,
-               overwrite: bool = False) -> dict:
+               overwrite: bool = False, offline: bool = False) -> dict:
         """Render audio to files, through FLLink Tap, without FL's export dialog. Plays in real time.
 
         path: a file for the mixdown ("mix.mp3"), or a folder when stems are wanted.
@@ -559,11 +559,24 @@ class FL(ProjectCommands, StyleCommands):
         (tracks without it are left out, see "_skipped"); those stems have no pan and no bus effects.
         preroll=1 starts one bar early and cuts it off, so tails of reverb and delay from before the range are in it.
         overwrite=False refuses to replace an existing file. Returns the written files with length, and LUFS and true
-        peak MEASURED ON EACH FILE (source_true_peak_db is the recording's), plus a warning if samples clipped."""
+        peak MEASURED ON EACH FILE (source_true_peak_db is the recording's), plus a warning if samples clipped.
+
+        offline=True: faster than real time, for long songs. FL renders with its own export and FLLink Tap records
+        it. FLLink cannot start that export, so this only arms the tap and returns {"ask_user": ...}: pass that
+        sentence to the user, then call fl.export_finish() once they have exported. stems=True then needs
+        FLLink Stems in the master's last slot (its aux inputs become the stems)."""
         path = Path(path).expanduser()
         fmt = (format or (path.suffix[1:] if path.suffix and not stems else "wav")).lower()
         if fmt not in ("wav", "mp3"):
             raise ValueError(f"Format {fmt!r} gibt es nicht: 'wav' oder 'mp3'.")
+        if offline:
+            from .export import offline as off
+            if stems not in (False, True):
+                raise ValueError("offline=True records all aux inputs of FLLink Stems; stems=True or False.")
+            if stems and path.suffix:
+                raise ValueError("Für Einzelspuren einen Ordner angeben, keine Datei.")
+            target = path if path.suffix or stems else path / f"{_safe(self._title() or 'FLLink Export')}.{fmt}"
+            return off.arm(self, target, bars if bars == "full" else list(bars), fmt, bool(stems), overwrite)
         where = _where(bars) if bars != "full" else "ganzer Song"
         if not stems:
             target = path if path.suffix else path / f"{_safe(self._title() or 'FLLink Export')}.{fmt}"
@@ -590,6 +603,12 @@ class FL(ProjectCommands, StyleCommands):
             if m.skipped:
                 files["_skipped"] = m.skipped
         return {"format": fmt, "range": where, "files": files}
+
+    def export_finish(self, timeout: float = 900) -> dict:
+        """Second step of export(..., offline=True): wait until FL's export has been rendered through FLLink Tap,
+        then write the files (same answer as export). The tap stays armed if nothing arrives in time."""
+        from .export import offline as off
+        return off.collect(self, timeout)
 
     def multitrack(self, bars: tuple[float, float], tracks: list[str | int] | None = None, hear: bool | list[str] = True,
                    folder: str | Path | None = None, max_minutes: float = 10,
