@@ -311,6 +311,13 @@ def serve(fl=None, once: bool = False) -> None:
         write_shims(b)
     launcher()
     env: dict = {}
+    try:                                                      # the MIDI port first: FL needs it to hear FLLink
+        port = fl.bridge.ensure_port()
+        if port["created"]:
+            print(f"FLLink connector: created the MIDI port '{port['port']}'; it exists while this window is open.",
+                  flush=True)
+    except Exception as e:
+        print(f"FLLink connector: MIDI port problem: {e}", flush=True)
     try:
         info = fl.info()
         print(f"FLLink connector: connected to FL (script v{info.get('script', '?')}).", flush=True)

@@ -1,4 +1,4 @@
-"""macOS: the IAC driver for MIDI, System Events for shortcuts, ~/Library for plug-ins."""
+"""macOS: an IAC or own virtual CoreMIDI port for MIDI, System Events for shortcuts, ~/Library for plug-ins."""
 from __future__ import annotations
 
 import os
@@ -14,13 +14,16 @@ _ARROW = {True: 123, False: 124}                                    # key codes:
 
 
 class MidiPort:
-    """A port of the IAC driver (Audio MIDI Setup), opened with mido / python-rtmidi."""
+    """The wake-up port: an IAC port named FLLink if one exists, else FLLink's own virtual CoreMIDI source "FLLink"
+    (mido / python-rtmidi), which needs no IAC setup and lives while this process holds it."""
 
-    def __init__(self, pick):
+    def __init__(self, pick, name: str = "FLLink"):
         import mido
         self.mido = mido
-        self.name = pick(mido.get_output_names())
-        self.port = mido.open_output(self.name)
+        found = pick(mido.get_output_names())
+        self.created = found is None
+        self.name = found or name
+        self.port = mido.open_output(self.name, virtual=self.created)
 
     def send(self, status: int, control: int, value: int) -> None:
         self.port.send(self.mido.Message.from_bytes([status, control, value]))

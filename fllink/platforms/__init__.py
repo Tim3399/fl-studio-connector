@@ -4,7 +4,8 @@ it calls `platforms.current`, the module for this system.
 macos.py and windows.py offer the same names (tests/test_platforms.py checks that):
 
   NAME                          "macos" or "windows"
-  MidiPort(pick)                the wake-up port: pick(names) chooses one; .name; .send(status, control, value)
+  MidiPort(pick, name)          the wake-up port: pick(names) chooses an existing one, or None: then the module
+                                creates its own port `name`; .name, .created, .send(status, control, value)
   fl_user_data()                FL's user data folder if the system knows a non-default one, else None
   fl_install_dirs()             FL Studio's install folders, newest first
   fl_window_title()             the title of FL's main window ("Song.flp - FL Studio 2026"), "" if unknown

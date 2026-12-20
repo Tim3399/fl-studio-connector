@@ -23,6 +23,14 @@ class Bridge:
         self.on_answer: Callable[[], None] | None = None     # e.g. the heartbeat FLLink Tap shows
         self.on_ops: Callable[[list], None] | None = None    # the project's change log
 
+    def ensure_port(self) -> dict:
+        """Open the wake-up MIDI port now (creating "FLLink" if it is missing) and keep it for this process. Called by
+        `fllink connect` and the MCP server at their start. Returns {"port", "created"}."""
+        if self._wake is None:
+            from .wake import open_port
+            self._wake = open_port()
+        return {"port": getattr(self._wake, "name", None), "created": getattr(self._wake, "created", False)}
+
     def batch(self, ops: list[tuple[str, list]], timeout: float = 10.0) -> list[Any]:
         """Run calls in one FL callback. FL 26.2 shows some writes only after the
         callback ends, so read values back in a second batch."""

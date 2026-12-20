@@ -71,11 +71,13 @@ def run_python(purpose: str, code: str) -> list:
 def check_start() -> str:
     try:
         fl = _session()["fl"]
+        port = fl.bridge.ensure_port()                 # creates the MIDI port "FLLink" if it is missing
         with fl.changes.action("mcp", "Startcheck"):
             r = fl.ensure_tap()
     except Exception as e:
         return f"FLLink is not connected: {e}"
-    return ("OK: " if r["ok"] else "Not ready: ") + r["note"]
+    made = f" MIDI port '{port['port']}' created by FLLink." if port.get("created") else ""
+    return ("OK: " if r["ok"] else "Not ready: ") + r["note"] + made
 
 
 @server.tool(description="Search English mixing and mastering articles with English or German terms. Empty query lists "

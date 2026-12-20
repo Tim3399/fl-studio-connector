@@ -43,7 +43,7 @@ def test_wake_and_hotkeys_go_through_the_platform(monkeypatch):
     sent, pressed = [], []
 
     class Port:
-        def __init__(self, pick): self.name = pick(["Other", "IAC FLLink Bus"])
+        def __init__(self, pick, name): self.name = pick(["Other", "IAC FLLink Bus"])
         def send(self, *message): sent.append(message)
 
     monkeypatch.setattr(current, "MidiPort", Port)
@@ -60,3 +60,19 @@ def test_the_mido_message_is_the_same_wake_up():
     import mido
     m = mido.Message.from_bytes([0xBF, 119, 127])
     assert (m.type, m.channel, m.control, m.value) == ("control_change", 15, 119, 127)
+
+
+def test_mac_creates_its_own_port_when_none_exists(monkeypatch):
+    """Tim: after a restart the port was gone and the user had to create it. Now FLLink creates it."""
+    import sys
+    import types
+    from fllink.platforms import macos
+    opened = []
+    fake = types.SimpleNamespace(get_output_names=lambda: ["Other"],
+                                 open_output=lambda name, virtual=False: opened.append((name, virtual)) or object())
+    monkeypatch.setitem(sys.modules, "mido", fake)
+    port = macos.MidiPort(wake._pick, "FLLink")
+    assert port.created and port.name == "FLLink" and opened == [("FLLink", True)]
+    fake.get_output_names = lambda: ["IAC Driver FLLink"]
+    port = macos.MidiPort(wake._pick, "FLLink")
+    assert not port.created and opened[-1] == ("IAC Driver FLLink", False)

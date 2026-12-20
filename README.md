@@ -32,10 +32,10 @@ one in four commands. The steps below install from a checkout of this repository
 
 Requirements: Python 3.11 or newer, FL Studio 2025 or newer (2026 recommended).
 
-1. Create the MIDI port `FLLink`. It only wakes the script inside FL and needs no system permissions.
-   - Windows: with loopMIDI.
-   - Mac: Audio MIDI Setup > Window > Show MIDI Studio > double-click IAC Driver, tick "Device is online", rename the
-     port to `FLLink`, Apply.
+1. The MIDI port `FLLink` only wakes the script inside FL and needs no system permissions. FLLink creates it itself
+   when `fllink connect` or the MCP server starts, and keeps it while they run; an existing port of that name is used.
+   - Windows: install loopMIDI once, for its driver (teVirtualMIDI); the loopMIDI app need not run.
+   - Mac: nothing to install; FLLink creates a virtual CoreMIDI port. An IAC port named `FLLink` works as well.
 2. In this folder: `pip install -e ".[plugin]"` (the extra brings CMake and Ninja to build the plug-in; a C++ compiler
    is needed too: Xcode command line tools on the Mac, Visual Studio Build Tools on Windows).
 3. `fllink install` puts the controller script and the piano-roll script into FL's settings folder. If the program may
@@ -45,7 +45,8 @@ Requirements: Python 3.11 or newer, FL Studio 2025 or newer (2026 recommended).
    - Windows: FL 2026 scans VST3 plug-ins only in `C:\Program Files\Common Files\VST3`; folders added under Plugin
      search paths are scanned as VST2 only. The plug-in therefore goes there, and Windows asks once for admin rights.
 5. Restart FL.
-   - Options > MIDI settings: select the input `FLLink` (Mac: "IAC Driver FLLink"), controller type `FLLink`, Enable.
+   - Start `fllink connect` first, so the port exists, then in Options > MIDI settings: select the input `FLLink`,
+     controller type `FLLink`, Enable. FL remembers this by the port's name.
    - Options > Manage plugins > Find plugins.
 6. **FLLink Tap belongs on the master only, in its LAST slot (slot 10 in FL 26.1).** The plug-in passes audio through
    unchanged and only records while FLLink arms it. `fllink check` (`fl.ensure_tap()` in code, MCP tool `check_start`)

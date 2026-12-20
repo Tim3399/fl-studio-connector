@@ -8,22 +8,27 @@ from .platforms import current as platform
 STATUS, CC = 0xBF, 119
 
 
-def _pick(names: list[str]) -> str:
-    wanted = os.environ.get("FLLINK_MIDI_PORT", "FLLink")
+def wanted() -> str:
+    return os.environ.get("FLLINK_MIDI_PORT", "FLLink")
+
+
+def _pick(names: list[str]) -> str | None:
+    """The existing port to use, or None: then the platform creates its own port of that name."""
     for name in names:
-        if wanted.lower() in name.lower():
+        if wanted().lower() in name.lower():
             return name
-    raise RuntimeError(f"No MIDI port '{wanted}' found. Available: {names or 'none'}. "
-                       "Windows: create a port 'FLLink' in loopMIDI. "
-                       "Mac: enable the IAC driver in Audio MIDI Setup and create a port 'FLLink'.")
+    return None
 
 
 class _Port:
-    """Calling it sends the wake-up message through this system's MIDI port."""
+    """Calling it sends the wake-up message through this system's MIDI port. When no port named FLLink exists (loopMIDI
+    not running after a restart, no IAC port), FLLink creates it itself and keeps it while this process runs:
+    `fllink connect` and the MCP server do so at their start, so the user never has to."""
 
     def __init__(self):
-        self.port = platform.MidiPort(_pick)
+        self.port = platform.MidiPort(_pick, wanted())
         self.name = self.port.name
+        self.created = getattr(self.port, "created", False)
 
     def __call__(self):
         self.port.send(STATUS, CC, 127)

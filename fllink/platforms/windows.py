@@ -1,4 +1,4 @@
-"""Windows: loopMIDI through winmm for MIDI, user32 for shortcuts and windows, the registry for FL's folders."""
+"""Windows: loopMIDI/teVirtualMIDI for MIDI, user32 for shortcuts and windows, the registry for FL's folders."""
 from __future__ import annotations
 
 import os
@@ -14,9 +14,12 @@ _CTRL, _ALT, _Y, _LEFT, _RIGHT = 0x11, 0x12, 0x59, 0x25, 0x27          # virtual
 
 
 class MidiPort:
-    """A loopMIDI port, opened with winmm (python-rtmidi is not needed on Windows)."""
+    """The wake-up port. An existing one (loopMIDI's "FLLink") is opened with winmm. If there is none, FLLink creates
+    "FLLink" itself with teVirtualMIDI, the driver loopMIDI installs (System32\\teVirtualMIDI64.dll); the loopMIDI app
+    need not run. The port lives while this process holds it and echoes what other processes send into it, like a
+    loopMIDI port, so a second FLLink process can wake FL through it too."""
 
-    def __init__(self, pick):
+    def __init__(self, pick, name: str = "FLLink"):
         import ctypes
         from ctypes import wintypes
 
@@ -31,14 +34,61 @@ class MidiPort:
             caps = Caps()
             self.mm.midiOutGetDevCapsW(ctypes.c_size_t(i), ctypes.byref(caps), ctypes.sizeof(caps))
             names.append(caps.name)
-        self.name = pick(names)
+        found = pick(names)
+        self.created = found is None
+        if self.created:
+            self._create(name)
+            return
+        self.name = found
         self.handle = ctypes.c_void_p()
         code = self.mm.midiOutOpen(ctypes.byref(self.handle), names.index(self.name), None, None, 0)
         if code:
             raise RuntimeError(f"MIDI port '{self.name}' cannot be opened (winmm code {code}).")
 
+    def _create(self, name: str) -> None:
+        import ctypes
+        from ctypes import wintypes
+        try:
+            dll = ctypes.WinDLL("teVirtualMIDI64.dll" if ctypes.sizeof(ctypes.c_void_p) == 8 else "teVirtualMIDI.dll")
+        except OSError:
+            raise RuntimeError(f"No MIDI port '{name}' and no teVirtualMIDI driver to create one. Install loopMIDI once "
+                               "(https://www.tobias-erichsen.de/software/loopmidi.html); FLLink then creates and "
+                               "keeps the port itself, the loopMIDI app need not run.") from None
+        callback = ctypes.WINFUNCTYPE(None, ctypes.c_void_p, ctypes.POINTER(ctypes.c_ubyte), wintypes.DWORD,
+                                      ctypes.c_size_t)
+        dll.virtualMIDICreatePortEx2.restype = ctypes.c_void_p
+        dll.virtualMIDICreatePortEx2.argtypes = [wintypes.LPCWSTR, callback, ctypes.c_size_t, wintypes.DWORD,
+                                                 wintypes.DWORD]
+        dll.virtualMIDISendData.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ubyte), wintypes.DWORD]
+        dll.virtualMIDISendData.restype = wintypes.BOOL
+        dll.virtualMIDIClosePort.argtypes = [ctypes.c_void_p]
+
+        def echo(port, data, length, _instance):             # another process wrote into the port: pass it on
+            if port and data and length:
+                dll.virtualMIDISendData(port, data, length)
+
+        self._echo = callback(echo)                          # keep a reference, or ctypes frees the callback
+        PARSE_RX = 1                                         # deliver whole MIDI messages to the callback
+        self._port = dll.virtualMIDICreatePortEx2(name, self._echo, 0, 65535, PARSE_RX)
+        if not self._port:
+            raise RuntimeError(f"teVirtualMIDI could not create the MIDI port '{name}' (Windows error "
+                               f"{ctypes.GetLastError()}).")
+        self._dll, self.name = dll, name
+        import atexit
+        atexit.register(self.close)
+
     def send(self, status: int, control: int, value: int) -> None:
-        self.mm.midiOutShortMsg(self.handle, status | control << 8 | value << 16)
+        if self.created:
+            import ctypes
+            data = (ctypes.c_ubyte * 3)(status, control, value)
+            self._dll.virtualMIDISendData(self._port, data, 3)
+        else:
+            self.mm.midiOutShortMsg(self.handle, status | control << 8 | value << 16)
+
+    def close(self) -> None:
+        if self.created and getattr(self, "_port", None):
+            self._dll.virtualMIDIClosePort(self._port)
+            self._port = None
 
 
 def fl_user_data() -> Path | None:
