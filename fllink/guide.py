@@ -74,7 +74,7 @@ fl.style()                                     plan: group per track (Drums, Bas
 fl.style(apply=True, groups={"Lead": "synth"}) colour + tag mixer, channels, named playlist tracks; sort the mixer
                                                (FL's Alt+arrow, needs FL in front). Undo: fl.restore(r["snapshot"]),
                                                then fl.unsort_mixer(r["moves"]). Show the plan to the user first.
-p = fl.pattern("Verse", create=True); p.length(bars=4)   returns the length FL KEPT; "warning" if it kept less: split
+p = fl.pattern("Verse", create=True); p.length(bars=4)   at most 32 bars (FL 26.1); returns what FL kept + "warning"
 p.steps("Kick", "x...x...x...x...")            step sequencer, 16 steps a bar; best for drums
 p.write("Piano", [("C5", 0, 1), ("E5", 0, 1, 0.7)])   (pitch, start, length, velocity) in beats, C5 = MIDI 60;
                                                replaces the channel's notes in this pattern, replace=False adds
