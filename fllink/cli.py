@@ -106,6 +106,8 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--json", action="store_true", help="roh, eine Zeile pro Schritt")
     s = sub.add_parser("check", help="Startcheck: FLLink Tap in den letzten Slot des Masters setzen")
     s.add_argument("track", nargs="?", default="0")
+    s = sub.add_parser("tap-window", help="FLLink Tap's window: open it now, or switch opening it on job start")
+    s.add_argument("auto", nargs="?", choices=["on", "off"], help="open the window when a job starts (default on)")
     sub.add_parser("scan", help="Mixer anzeigen")
     sub.add_parser("api", help="list every function FL's script modules offer in this FL version (writes ~/FLLink/fl_api.json)")
     s = sub.add_parser("learn", help="Alle Effekte einmal laden und ihre Parameter notieren (nur in einem leeren Projekt)")
@@ -142,6 +144,10 @@ def main(argv: list[str] | None = None) -> None:
         target = tap.install(tap.build() if a.rebuild else Path(a.bundle) if a.bundle else None)
         print(f"Installiert: {target}")
         print("Jetzt in FL: Options > Manage plugins > Find plugins, dann ist 'FLLink Tap' als Effekt verfügbar.")
+        return
+    if a.cmd == "tap-window" and a.auto == "off":          # only a setting: works without FL
+        from . import tap
+        print(tap.set_open_on_job(False))
         return
     if a.cmd == "connect":
         from .connector import serve
@@ -200,6 +206,8 @@ def _command(fl: FL, a) -> None:
         for name, names in found.items():
             print(f"{name:<16} {len(names) if isinstance(names, list) else names}")
         print(f"Written: {path}")
+    elif a.cmd == "tap-window":
+        print(fl.tap_window(True if a.auto == "on" else None))
     elif a.cmd == "scan":
         for t in fl.scan():
             vol = f"{t['volume_db']:.1f}" if t['volume_db'] is not None else "?"

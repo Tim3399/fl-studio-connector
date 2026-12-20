@@ -200,6 +200,7 @@ class Fake:
                   "getRouteSendActive": lambda a, b: (a, b) in f.routes, "getRouteToLevel": lambda a, b: f.routes[a, b],
                   "setRouteTo": route, "setRouteToLevel": lambda a, b, v: f.routes.__setitem__((a, b), v), "afterRoutingChanged": lambda: None,
                   "setTrackNumber": lambda t, flags=0: setattr(f, "mixer_sel", t),
+                  "focusEditor": lambda t, s: f.log.append(("editor", t, s)),
                   "getPluginMixLevel": lambda t, s: chk(t, s).mix, "setPluginMixLevel": lambda t, s, v: setattr(chk(t, s), "mix", v)}
         if f.modern: mx["getSlotCount"] = lambda t: f.slots
         mod("mixer", **mx)

@@ -173,8 +173,10 @@ def run_notes_script(fl, request: dict, prompt: bool = True) -> dict:
 
     state = None
     # The shortcut repeats the LAST script, so it is only safe after ours ran in this FL session.
-    if armed.is_file() and armed.read_text(encoding="utf-8") == session and fl.run_last_script():
-        state = wait(4)
+    if armed.is_file() and armed.read_text(encoding="utf-8") == session:
+        with fl.busy("Noten werden geschrieben (Strg+Alt+Y)", seconds=4, keys=True):
+            if fl.run_last_script():
+                state = wait(4)
     if state is None and prompt:
         print("\nIn FL: Piano roll > tools menu (wrench) > Scripts > FLLinkNotes, once. After that FLLink runs it "
               "by itself in this FL session.", file=sys.stderr, flush=True)

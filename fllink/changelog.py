@@ -23,7 +23,7 @@ from . import paths
 # Calls that only read, play, or show something.
 _READ = re.compile(r"^(?:\w+\.(?:get|is|has)\w*|link\.(?:info|track|scan|project|targets|peaks|params|param|slots)"
                    r"|transport\.\w+|arrangement\.selection\w*|ui\.(?:setFocused|showWindow|setHintMsg)"
-                   r"|mixer\.(?:trackCount|getTrackPeaks)|channels\.(?:channelCount|selectOneChannel)"
+                   r"|mixer\.(?:trackCount|getTrackPeaks|focusEditor)|channels\.(?:channelCount|selectOneChannel)"
                    r"|patterns\.(?:patternMax|patternNumber|patternCount)|playlist\.trackCount)$")
 PROJECT_PARAM = 3
 

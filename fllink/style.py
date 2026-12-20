@@ -228,6 +228,10 @@ class StyleCommands:
         idx = [self.track(t).index if not isinstance(t, int) else t for t in order]
         if 0 in idx or len(set(idx)) != len(idx):
             raise ValueError("order: jede Spur einmal, ohne Master")
+        with self.busy("Mixer wird sortiert (Alt+Pfeil)", seconds=1.5 * len(idx), keys=True):
+            return self._sort_mixer(idx)
+
+    def _sort_mixer(self, idx: list[int]) -> list[list[int]]:
         pos = {t: t for t in idx}               # track (by original index) -> where it is now
         moves = []
         for p, t in enumerate(idx, start=1):
@@ -243,5 +247,6 @@ class StyleCommands:
 
     def unsort_mixer(self, moves: list) -> None:
         """Undo sort_mixer() or style(): the moves backwards."""
-        for src, dst in reversed(moves):
-            self.move_mixer_track(dst, src)
+        with self.busy("Mixer-Reihenfolge wird zur\u00fcckgesetzt (Alt+Pfeil)", seconds=1.5 * len(moves), keys=True):
+            for src, dst in reversed(moves):
+                self.move_mixer_track(dst, src)
