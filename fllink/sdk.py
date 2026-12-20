@@ -24,6 +24,7 @@ from .skills import SkillCommands
 
 _K = 2.9974                                   # FL's fader curve: 0.8 is 0 dB, 1.0 is +5.6 dB
 _UNITY = math.exp(0.8 * _K) - 1
+TAKES = 3                                     # recordings before FLLink gives up when FL's playback is interrupted
 
 
 def fader_to_db(v: float) -> float:
@@ -260,7 +261,13 @@ class FL(ProjectCommands, SkillCommands):
             meters = MeterWatch(b, {r["index"]: r["name"] for r in rows}, i["ppb"], start, end)
 
             def start_song():
+                # transport.start is play/pause: if the user just pressed Play too, it would pause (Tim). So stop a
+                # playback that runs, put the position back, start and check that FL plays.
+                if b.call("transport.isPlaying"):
+                    b.batch([("transport.stop", []), ("transport.setSongPos", [start - pre_ticks, 2])])
                 b.call("transport.start")
+                if not b.call("transport.isPlaying"):
+                    b.batch([("transport.setSongPos", [start - pre_ticks, 2]), ("transport.start", [])])
                 meters.start()
 
             b.call("transport.setSongPos", start - pre_ticks, 2)
@@ -268,13 +275,28 @@ class FL(ProjectCommands, SkillCommands):
                 update(f"Recording: {_where(bars)}" + (f", track {solo} solo" if solo else ""), pre + seconds + 0.4)
             if solo:
                 b.call("mixer.soloTrack", solo, 1, 3)
+            from .tap import Interrupted
             try:
-                if inputs:
-                    x = self.recorder.record_stems(pre + seconds + 0.4, start_song)
-                elif tracks:
-                    x = self.recorder.record_tracks(tracks, pre + seconds + 0.4, start_song)
-                else:
-                    x = self.recorder.record(pre + seconds + 0.4, start_song)
+                for attempt in range(1, TAKES + 1):
+                    try:
+                        if inputs:
+                            x = self.recorder.record_stems(pre + seconds + 0.4, start_song)
+                        elif tracks:
+                            x = self.recorder.record_tracks(tracks, pre + seconds + 0.4, start_song)
+                        else:
+                            x = self.recorder.record(pre + seconds + 0.4, start_song)
+                        break
+                    except Interrupted as e:          # Tim: user and model pressed Play at the same time
+                        meters.stop()
+                        b.call("transport.stop")
+                        if attempt == TAKES:
+                            raise FLError(f"Recording failed {TAKES} times: {e}. FLLink needs FL's transport to "
+                                          "itself while it records; nothing was measured.") from e
+                        if update:
+                            update(f"Playback was interrupted ({e}). Recording again: please do not press Play or "
+                                   "Stop in FL.", pre + seconds + 0.4)
+                        meters = MeterWatch(b, {r["index"]: r["name"] for r in rows}, i["ppb"], start, end)
+                        b.call("transport.setSongPos", start - pre_ticks, 2)
             finally:
                 meters.stop()
                 b.batch([("transport.stop", [])] + ([("mixer.soloTrack", [solo, 0, 3]), *unsolo] if solo else []))

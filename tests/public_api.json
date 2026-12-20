@@ -1117,6 +1117,7 @@
   ],
   "fllink.style.theme": [],
   "fllink.tap": null,
+  "fllink.tap.Interrupted": null,
   "fllink.tap.PluginTap": null,
   "fllink.tap.PluginTap.record": [
    "seconds",

@@ -401,6 +401,9 @@ log follows the project across renames and machines. Without a tap the id is the
   control jumps back and forth for a moment.
 - A range is computed with the current tempo. With tempo changes in the song, its length is off.
 - Recording runs in real time.
+- While FLLink records, FL's transport belongs to it. If Play or Stop is pressed or the position moved during a take
+  (FLLink Tap's song positions show the break), the take is thrown away and recorded again, up to three times; a
+  playback that already runs is stopped first, because FL's play command is play/pause.
 
 ## MCP (optional)
 

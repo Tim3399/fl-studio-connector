@@ -337,6 +337,11 @@ def _ensure(fl, track: int = 0, info: dict | None = None, slots: list | None = N
 
 # ---- recording ----
 
+class Interrupted(RuntimeError):
+    """The playback was paused, stopped or moved while FLLink Tap recorded (Tim: he and the model pressed Play at
+    the same time). The take is unusable; the caller records again."""
+
+
 class PluginTap:
     """The recorder for FL.listen: record(seconds, start) returns the audio of FLLink Tap's take.
     aligned=True tells the caller that the audio already starts at the song position."""
@@ -453,10 +458,32 @@ class PluginTap:
         playing = np.flatnonzero(idx["flags"] & 1)
         first = int(offsets[playing[0]]) if len(playing) else 0     # FL starts playing a few blocks after arming
         x = x[first:]
+        try:
+            if len(playing):
+                PluginTap._check_playback(idx[playing[0]:], rate, int((seconds - 0.5) * rate))
+        finally:
+            for ext in (".f32", ".idx", ".json"):
+                base.with_suffix(ext).unlink(missing_ok=True)
         if rate != audio.RATE:
             import math
             g = math.gcd(audio.RATE, rate)
             x = resample_poly(x, audio.RATE // g, rate // g, axis=0)
-        for ext in (".f32", ".idx", ".json"):
-            base.with_suffix(ext).unlink(missing_ok=True)
         return x[: int(seconds * audio.RATE)]
+
+    @staticmethod
+    def _check_playback(idx, rate: int, need: int) -> None:
+        """Raise Interrupted unless FL played without a break for the first `need` samples: every block flagged
+        playing and each block's song position following on the previous one (1 ms tolerance). The last half second
+        (the tail after the range, where FL may stop at the song's end) is not checked."""
+        done, end = 0, None
+        for t, frames, flags in zip(idx["time"].tolist(), idx["frames"].tolist(), idx["flags"].tolist()):
+            if done >= need:
+                return
+            if not flags & 1:
+                raise Interrupted(f"FL paused or stopped the playback {done / rate:.1f} s into the recording "
+                                  "(Play or Stop was pressed in FL)")
+            if end is not None and t >= 0 and end >= 0 and abs(t - end) > rate // 1000:
+                raise Interrupted(f"FL's song position jumped by {(t - end) / rate:+.1f} s, "
+                                  f"{done / rate:.1f} s into the recording (the position was moved or Play pressed)")
+            end = t + frames if t >= 0 else -1
+            done += frames

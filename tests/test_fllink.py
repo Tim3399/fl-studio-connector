@@ -443,6 +443,50 @@ def test_plugin_tap_cuts_at_playback(tmp_path):
     assert not base.with_suffix(".f32").exists()           # cleaned up after reading
 
 
+def _take(base, blocks):
+    x = np.full((512 * len(blocks), 2), 0.5, dtype="<f4")
+    x.tofile(base.with_suffix(".f32"))
+    np.array(blocks, dtype=[("time", "<i8"), ("frames", "<i4"), ("flags", "<i4")]).tofile(base.with_suffix(".idx"))
+    base.with_suffix(".json").write_text(json.dumps({"rate": audio.RATE, "frames": len(x), "overflow": False, "done": True}))
+
+
+def test_plugin_tap_refuses_an_interrupted_playback(tmp_path):
+    """Tim: he and the model pressed Play at the same time and the recording was broken. A take with a pause or a
+    jump of the song position is refused (and deleted), not cut and measured."""
+    from fllink.tap import Interrupted, PluginTap
+    base = tmp_path / "take8-track0"
+    seconds = 4096 / audio.RATE + 0.5
+    _take(base, [(0, 512, 1), (512, 512, 1), (1024, 512, 0), *[(1024, 512, 1)] * 6])   # paused
+    with pytest.raises(Interrupted, match="paused or stopped"):
+        PluginTap._read(base, seconds=seconds)
+    assert not base.with_suffix(".f32").exists()
+    _take(base, [(0, 512, 1), (512, 512, 1), *[(90000 + 512 * k, 512, 1) for k in range(7)]])   # moved
+    with pytest.raises(Interrupted, match="jumped"):
+        PluginTap._read(base, seconds=seconds)
+    _take(base, [(512 * k, 512, 1) for k in range(9)] + [(0, 512, 0)] * 3)        # FL stops in the tail: fine
+    assert len(PluginTap._read(base, seconds=seconds)) > 0
+
+
+def test_recording_again_after_an_interrupted_playback(fake, monkeypatch):
+    from fllink.tap import Interrupted
+    real, calls = fake.record, []
+
+    def record(seconds, start):
+        calls.append(1)
+        if len(calls) == 1:
+            start()
+            fake.playing = False                                   # the user pressed Play: FL paused
+            raise Interrupted("FL paused or stopped the playback 0.3 s into the recording")
+        return real(seconds, start)
+    monkeypatch.setattr(fake, "record", record)
+    fake.playing = True                                            # and FL already plays when FLLink starts
+    clip = fake.fl.listen((1, 2))
+    assert len(calls) == 2 and clip.seconds > 0
+    monkeypatch.setattr(fake, "record", lambda s, start: (_ for _ in ()).throw(Interrupted("FL's song position jumped")))
+    with pytest.raises(FLError, match="Recording failed 3 times: FL's song position jumped"):
+        fake.fl.listen((1, 2))
+
+
 def test_mcp_server(fake):
     import asyncio
     from fllink import mcp_server
