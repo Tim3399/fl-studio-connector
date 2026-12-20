@@ -69,7 +69,7 @@ def arm(fl, path: Path, bars, fmt: str, stems: bool, overwrite: bool) -> dict:
 
 def collect(fl, timeout: float = 900) -> dict:
     """Wait for the armed render, cut the range and write the files. Returns what fl.export returns."""
-    from ..sdk import FLError, _safe, _write_audio
+    from ..sdk import FLError, _write_audio
     try:
         job = json.loads(_job_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
