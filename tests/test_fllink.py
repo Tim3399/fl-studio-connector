@@ -657,6 +657,7 @@ def test_sandbox_goes_through_the_connector(fake, serving, monkeypatch, capsys):
     from fllink import __version__
     assert state["version"] == __version__ and state["job"] is None and state["queue"] == 0
     assert state["done"] >= 2 and state["last"]["ok"] is True and state["last"]["seconds"] >= 0
+    assert state["batch"]["done"] == state["batch"]["total"] == 2          # two jobs in a row: one bar in Tap (Tim)
     start = connector.launcher()                                             # what its button opens
     assert start.parent == paths.session_dir() and "-m fllink connect" in start.read_text()
     if sys.platform != "win32":                                      # the Python-free way a sandbox uses

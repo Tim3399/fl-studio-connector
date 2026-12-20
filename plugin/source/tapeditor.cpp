@@ -791,6 +791,8 @@ private:
 	{
 		if (busySince <= 0)
 			return false;
+		if (busyHeld)
+			return true;
 		if (busyUntil > 0)
 			return t < busyUntil + 5.0;                            // a few seconds of grace for the last steps
 		return t - busySince < kBusyLimit;                         // no known end: never longer than this
@@ -822,7 +824,26 @@ private:
 		for (size_t k = 0; k < reason.size () && y + 62 + (k + 1) * 16 <= barTop; ++k)
 			dc->drawString (reason[k].c_str (), CRect (left, y + 62 + k * 16, right, y + 62 + (k + 1) * 16), kLeftText);
 		std::string left_;
-		if (busyUntil > 0)
+		if (batchTotal > 1)
+		{
+			// several tasks in a row (Tim): one bar over all of them, not a countdown per step
+			double step = busyUntil > 0 && !busyHeld ?
+			              std::clamp (1.0 - (busyUntil - t) / std::max (0.1, busyUntil - busySince), 0.0, 0.95) : 0.0;
+			double done = std::min ((double)batchTotal, batchDone + step);
+			left_ = format ("Task %d of %d", std::min (batchDone + 1, batchTotal), batchTotal);
+			if (done > 0.2)
+			{
+				double rest = (t - batchSince) / done * (batchTotal - done);
+				left_ += "  \xC2\xB7  about " + clock (rest + 0.999) + " left";
+			}
+			CRect track (left, barTop + 24, right, barTop + 30);
+			rounded (dc, track, 3, CColor (0, 0, 0, 60));
+			CRect bar = track;
+			bar.right = track.left + track.getWidth () * done / batchTotal;
+			if (bar.right > bar.left + 1)
+				rounded (dc, bar, 3, ink);
+		}
+		else if (busyUntil > 0)
 		{
 			double rest = std::max (0.0, busyUntil - t), total = std::max (0.1, busyUntil - busySince);
 			left_ = rest > 0 ? clock (rest + 0.999) + " left" : "almost done";
@@ -930,6 +951,10 @@ private:
 		lastError = err;
 		lastSeconds = number (last, "seconds", 0.0);
 		lastEnded = number (last, "ended", 0.0);
+		std::string batch = field (beat, "batch");
+		batchDone = (int)number (batch, "done", 0.0);
+		batchTotal = (int)number (batch, "total", 0.0);
+		batchSince = number (batch, "since", 0.0);
 		std::error_code ec;
 		launcherReady = std::filesystem::exists (launcherFile (), ec);
 
@@ -943,6 +968,16 @@ private:
 		busyKeys = field (busy, "keys") == "true";
 		busyReason = field (busy, "reason");
 		busyAsk = field (busy, "ask") == "true";
+		busyHeld = false;
+		if (!busy.empty () && batchSince > 0)
+			busyBatch = batchSince;
+		else if (busy.empty () && batchSince > 0 && busyBatch == batchSince && connectorUp && batchTotal > 1 &&
+		         (!jobPurpose.empty () || queue > 0))
+		{
+			busyHeld = true;                                       // the next task of the batch comes in a moment:
+			busySince = batchSince;                                // no flicker, the bar keeps counting all tasks
+			busyReason = jobPurpose.empty () ? "Starting the next task" : jobPurpose;
+		}
 		std::string slot = field (json, "slot");
 		slotKnown = !slot.empty ();
 		slotOk = field (slot, "ok") == "true";
@@ -989,6 +1024,9 @@ private:
 	double busySince = 0, busyUntil = 0;
 	bool busyKeys = false, busyAsk = false;    // busyAsk: FLLink waits for the user (blue card, "Your turn in FL")
 	std::string busyReason;
+	int batchDone = 0, batchTotal = 0;         // jobs that came in a row (connector.json "batch"): one bar for all
+	double batchSince = 0, busyBatch = 0;      // busyBatch: the batch in which a warning was shown
+	bool busyHeld = false;                     // between two jobs of that batch the warning stays up
 	CRect button, resetArea;
 	std::string summary, file;
 };

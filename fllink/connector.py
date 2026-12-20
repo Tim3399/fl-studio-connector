@@ -21,6 +21,7 @@ from .wake import sandboxed
 
 BEAT = 1.0                  # the connector writes its heartbeat this often
 STALE = 5.0                 # without a heartbeat for this long it counts as gone
+BATCH_GAP = 10.0            # jobs less than this apart count as one batch (one progress bar in FLLink Tap)
 
 
 _halt = threading.Event()   # ends every serve() loop; tests use it so no connector outlives its test
@@ -340,7 +341,9 @@ def serve(fl=None, once: bool = False) -> None:
     seen.parent.mkdir(parents=True, exist_ok=True)
 
     from . import __version__, tap
-    live: dict = {"job": None, "queue": 0, "last": None, "done": 0}  # what FLLink Tap shows about the jobs
+    live: dict = {"job": None, "queue": 0, "last": None, "done": 0,  # what FLLink Tap shows about the jobs
+                  "batch": None}       # jobs that came in a row: one progress bar for all of them (Tim)
+    ended = [0.0]
 
     def heartbeat():                                         # also during a long recording
         while not stop.is_set():
@@ -375,6 +378,8 @@ def serve(fl=None, once: bool = False) -> None:
                 except OSError:
                     pass
             live["queue"] = len(jobs)
+            if live["batch"] and not jobs and time.time() - ended[0] > BATCH_GAP:
+                live["batch"] = None
             for n, (_, path) in enumerate(sorted(jobs)):
                 box = path.parent.parent
                 try:
@@ -389,11 +394,16 @@ def serve(fl=None, once: bool = False) -> None:
                 tap.on_job_start(fl, started)                # new work after a quiet spell: show the window
                 live.update(job={"purpose": purpose, "source": source, "started": round(started, 1)},
                             queue=len(jobs) - n - 1)
+                batch = live["batch"] or {"since": round(started, 1), "done": 0, "total": 0}
+                batch["total"] = max(batch["total"], batch["done"] + 1 + live["queue"])
+                live["batch"] = batch
                 try:
                     text, ok = run(fl, env, code, purpose, source)
                 except Exception as e:                      # FL gone, port lost: report, keep serving
                     text, ok = f"{type(e).__name__}: {e}", False
                 tap.on_job_end()
+                ended[0] = time.time()
+                live["batch"]["done"] += 1
                 live.update(job=None, done=live["done"] + 1,
                             last={"purpose": purpose, "source": source, "ok": ok,
                                   "seconds": round(time.time() - started, 1), "ended": round(time.time(), 1),
