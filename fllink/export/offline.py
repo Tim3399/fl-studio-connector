@@ -75,7 +75,7 @@ def collect(fl, timeout: float = 900) -> dict:
     except (OSError, ValueError):
         raise FLError("No offline export is armed. Call fl.export(..., offline=True) first.") from None
     base = tap.folder() / f"take{job['take']}-track0"
-    with tap.busy(fl, "Ctrl+R drücken, dann Start (Dateiname egal): FLLink nimmt den Export auf", timeout, ask=True):
+    with tap.busy(fl, "Press Ctrl+R, then Start (any file name): FLLink records the export", timeout, ask=True):
         meta = _wait(base, timeout)
     if meta.get("overflow"):
         raise FLError("FLLink Tap lost audio during the render. Please export again.")
@@ -89,7 +89,7 @@ def collect(fl, timeout: float = 900) -> dict:
         g = gcd(audio.RATE, rate)
         x = resample_poly(x, audio.RATE // g, rate // g, axis=0)
     path, fmt, over = Path(job["path"]), job["format"], job["overwrite"]
-    where = "ganzer Song" if job["bars"] == "full" else f"Takt {job['bars'][0]}-{job['bars'][1]}"
+    where = "whole song" if job["bars"] == "full" else f"bars {job['bars'][0]}-{job['bars'][1]}"
     if not job["stems"]:
         files = {"Master": _write_audio(fl._clip(x[:, :2], f"Offline-Export, {where}"), path, fmt, over)}
     else:

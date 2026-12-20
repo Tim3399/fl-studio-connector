@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.25)
 # The VST 3 SDK (MIT since 3.8). Default: third_party/vst3sdk, fetched by fllink/plugin_build.py.
 set(vst3sdk_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/vst3sdk" CACHE PATH "VST 3 SDK")
 if(NOT EXISTS "${vst3sdk_SOURCE_DIR}/pluginterfaces")
-    message(FATAL_ERROR "VST 3 SDK fehlt unter ${vst3sdk_SOURCE_DIR}")
+    message(FATAL_ERROR "VST 3 SDK missing at ${vst3sdk_SOURCE_DIR}")
 endif()
 
 # One version for FLLink and the plug-in: read it from fllink/__init__.py.

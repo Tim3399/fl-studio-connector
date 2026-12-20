@@ -1,18 +1,18 @@
 // The window of FLLink Tap. One VSTGUI view drawn by hand, so it looks the same on macOS and Windows.
 //
-//  ● Verbunden mit FLLink                               FLLink Tap 0.6.0
-//  ▶ Spielt · Takt 17.3 · 124.00 BPM · 4/4 · 48.0 kHz · Puffer 512
+//  ● Connected to FLLink                                FLLink Tap 0.6.0
+//  ▶ Playing · Bar 17.3 · 124.00 BPM · 4/4 · 48.0 kHz · Buffer 512
 //  L ███████████████░░░░░░░░░|░░░░░                         -12.4 dB
 //  R ██████████████░░░░░░░░░░|░░░░░                         -13.0 dB
 //   -60      -36          -18        -6  0
-//  [ LUFS kurz | LUFS mom. | Peak max | Korrelation | Clips ]   click: reset peak and clips
-//  Auftrag · 1 wartend · 14 erledigt
+//  [ LUFS short | LUFS mom. | Peak max | Correlation | Clips ]   click: reset peak and clips
+//  Job · 1 waiting · 14 done
 //  ▶ Bass EQ  · 0:12                 (or ✓/▲ the last job with its duration)
-//  Letzte Aufnahme
-//  Takt 17-25 · 14.2 s · -14.3 LUFS · -1.0 dBTP
+//  Last recording
+//  Bars 17-25 · 14.2 s · -14.3 LUFS · -1.0 dBTP
 //  20261219-203011-004.wav
-//  ▲ Tap sitzt in Slot 7 von Master, nicht im letzten
-//  ● Connector läuft · 0.6.0                        [Connector starten]
+//  ▲ Tap is in slot 7 of Master, not the last
+//  ● Connector running · 0.6.0                      [Start connector]
 //
 // Layout and colors follow Apple's Human Interface Guidelines: system colors (dark), text contrast of at least 4.5:1,
 // 13 pt text with 11 pt as the smallest, 28 pt buttons, and every state shown by a shape and a word, not color alone.
@@ -22,7 +22,7 @@
 // "queue", "done" and the "last" job). Transport, meters and loudness come from the audio thread (TapState).
 //
 // While FLLink presses keys or records ("busy" in status.json, from tap.busy), an orange card covers the lower half:
-// "FLLink arbeitet", what it does and the time left. It never takes the keyboard focus.
+// "FLLink is working", what it does and the time left. It never takes the keyboard focus.
 //
 // When the connector does not run, a button opens <home>/FLLink/connect.command (macOS, opens in Terminal) or
 // connect.cmd (Windows), which FLLink writes; so the plug-in starts the connector without knowing any program path.
@@ -333,10 +333,10 @@ static std::string format (const char* fmt, ...)
 static std::string ago (double seconds)
 {
 	if (seconds < 60)
-		return "gerade eben";
+		return "just now";
 	if (seconds < 3600)
-		return format ("vor %d min", (int)(seconds / 60));
-	return format ("vor %d h", (int)(seconds / 3600));
+		return format ("%d min ago", (int)(seconds / 60));
+	return format ("%d h ago", (int)(seconds / 3600));
 }
 
 static std::string clock (double seconds)
@@ -400,15 +400,15 @@ public:
 		if (recording)
 		{
 			double rate = state->rate.load ();
-			headline = "Nimmt auf";
+			headline = "Recording";
 			if (rate > 0)
 				headline += "  " + clock (state->recFrames.load () / rate);
 			stateColor = Theme::red, shape = 1;
 		}
 		else if (connected)
-			headline = "Verbunden mit FLLink", stateColor = Theme::green, shape = 0;
+			headline = "Connected to FLLink", stateColor = Theme::green, shape = 0;
 		else
-			headline = "Bereit, FLLink nicht verbunden", stateColor = Theme::gray, shape = 2;
+			headline = "Ready, FLLink not connected", stateColor = Theme::gray, shape = 2;
 		symbol (dc, shape, stateColor, CRect (x0 + kMargin, y0 + 18, x0 + kMargin + 12, y0 + 30));
 		dc->setFont (kSystemFont, kBody, kBoldFace);
 		dc->setFontColor (Theme::label);
@@ -418,7 +418,7 @@ public:
 		dc->drawString ("FLLink Tap " FLLINK_VERSION_STR, CRect (right - 120, y0 + 14, right, y0 + 34), kRightText);
 
 		// transport, from FL's process context
-		std::string transport = state->playing.load () ? "\xE2\x96\xB6  Spielt" : "\xE2\x96\xA0  Gestoppt";
+		std::string transport = state->playing.load () ? "\xE2\x96\xB6  Playing" : "\xE2\x96\xA0  Stopped";
 		double ppq = state->ppq.load (), bar0 = state->barStart.load (), tempo = state->tempo.load ();
 		int num = state->sigNum.load (), den = state->sigDen.load ();
 		std::string position;
@@ -428,7 +428,7 @@ public:
 			double start = bar0 >= 0 ? bar0 : std::floor (ppq / barLen) * barLen;
 			int bar = (int)std::floor (start / barLen + 1e-6) + 1;
 			int beat = (int)std::floor ((ppq - start) / beatLen + 1e-6) + 1;
-			position = format ("Takt %d.%d", bar, std::clamp (beat, 1, num));
+			position = format ("Bar %d.%d", bar, std::clamp (beat, 1, num));
 		}
 		std::vector<std::string> parts {transport};
 		if (!position.empty ())
@@ -441,7 +441,7 @@ public:
 		if (rate > 0)
 			parts.push_back (format ("%.1f kHz", rate / 1000.0));
 		if (state->maxBlock.load () > 0)
-			parts.push_back (format ("Puffer %d", state->maxBlock.load ()));
+			parts.push_back (format ("Buffer %d", state->maxBlock.load ()));
 		dc->setFont (kSystemFont, kSmall);
 		dc->setFontColor (Theme::secondary);
 		dc->drawString (join (parts).c_str (), CRect (x0 + kMargin, y0 + 38, right, y0 + 54), kLeftText);
@@ -492,11 +492,11 @@ public:
 		int clips = state->clips.load ();
 		struct Cell { const char* label; std::string value; CColor color; };
 		Cell cells[] = {
-		    {"LUFS kurz", shortTerm > -70 ? format ("%.1f", shortTerm) : "\xE2\x80\x93", Theme::label},
+		    {"LUFS short", shortTerm > -70 ? format ("%.1f", shortTerm) : "\xE2\x80\x93", Theme::label},
 		    {"LUFS mom.", momentary > -70 ? format ("%.1f", momentary) : "\xE2\x80\x93", Theme::label},
 		    {"Peak max", maxPeak > -60 ? format ("%.1f dB", maxPeak) : "\xE2\x80\x93",
 		     maxPeak >= 0 ? Theme::red : Theme::label},
-		    {"Korrelation", correlation <= 1.5 ? format ("%+.2f", correlation) : "\xE2\x80\x93",
+		    {"Correlation", correlation <= 1.5 ? format ("%+.2f", correlation) : "\xE2\x80\x93",
 		     correlation < 0 ? Theme::orange : Theme::label},
 		    {"Clips", clips ? format ("\xE2\x96\xB2 %d", clips) : "0", clips ? Theme::red : Theme::label},
 		};
@@ -519,11 +519,11 @@ public:
 		CCoord y = y0 + 182;
 		dc->setFont (kSystemFont, kSmall);
 		dc->setFontColor (Theme::secondary);
-		std::string jobHead = "Auftrag";
+		std::string jobHead = "Job";
 		if (queue > 0)
-			jobHead += format ("  \xC2\xB7  %d wartend", queue);
+			jobHead += format ("  \xC2\xB7  %d waiting", queue);
 		if (jobsDone > 0)
-			jobHead += format ("  \xC2\xB7  %d erledigt", jobsDone);
+			jobHead += format ("  \xC2\xB7  %d done", jobsDone);
 		dc->drawString (jobHead.c_str (), CRect (x0 + kMargin, y, right, y + 14), kLeftText);
 		std::string jobLine;
 		CColor jobColor = Theme::label;
@@ -535,18 +535,18 @@ public:
 		}
 		else if (connectorUp && jobStarted > 0)
 		{
-			jobLine = format ("L\xC3\xA4uft  \xC2\xB7  %s", clock (t - jobStarted).c_str ());
+			jobLine = format ("Running  \xC2\xB7  %s", clock (t - jobStarted).c_str ());
 			jobShape = 3, jobColor = Theme::blue;
 		}
 		else if (lastEnded > 0)
 		{
-			std::string what = lastPurpose.empty () ? std::string ("Skript") : lastPurpose;
-			jobLine = (lastOk ? std::string () : std::string ("Fehler: ")) + what + format ("  \xC2\xB7  %.1f s  \xC2\xB7  ", lastSeconds) + ago (t - lastEnded);
+			std::string what = lastPurpose.empty () ? std::string ("Script") : lastPurpose;
+			jobLine = (lastOk ? std::string () : std::string ("Error: ")) + what + format ("  \xC2\xB7  %.1f s  \xC2\xB7  ", lastSeconds) + ago (t - lastEnded);
 			jobShape = lastOk ? 4 : 5;
 			jobColor = lastOk ? Theme::green : Theme::red;
 		}
 		else
-			jobLine = "noch keiner";
+			jobLine = "none yet";
 		CCoord tx = x0 + kMargin;
 		if (jobShape >= 0)
 		{
@@ -561,16 +561,16 @@ public:
 		y = y0 + 230;
 		dc->setFont (kSystemFont, kSmall);
 		dc->setFontColor (Theme::secondary);
-		dc->drawString ("Letzte Aufnahme", CRect (x0 + kMargin, y, right, y + 14), kLeftText);
+		dc->drawString ("Last recording", CRect (x0 + kMargin, y, right, y + 14), kLeftText);
 		std::string line1 = summary, line2 = file;
 		if (line1.empty ())
 		{
 			long long frames = state->takeFrames.load ();
 			double takeRate = state->takeRate.load ();
-			line1 = frames > 0 && takeRate > 0 ? format ("%.1f s aufgenommen", frames / takeRate) : "noch keine";
+			line1 = frames > 0 && takeRate > 0 ? format ("%.1f s recorded", frames / takeRate) : "none yet";
 		}
 		dc->setFont (kSystemFont, kBody);
-		dc->setFontColor (summary.empty () && line1 == "noch keine" ? Theme::secondary : Theme::label);
+		dc->setFontColor (summary.empty () && line1 == "none yet" ? Theme::secondary : Theme::label);
 		fit (dc, line1, CRect (x0 + kMargin, y + 16, right, y + 34));
 		dc->setFont (kSystemFont, kSmall);
 		dc->setFontColor (Theme::secondary);
@@ -583,10 +583,10 @@ public:
 			symbol (dc, 5, Theme::orange, CRect (x0 + kMargin, y + 2, x0 + kMargin + 12, y + 14));
 			dc->setFont (kSystemFont, kBody);
 			dc->setFontColor (Theme::orange);
-			std::string where = slotWhere.empty () ? std::string ("dieser Spur") : slotWhere;
-			std::string msg = slotVisual > 0 ? format ("Tap sitzt in Slot %d von %s, nicht im letzten", slotVisual,
+			std::string where = slotWhere.empty () ? std::string ("this track") : slotWhere;
+			std::string msg = slotVisual > 0 ? format ("Tap is in slot %d of %s, not the last", slotVisual,
 			                                           where.c_str ())
-			                                 : "Tap nicht im letzten Slot von " + where;
+			                                 : "Tap not in the last slot of " + where;
 			fit (dc, msg, CRect (x0 + kMargin + 20, y - 2, right, y + 18));
 		}
 		else if (slotKnown)
@@ -594,7 +594,7 @@ public:
 			symbol (dc, 4, Theme::green, CRect (x0 + kMargin, y + 2, x0 + kMargin + 12, y + 14));
 			dc->setFont (kSystemFont, kBody);
 			dc->setFontColor (Theme::secondary);
-			std::string msg = "Im letzten Slot" + (slotWhere.empty () ? std::string () : " von " + slotWhere);
+			std::string msg = "In the last slot" + (slotWhere.empty () ? std::string () : " of " + slotWhere);
 			fit (dc, msg, CRect (x0 + kMargin + 20, y - 2, right, y + 18));
 		}
 
@@ -614,8 +614,8 @@ public:
 		CCoord rowTop = y0 + kHeight - 39, rowBottom = rowTop + kButtonHeight;
 		symbol (dc, connectorUp ? 0 : starting ? 3 : 2, connectorUp ? Theme::green : starting ? Theme::yellow : Theme::gray,
 		        CRect (x0 + kMargin, rowTop + 8, x0 + kMargin + 12, rowTop + 20));
-		std::string label = connectorUp ? "Connector l\xC3\xA4uft" : starting ? "Connector startet \xE2\x80\xA6"
-		                                                                       : "Connector aus";
+		std::string label = connectorUp ? "Connector running" : starting ? "Connector starting \xE2\x80\xA6"
+		                                                                       : "Connector off";
 		if (connectorUp && !connectorVersion.empty ())
 			label += "  \xC2\xB7  " + connectorVersion;
 		dc->setFont (kSystemFont, kBody);
@@ -630,13 +630,13 @@ public:
 				rounded (dc, button, 6, hover ? CColor (40, 160, 255) : Theme::blue);
 				dc->setFont (kSystemFont, kBody, kBoldFace);
 				dc->setFontColor (Theme::label);
-				dc->drawString ("Connector starten", button, kCenterText);
+				dc->drawString ("Start connector", button, kCenterText);
 			}
 			else
 			{
 				dc->setFont (kSystemFont, kBody);
 				dc->setFontColor (Theme::secondary);
-				dc->drawString ("fllink install ausf\xC3\xBChren", CRect (right - 200, rowTop, right, rowBottom),
+				dc->drawString ("Run fllink install", CRect (right - 200, rowTop, right, rowBottom),
 				                kRightText);
 			}
 		}
@@ -698,10 +698,10 @@ private:
 		dc->drawRect (CRect (left + 12.5, y + 20, left + 15.5, y + 23), kDrawFilled);
 		dc->setFont (kSystemFont, 22, kBoldFace);
 		dc->setFontColor (ink);
-		dc->drawString (busyAsk ? "Bitte in FL" : "FLLink arbeitet", CRect (left + 40, y - 2, right, y + 28), kLeftText);
+		dc->drawString (busyAsk ? "Your turn in FL" : "FLLink is working", CRect (left + 40, y - 2, right, y + 28), kLeftText);
 		dc->setFont (kSystemFont, 15, kBoldFace);
-		dc->drawString (busyAsk ? "FLLink wartet auf diesen Schritt" :
-		                busyKeys ? "Maus und Tastatur nicht benutzen" : "FL bitte nicht bedienen",
+		dc->drawString (busyAsk ? "FLLink is waiting for this step" :
+		                busyKeys ? "Do not use mouse and keyboard" : "Please do not use FL",
 		                CRect (left, y + 36, right, y + 56), kLeftText);
 		dc->setFont (kSystemFont, kBody);
 		fit (dc, busyReason, CRect (left, y + 62, right, y + 80));
@@ -710,7 +710,7 @@ private:
 		if (busyUntil > 0)
 		{
 			double rest = std::max (0.0, busyUntil - t), total = std::max (0.1, busyUntil - busySince);
-			left_ = rest > 0 ? "noch " + clock (rest + 0.999) : "gleich fertig";
+			left_ = rest > 0 ? clock (rest + 0.999) + " left" : "almost done";
 			CRect track (left, barTop + 24, right, barTop + 30);
 			rounded (dc, track, 3, CColor (0, 0, 0, 60));
 			CRect done = track;
@@ -719,7 +719,7 @@ private:
 				rounded (dc, done, 3, ink);
 		}
 		else
-			left_ = "seit " + clock (t - busySince);
+			left_ = "for " + clock (t - busySince);
 		dc->setFont (mono, 17, kBoldFace);
 		dc->setFontColor (ink);
 		dc->drawString (left_.c_str (), CRect (left, barTop, right, barTop + 22), kLeftText);
@@ -864,7 +864,7 @@ private:
 	int slotVisual = 0;
 	std::string slotWhere;
 	double busySince = 0, busyUntil = 0;
-	bool busyKeys = false, busyAsk = false;    // busyAsk: FLLink waits for the user (blue card, "Bitte in FL")
+	bool busyKeys = false, busyAsk = false;    // busyAsk: FLLink waits for the user (blue card, "Your turn in FL")
 	std::string busyReason;
 	CRect button, resetArea;
 	std::string summary, file;

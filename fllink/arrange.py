@@ -11,9 +11,10 @@ from . import hotkey
 from .bridge import FLError
 from .platforms import current as platform
 
-COLORS = {"rot": 0xE5484D, "orange": 0xF2802B, "gelb": 0xF5D90A, "grün": 0x46A758, "türkis": 0x12A594, "blau": 0x3E7BFA,
-          "lila": 0x8E4EC6, "pink": 0xE93D82, "braun": 0xA07553, "grau": 0x7E868C, "weiß": 0xF0F0F0, "schwarz": 0x1C1C1C}
-COLORS |= dict(zip(("red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "brown", "gray", "white", "black"),
+COLORS = {"red": 0xE5484D, "orange": 0xF2802B, "yellow": 0xF5D90A, "green": 0x46A758, "teal": 0x12A594, "blue": 0x3E7BFA,
+          "purple": 0x8E4EC6, "pink": 0xE93D82, "brown": 0xA07553, "gray": 0x7E868C, "white": 0xF0F0F0, "black": 0x1C1C1C}
+# German names keep working for scripts written against FLLink 0.5
+COLORS |= dict(zip(("rot", "orange", "gelb", "grün", "türkis", "blau", "lila", "pink", "braun", "grau", "weiß", "schwarz"),
                    list(COLORS.values())))
 _PITCH = {"c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11, "h": 11}
 
@@ -27,7 +28,7 @@ def color(value) -> int:
             return COLORS[value.lower()]
         if re.fullmatch(r"#?[0-9a-fA-F]{6}", value):
             return int(value.lstrip("#"), 16)
-    raise ValueError(f"Farbe {value!r}: '#RRGGBB', (r, g, b) oder ein Name aus {sorted(COLORS)}")
+    raise ValueError(f"Color {value!r}: '#RRGGBB', (r, g, b) or a name from {sorted(COLORS)}")
 
 
 def pitch(value: int | str) -> int:
@@ -35,10 +36,10 @@ def pitch(value: int | str) -> int:
     if isinstance(value, str):
         m = re.fullmatch(r"([a-hA-H])([#b]*)(\d+)", value.strip())
         if not m:
-            raise ValueError(f"Note {value!r}: erwartet zum Beispiel 'C5', 'F#4' oder eine MIDI-Nummer")
+            raise ValueError(f"Note {value!r}: expected for example 'C5', 'F#4' or a MIDI number")
         value = _PITCH[m[1].lower()] + m[2].count("#") - m[2].count("b") + 12 * int(m[3])
     if not 0 <= value <= 131:
-        raise ValueError(f"Tonhöhe {value} liegt außerhalb von 0 bis 131")
+        raise ValueError(f"Pitch {value} is outside 0 to 131")
     return int(value)
 
 
@@ -48,7 +49,7 @@ def note(row) -> dict:
         row = dict(zip(("pitch", "start", "length", "velocity"), row))
     row = {**row, "pitch": pitch(row["pitch"])}
     if row["start"] < 0 or row["length"] <= 0 or not 0 <= row.get("velocity", 0.8) <= 1:
-        raise ValueError(f"Note {row}: start >= 0, length > 0 und velocity 0..1")
+        raise ValueError(f"Note {row}: start >= 0, length > 0 and velocity 0..1")
     return row
 
 
@@ -85,7 +86,7 @@ class Channel(Labelled):
 
 
 class PlaylistTrack(Labelled):
-    module, kind = "playlist", "Playlist-Spur"
+    module, kind = "playlist", "Playlist track"
 
     def mute(self, on: bool = True):
         self.fl.bridge.call("playlist.muteTrack", self.index, int(on))
@@ -187,7 +188,7 @@ def run_notes_script(fl, request: dict, prompt: bool = True) -> dict:
     state = None
     # The shortcut repeats the LAST script, so it is only safe after ours ran in this FL session.
     if armed.is_file() and armed.read_text(encoding="utf-8") == session:
-        with fl.busy("Noten werden geschrieben (Strg+Alt+Y)", seconds=4, keys=True):
+        with fl.busy("Writing notes (Ctrl+Alt+Y)", seconds=4, keys=True):
             if fl.run_last_script():
                 state = wait(4)
     if state is None and prompt:
@@ -202,7 +203,7 @@ def run_notes_script(fl, request: dict, prompt: bool = True) -> dict:
                 pass
         raise FLError("The piano-roll script FLLinkNotes did not run, nothing was changed. Ask the user to start it "
                       "once: Piano roll > tools menu > Scripts > FLLinkNotes. fl.piano_roll_status() shows the state. "
-                      "(Das Piano-Roll-Skript wurde nicht ausgeführt, es wurde nichts geändert.)")
+                      "(The piano roll script did not run; nothing was changed.)")
     if state.get("error"):
         raise FLError("Piano roll script FLLinkNotes: " + state["error"])
     return state
@@ -238,7 +239,7 @@ class ProjectCommands:
         from . import tap
         old, self.notes_timeout = self.notes_timeout, timeout or self.notes_timeout
         try:                                     # FLLink Tap shows the user what to do and that FLLink waits
-            with tap.busy(self, "Piano Roll öffnen > Werkzeug-Menü > Scripts > FLLinkNotes (einmal pro FL-Sitzung)",
+            with tap.busy(self, "Open the Piano roll > tools menu > Scripts > FLLinkNotes (once per FL session)",
                           self.notes_timeout, ask=True):
                 run_notes_script(self, {})
         finally:
@@ -260,7 +261,7 @@ class ProjectCommands:
         else:
             hits = [r for r in rows if r[1].lower() == ref.lower()] or [r for r in rows if ref.lower() in r[1].lower()]
         if len(hits) != 1:
-            raise ValueError(f"{cls.kind} {ref!r} ist {'mehrdeutig' if hits else 'unbekannt'}: {[r[:2] for r in (hits or rows)][:40]}")
+            raise ValueError(f"{cls.kind} {ref!r} is {'ambiguous' if hits else 'unknown'}: {[r[:2] for r in (hits or rows)][:40]}")
         return cls(self, hits[0][0], hits[0][1])
 
     def channel(self, ref) -> Channel:
@@ -283,7 +284,7 @@ class ProjectCommands:
 
     def _ticks(self, bar: float) -> int:
         if bar < 1:
-            raise ValueError("Takte zählen ab 1")
+            raise ValueError("Bars count from 1")
         return round((bar - 1) * self.info()["ppb"])
 
     def marker(self, bar: float, name: str) -> None:
@@ -296,7 +297,7 @@ class ProjectCommands:
         if bars:
             a, b = self._ticks(bars[0]), self._ticks(bars[1])
             if b <= a:
-                raise ValueError("bars=(Start, Ende) mit Start < Ende")
+                raise ValueError("bars=(start, end) with start < end")
             self.bridge.call("arrangement.selectionSet", a, b, False, True, False)
 
     def play(self, bar: float | None = None) -> None:

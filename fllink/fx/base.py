@@ -43,11 +43,11 @@ class Effect:
         self.problems: dict[str, str] = {}
 
     def __repr__(self):
-        text = f"<{self.plugin} auf {self.track.name!r}, Slot {self.slot}{', neu' if self.added else ''}>"
+        text = f"<{self.plugin} on {self.track.name!r}, slot {self.slot}{', new' if self.added else ''}>"
         if self.report:
-            text += f" eingestellt: {self.report}"
+            text += f" set: {self.report}"
         if self.problems:
-            text += f" NICHT EINGESTELLT: {self.problems}"
+            text += f" NOT SET: {self.problems}"
         return text
 
     def names(self) -> list[str]:
@@ -74,7 +74,7 @@ class Effect:
         if len(near) == 1:
             return near[0][0]
         raise ValueError(f"Parameter {name!r} in {self.plugin} " +
-                         (f"ist mehrdeutig: {[n for _, n in near][:20]}" if near else "gibt es nicht. params() zeigt alle."))
+                         (f"is ambiguous: {[n for _, n in near][:20]}" if near else "does not exist. params() lists all."))
 
     def _read(self, i: int) -> dict:
         _, name, value, display = self.fl.bridge.call("link.param", i, self.track.index, self.slot)
@@ -93,7 +93,7 @@ class Effect:
         i = self._index(name)
         if not isinstance(value, str):
             if not 0 <= value <= 1:
-                raise ValueError(f"Rohwerte liegen zwischen 0 und 1. Echte Einheiten als Text: set({name!r}, '{value} dB')")
+                raise ValueError(f"Raw values are between 0 and 1. Real units as text: set({name!r}, '{value} dB')")
             return self._write(i, value)
         before = self._read(i)
         try:
@@ -140,7 +140,7 @@ class Effect:
                 mid = hits[0] if target else run[len(run) // 2]
                 return finish(xs[mid], texts[mid])
         if target is None:
-            raise ValueError(f"Keine Einstellung heißt {wanted!r}. Gesehen: {list(dict.fromkeys(texts))[:40]}")
+            raise ValueError(f"No setting is called {wanted!r}. Seen: {list(dict.fromkeys(texts))[:40]}")
 
         def numbers(xs, texts):
             out = []
@@ -152,11 +152,11 @@ class Effect:
 
         points, goal = numbers(xs, texts), target[0]
         if len({p[1] for p in points}) < 2:
-            raise ValueError(f"{self.plugin} zeigt diesen Wert nicht in {target[1] or 'Zahlen'} an, sondern als "
-                             f"{texts[0]!r} bis {texts[-1]!r}. Rohwert 0..1 setzen und nach Messung oder Gehör nachstellen.")
+            raise ValueError(f"{self.plugin} does not show this value in {target[1] or 'numbers'} but as "
+                             f"{texts[0]!r} to {texts[-1]!r}. Set the raw value 0..1 and adjust by measuring or listening.")
         low, high = min(p[1] for p in points), max(p[1] for p in points)
         if not low <= goal <= high:
-            raise ValueError(f"{wanted} liegt außerhalb von {low:g} bis {high:g}.")
+            raise ValueError(f"{wanted} is outside {low:g} to {high:g}.")
         inner, rounds = (15, 4) if fast else (1, 14)
         best = min(points, key=lambda p: abs(p[1] - goal))
         for _ in range(rounds):

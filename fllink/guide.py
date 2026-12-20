@@ -33,7 +33,7 @@ this AGENTS.md (its .fllink folder is your mailbox; your sandbox may always writ
   MCP clients: the tool run_python(purpose, code) does the same.
 Every answer starts with "[FL project: <file> · id <FLLink Tap's project id> · unsaved changes]": check it is the
 project you meant before you change anything; if it changed, fl.scan() again. The script gets `fl` (connected), `measure(clip)`, `difference(stats_a, stats_b)`, `np` and `knowledge(query)`:
-bundled mixing and mastering articles, print(knowledge("")) lists them, print(knowledge("kick und bass")) searches. It prints its own output,
+bundled mixing and mastering articles, print(knowledge("")) lists them, print(knowledge("kick and bass")) searches. It prints its own output,
 the value of the last expression, and every recording with its measurements and WAV path.
 
 fl.scan()                         all used mixer tracks: level, pan, eq, fx, channels, sends
@@ -60,7 +60,7 @@ t.send("Reverb Bus", 0.8)         routing; 0.8 is 0 dB
 
 Effects with real units. All are optional arguments; each call also takes preset=, mix=0..1 and new=True.
 They reuse the track's last instance of that plugin, so call again to adjust it. Read the returned text:
-"NICHT EINGESTELLT" lists what FL did not accept.
+"NOT SET" lists what FL did not accept.
 t.parametric_eq([{"type": "high pass", "freq": 80, "order": 4}, {"freq": 300, "gain": -3, "q": 1.4},
                  {"type": "high shelf", "freq": 10000, "gain": 2}])    7 bands; {"band": 2, "gain": -2} edits one
                  THE EQ to use: Fruity Parametric EQ 2 as an insert effect. Reuses the track's EQ 2, else loads one.

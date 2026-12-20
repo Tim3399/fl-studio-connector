@@ -35,7 +35,7 @@ class MidiPort:
         self.handle = ctypes.c_void_p()
         code = self.mm.midiOutOpen(ctypes.byref(self.handle), names.index(self.name), None, None, 0)
         if code:
-            raise RuntimeError(f"MIDI-Port '{self.name}' lässt sich nicht öffnen (winmm-Code {code}).")
+            raise RuntimeError(f"MIDI port '{self.name}' cannot be opened (winmm code {code}).")
 
     def send(self, status: int, control: int, value: int) -> None:
         self.mm.midiOutShortMsg(self.handle, status | control << 8 | value << 16)
@@ -157,8 +157,8 @@ def copy_as_admin(source: Path, target: Path) -> bool:
           "exit $p.ExitCode")
     code = subprocess.run(["powershell", "-NoProfile", "-Command", ps]).returncode
     if code >= 8 or not (target / "Contents").is_dir():    # robocopy: 0-7 is success
-        raise PermissionError(f"Kopieren nach {target} fehlgeschlagen (robocopy {code}). Als Administrator "
-                              "ausführen oder FLLINK_VST3_DIR auf einen Ordner setzen, den FL als VST3 durchsucht.")
+        raise PermissionError(f"Copying to {target} failed (robocopy {code}). Run as administrator "
+                              "or set FLLINK_VST3_DIR to a folder that FL scans for VST3.")
     return True
 
 

@@ -37,7 +37,7 @@ def find(name: str, root: Path | None = None) -> Path:
     if name.lower().endswith(".fst"):
         p = Path(name)
         if not p.is_file():
-            raise ValueError(f"Preset-Datei nicht gefunden: {name}")
+            raise ValueError(f"Preset file not found: {name}")
         return p.resolve()
     db = effects(root)
     key = name.lower().strip()
@@ -52,8 +52,8 @@ def find(name: str, root: Path | None = None) -> Path:
             p = paths.plugin_db() / "Installed" / "Effects" / kind / f"{name.strip()}.fst"
             if os.path.lexists(p):
                 return p
-    raise ValueError(f"Effekt '{name}' ist " + (f"mehrdeutig: {near[:12]}" if near else
-                     "nicht in FLs Plugin-Datenbank. Im Plugin Manager scannen oder fl.plugins('suchwort') nutzen."))
+    raise ValueError(f"Effect '{name}' is " + (f"ambiguous: {near[:12]}" if near else
+                     "not in FL's plug-in database. Scan in the Plugin Manager or use fl.plugins('search')."))
 
 
 def fl_root(midi_file: str | None) -> Path | None:
@@ -87,20 +87,20 @@ def find_preset(plugin: str, preset: str, midi_file: str | None) -> Path:
     near = [n for n in found if preset.lower().strip() in n.lower()]
     if len(near) == 1:
         return found[near[0]]
-    raise ValueError(f"Preset {preset!r} für {plugin}: " + (f"mehrdeutig {near[:20]}" if near else
-                     f"nicht gefunden. Vorhanden: {list(found)[:40]}"))
+    raise ValueError(f"Preset {preset!r} for {plugin}: " + (f"ambiguous {near[:20]}" if near else
+                     f"not found. Available: {list(found)[:40]}"))
 
 
 def relative_to_fl(preset: Path, midi_file: str | None) -> str:
     """launchAudioEditor only takes a path relative to <FL Studio>/Data/System."""
     root = fl_root(midi_file)
     if root is None:
-        raise ValueError("FLs Installationsordner ist unbekannt. Umgebungsvariable FLLINK_FL_DIR setzen.")
+        raise ValueError("FL's installation folder is unknown. Set the environment variable FLLINK_FL_DIR.")
     system = root / "Data" / "System"
     if preset.drive.lower() != system.drive.lower():
         stage = Path(tempfile.gettempdir()) / "fllink"
         if stage.drive.lower() != system.drive.lower():
-            raise ValueError("Das Preset liegt auf einem anderen Laufwerk als FL Studio.")
+            raise ValueError("The preset is on another drive than FL Studio.")
         stage.mkdir(exist_ok=True)
         preset = Path(shutil.copy(preset, stage))
     return os.path.relpath(preset, system)

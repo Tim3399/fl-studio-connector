@@ -20,7 +20,7 @@ def install() -> Path:
         files.append((target, name, source.replace("@@BASE@@", base).replace("@@OWN@@", target.as_posix())))
     try:
         if not paths.user_data().is_dir():
-            raise SystemExit(f"FLs Datenordner fehlt: {paths.user_data()}. FL einmal starten oder FLLINK_USER_DATA setzen.")
+            raise SystemExit(f"FL's data folder is missing: {paths.user_data()}. Start FL once or set FLLINK_USER_DATA.")
         for target, name, text in files:
             target.mkdir(parents=True, exist_ok=True)
             (target / name).write_text(text, encoding="utf-8")
@@ -31,8 +31,8 @@ def install() -> Path:
             rel = target.relative_to(paths.user_data() / "FL Studio" / "Settings")
             (stage / rel).mkdir(parents=True, exist_ok=True)
             (stage / rel / name).write_text(text, encoding="utf-8")
-        print(f"Kein Zugriff auf {paths.user_data()}. Bitte den Inhalt von {stage} nach "
-              f"{paths.user_data() / 'FL Studio' / 'Settings'} kopieren (Finder: Ordner zusammenführen).")
+        print(f"No access to {paths.user_data()}. Copy the contents of {stage} to "
+              f"{paths.user_data() / 'FL Studio' / 'Settings'} (Finder: merge the folders).")
         return stage / "Hardware" / "FLLink" / "device_FLLink.py"
 
 
@@ -48,7 +48,7 @@ def learn(fl: FL, first_track: int, only: list[str] | None = None) -> Path:
         try:
             fx = fl.track(first_track + n // 8).add(spec.plugin)
         except Exception as e:
-            print(f"FEHLT   {kind}: {e}")
+            print(f"MISSING {kind}: {e}")
             report[kind] = {"plugin": spec.plugin, "error": str(e)}
             continue
         n += 1
@@ -61,9 +61,9 @@ def learn(fl: FL, first_track: int, only: list[str] | None = None) -> Path:
             fx._write(i, start)
         fx.bypass()
         missing = [k for k, v in found.items() if v is None]
-        print(f"{'OK     ' if not missing else 'LÜCKE  '} {kind}: {len(names)} Parameter" + (f", nicht zugeordnet: {missing}" if missing else ""))
+        print(f"{'OK     ' if not missing else 'GAP    '} {kind}: {len(names)} parameters" + (f", not matched: {missing}" if missing else ""))
         report[kind] = {"plugin": spec.plugin, "found": found, "values": values}
-    path = paths.session_dir() / ("plugins-learned.json" if only else "effekte.json")
+    path = paths.session_dir() / ("plugins-learned.json" if only else "effects.json")
     path.write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
     return path
 
@@ -78,17 +78,17 @@ def doctor(fl: FL) -> None:
             print(f"OK      {name}: {fn()}")
             return True
         except Exception as e:
-            print(f"FEHLER  {name}: {e}")
+            print(f"ERROR   {name}: {e}")
             return False
 
-    step("Effekte in der Plugin-Datenbank", lambda: len(plugindb.effects()))
+    step("Effects in the plug-in database", lambda: len(plugindb.effects()))
     have = {n.lower() for n in plugindb.effects()}
     missing = [s.plugin for s in effects.SPECS.values() if s.plugin.lower() not in have]
-    print(f"{'FEHLT ' if missing else 'OK    '}  FL-Effekte für die Befehle: {missing or 'alle da'}")
-    if step("Verbindung zu FL", lambda: {k: fl.info()[k] for k in ("api", "tempo", "song_bars")}):
-        step("Mixer lesen", lambda: [t["name"] for t in fl.scan()])
-        step("FLLink Tap im Master", lambda: (lambda r: r["note"] if r["ok"] else _fail(r["note"]))(fl.ensure_tap()))
-        step("2 Takte aufnehmen", lambda: fl.listen(bars=(1, 3), hear=False).stats)
+    print(f"{'MISSING' if missing else 'OK     '} FL effects for the commands: {missing or 'all there'}")
+    if step("Connection to FL", lambda: {k: fl.info()[k] for k in ("api", "tempo", "song_bars")}):
+        step("Read the mixer", lambda: [t["name"] for t in fl.scan()])
+        step("FLLink Tap on the master", lambda: (lambda r: r["note"] if r["ok"] else _fail(r["note"]))(fl.ensure_tap()))
+        step("Record 2 bars", lambda: fl.listen(bars=(1, 3), hear=False).stats)
 
 
 def _utf8_output() -> None:
@@ -110,30 +110,30 @@ def main(argv: list[str] | None = None) -> None:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("install", help="FL-Skript einrichten")
     sub.add_parser("mcp", help="optional MCP server (stdio) for apps without a shell; prefer `fllink exec`")
-    s = sub.add_parser("install-plugin", help="Plugin FLLink Tap bauen und installieren")
+    s = sub.add_parser("install-plugin", help="build and install the plug-in FLLink Tap")
     s.add_argument("--rebuild", action="store_true")
-    s.add_argument("--bundle", help="fertiges FLLinkTap.vst3 installieren, z. B. aus dem Release-Paket")
-    sub.add_parser("doctor", help="Verbindung, Plugins und Aufnahme prüfen")
-    s = sub.add_parser("log", help="Änderungslog des offenen Projekts zeigen")
-    s.add_argument("--json", action="store_true", help="roh, eine Zeile pro Schritt")
-    s = sub.add_parser("check", help="Startcheck: FLLink Tap in den letzten Slot des Masters setzen")
+    s.add_argument("--bundle", help="install a built FLLinkTap.vst3, e.g. from the release package")
+    sub.add_parser("doctor", help="check the connection, plug-ins and recording")
+    s = sub.add_parser("log", help="show the change log of the open project")
+    s.add_argument("--json", action="store_true", help="raw, one line per step")
+    s = sub.add_parser("check", help="start check: put FLLink Tap into the master's last slot")
     s.add_argument("track", nargs="?", default="0")
     s = sub.add_parser("tap-window", help="FLLink Tap's window: open it now, or switch opening it on job start")
     s.add_argument("auto", nargs="?", choices=["on", "off"], help="open the window when a job starts (default on)")
     sub.add_parser("scan", help="Mixer anzeigen")
     sub.add_parser("api", help="list every function FL's script modules offer in this FL version (writes ~/FLLink/fl_api.json)")
-    s = sub.add_parser("learn", help="Alle Effekte einmal laden und ihre Parameter notieren (nur in einem leeren Projekt)")
-    s.add_argument("--track", type=int, default=20, help="erste freie Mixer-Spur")
+    s = sub.add_parser("learn", help="load every effect once and note its parameters (in an empty project only)")
+    s.add_argument("--track", type=int, default=20, help="first free mixer track")
     s.add_argument("--plugin", action="append", help="learn only this plug-in (repeatable), e.g. --plugin Pitcher")
-    s = sub.add_parser("plugins", help="Effekte suchen"); s.add_argument("search", nargs="?", default="")
-    s = sub.add_parser("listen", help="Aufnehmen und messen")
-    s.add_argument("bars", nargs="?", default="full", help="z. B. 17-25, sonst ganzer Song"); s.add_argument("--solo")
-    s = sub.add_parser("multitrack", help="Master und Einzelspuren aufnehmen und vergleichen")
-    s.add_argument("bars", help="z. B. 17-25"); s.add_argument("--folder", help="Ordner mit FLs Split-mixer-tracks-Export")
-    s = sub.add_parser("notes", help="Noten eines Bereichs zeigen")
-    s.add_argument("bars", nargs="?", default="full"); s.add_argument("--file", help=".flp oder .mid; sonst das offene Projekt")
-    s = sub.add_parser("run", help="Python-Datei mit `fl` ausführen"); s.add_argument("file")
-    s = sub.add_parser("restore", help="Snapshot laden"); s.add_argument("name", nargs="?", default="start")
+    s = sub.add_parser("plugins", help="search effects"); s.add_argument("search", nargs="?", default="")
+    s = sub.add_parser("listen", help="record and measure")
+    s.add_argument("bars", nargs="?", default="full", help="e.g. 17-25, else the whole song"); s.add_argument("--solo")
+    s = sub.add_parser("multitrack", help="record and compare the master and single tracks")
+    s.add_argument("bars", help="e.g. 17-25"); s.add_argument("--folder", help="folder with FL's split mixer tracks export")
+    s = sub.add_parser("notes", help="show the notes of a range")
+    s.add_argument("bars", nargs="?", default="full"); s.add_argument("--file", help=".flp or .mid; else the open project")
+    s = sub.add_parser("run", help="run a Python file with `fl`"); s.add_argument("file")
+    s = sub.add_parser("restore", help="load a snapshot"); s.add_argument("name", nargs="?", default="start")
     s = sub.add_parser("exec", help="run a whole Python script against FL in one go (stdin or file), print results")
     s.add_argument("file", nargs="?", default="-"); s.add_argument("-m", "--purpose", default="", help="for the change log")
     sub.add_parser("connect", help="start the connector after FL: runs scripts sent by sandboxed apps (ChatGPT, Codex); keep it open")
@@ -143,9 +143,9 @@ def main(argv: list[str] | None = None) -> None:
     if a.cmd == "install":
         from .connector import launcher, write_shims
         write_shims()                                   # exec.sh / exec.cmd exist before the first `fllink connect`
-        print(f"Connector starten: {launcher()} (oder der Knopf in FLLink Tap)")
-        print(f"Installiert: {install()}\nJetzt in FL: Options > MIDI settings > Input 'FLLink' aktivieren, "
-              "Controller type 'FLLink' wählen. Danach: fllink doctor")
+        print(f"Start the connector: {launcher()} (or the button in FLLink Tap)")
+        print(f"Installed: {install()}\nNow in FL: Options > MIDI settings > enable the input 'FLLink', "
+              "choose controller type 'FLLink'. Then: fllink doctor")
         return
     if a.cmd == "mcp":
         from .mcp_server import main as serve
@@ -154,8 +154,8 @@ def main(argv: list[str] | None = None) -> None:
     if a.cmd == "install-plugin":
         from . import tap
         target = tap.install(tap.build() if a.rebuild else Path(a.bundle) if a.bundle else None)
-        print(f"Installiert: {target}")
-        print("Jetzt in FL: Options > Manage plugins > Find plugins, dann ist 'FLLink Tap' als Effekt verfügbar.")
+        print(f"Installed: {target}")
+        print("Now in FL: Options > Manage plugins > Find plugins; then 'FLLink Tap' is available as an effect.")
         return
     if a.cmd == "tap-window" and a.auto == "off":          # only a setting: works without FL
         from . import tap
@@ -197,12 +197,12 @@ def _command(fl: FL, a) -> None:
             if a.json:
                 print(json.dumps(e, ensure_ascii=False))
                 continue
-            print(f"{e['time']}  {e['source']:<6} {e['what'] or '-'}  ({len(e['changes'])} Änderungen, "
+            print(f"{e['time']}  {e['source']:<6} {e['what'] or '-'}  ({len(e['changes'])} changes, "
                   f"Mixer {e['mixer_tracks'] or '-'})")
             for name, args in e["changes"][:12]:
                 print(f"      {name}{tuple(args)}")
             if len(e["changes"]) > 12:
-                print(f"      ... {len(e['changes']) - 12} weitere")
+                print(f"      ... {len(e['changes']) - 12} more")
     elif a.cmd == "notes":
         bars = "full" if a.bars == "full" else tuple(float(x) for x in a.bars.split("-"))
         print(score.load(a.file, bars) if a.file else fl.notes(bars))
@@ -225,9 +225,9 @@ def _command(fl: FL, a) -> None:
             vol = f"{t['volume_db']:.1f}" if t['volume_db'] is not None else "?"
             print(f"{t['index']:>3} {t['name']:<24} {vol:>7} dB  {[f['plugin'] for f in t['fx']]}")
     elif a.cmd == "learn":
-        what = f"{len(a.plugin)} Plugin(s)" if a.plugin else "14 Effekte"
-        if input(f"Das lädt {what}, die Skripte nicht wieder löschen können. Ist ein leeres Projekt offen? [j/n] ").lower() in ("j", "ja"):
-            print(f"Bericht: {learn(fl, a.track, a.plugin)}")
+        what = f"{len(a.plugin)} Plugin(s)" if a.plugin else "14 effects"
+        if input(f"This loads {what}, which scripts cannot remove again. Is an empty project open? [y/n] ").lower() in ("y", "yes", "j", "ja"):
+            print(f"Report: {learn(fl, a.track, a.plugin)}")
     elif a.cmd == "plugins":
         print("\n".join(fl.plugins(a.search)))
     elif a.cmd == "listen":

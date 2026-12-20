@@ -88,7 +88,7 @@ def search(query: str) -> str:
 
 def ask(query: str = "") -> str:
     """The article for a slug or fllink://knowledge/<slug>, else the ranked matches; "" lists every topic.
-    In scripts: print(knowledge("kick und bass")). Works without FL."""
+    In scripts: print(knowledge("kick and bass")). Works without FL."""
     slug = query.strip().lower().removeprefix("fllink://knowledge/")
     if slug in TOPICS:
         title, body = TOPICS[slug]

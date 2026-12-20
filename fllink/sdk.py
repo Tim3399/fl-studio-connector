@@ -35,7 +35,7 @@ def db_to_fader(db: float) -> float:
 
 
 class Track(EffectCommands, Labelled):
-    module, kind = "mixer", "Spur"
+    module, kind = "mixer", "Track"
 
     def info(self) -> dict:
         return self.fl.bridge.call("link.track", self.index)
@@ -88,7 +88,7 @@ class Track(EffectCommands, Labelled):
                 from . import fx
                 return fx.wrap(self.fl, self, new[0]["slot"], new[0]["plugin"])
             time.sleep(0.25)
-        raise FLError(f"FL hat {plugin!r} nicht geladen. Sind alle Slots voll oder fragt das Plugin nach einer Lizenz?")
+        raise FLError(f"FL did not load {plugin!r}. Are all slots full, or does the plug-in ask for a license?")
 
     def send(self, target: str | int, level: float = 0.8) -> None:
         """Route to another mixer track. 0.8 is 0 dB, 0 makes a silent sidechain link."""
@@ -114,7 +114,7 @@ class Multitrack:
                 "stems": {n: {k: c.stats.get(k) for k in keys} for n, c in self.stems.items()},
                 "overlaps": self.overlaps[:20], "silent": self.silent,
                 **({"skipped": self.skipped} if self.skipped else {}),
-                "notes": self.notes_problem or (f"{sum(len(p['notes']) for p in self.notes.parts)} aus {self.notes.file.name}" if self.notes else "nicht angefordert")}
+                "notes": self.notes_problem or (f"{sum(len(p['notes']) for p in self.notes.parts)} from {self.notes.file.name}" if self.notes else "not requested")}
 
     def __repr__(self):
         return json.dumps(self.summary(), ensure_ascii=False)
@@ -149,7 +149,7 @@ def _write_audio(clip: audio.Clip, target: Path, fmt: str, overwrite: bool = Fal
 
 
 def _where(bars) -> str:
-    return "ganzer Song" if bars == "full" else f"Takt {bars[0]:g}-{bars[1]:g}"
+    return "whole song" if bars == "full" else f"bars {bars[0]:g}-{bars[1]:g}"
 
 
 class FL(ProjectCommands, SkillCommands):
@@ -176,7 +176,7 @@ class FL(ProjectCommands, SkillCommands):
         return tap.ensure(self, self.track(track).index)
 
     def busy(self, reason: str, seconds: float | None = None, keys: bool = False):
-        """with fl.busy("Mixer wird sortiert", seconds=20, keys=True): ... FLLink Tap's window comes to the front and
+        """with fl.busy("Sorting the mixer", seconds=20, keys=True): ... FLLink Tap's window comes to the front and
         warns the user not to touch mouse and keyboard, with the time left. Use it around anything that presses keys
         or must not be disturbed. Yields update(reason=None, seconds=None)."""
         from . import tap
@@ -204,7 +204,7 @@ class FL(ProjectCommands, SkillCommands):
         hits = [r for r in rows if r["name"].lower() == ref.lower()] or \
                [r for r in rows if ref.lower() in r["name"].lower()]
         if len(hits) != 1:
-            raise ValueError(f"Spur {ref!r} ist {'mehrdeutig' if hits else 'unbekannt'}: {[(r['index'], r['name']) for r in (hits or rows)]}")
+            raise ValueError(f"Track {ref!r} is {'ambiguous' if hits else 'unknown'}: {[(r['index'], r['name']) for r in (hits or rows)]}")
         return Track(self, hits[0]["index"], hits[0]["name"])
 
     def plugins(self, search: str = "") -> list[str]:
@@ -222,14 +222,14 @@ class FL(ProjectCommands, SkillCommands):
         """Set FL up to play `bars` and give a function that records one pass. Puts everything back afterwards.
         Its solo, mute, selection and tap steps are undone here, so the change log leaves them out.
         preroll: bars played before the range and cut off, so reverbs, delays and compressors are already running."""
-        with self.changes.quiet(), self.busy("Nimmt auf") as update, self._section_steps(bars, preroll, update) as found:
+        with self.changes.quiet(), self.busy("Recording") as update, self._section_steps(bars, preroll, update) as found:
             yield found
 
     @contextmanager
     def _section_steps(self, bars, preroll: float = 0, update=None):
         i, b = self.info(), self.bridge
         if i["recording"]:
-            raise FLError("FL nimmt gerade auf. Erst stoppen.")
+            raise FLError("FL is recording. Stop it first.")
         if bars == "full":
             # song_seconds is whole seconds in FL 26.1 (108 for a song of 108.387 s); song_ms is exact
             start, end = 0, None
@@ -237,17 +237,17 @@ class FL(ProjectCommands, SkillCommands):
         else:
             first, last = bars
             if not 1 <= first < last:
-                raise ValueError("bars=(Start, Ende) mit 1 <= Start < Ende")
+                raise ValueError("bars=(start, end) with 1 <= start < end")
             start, end = round((first - 1) * i["ppb"]), round((last - 1) * i["ppb"])
             seconds = (end - start) / i["ppq"] * 60 / i["tempo"]
         if seconds <= 0:
-            raise FLError("Die Playlist ist leer.")
+            raise FLError("The playlist is empty.")
         if preroll < 0:
             raise ValueError("preroll is a number of bars >= 0")
         pre_ticks = min(start, round(preroll * i["ppb"]))
         pre = pre_ticks / i["ppq"] * 60 / i["tempo"]
         if seconds > 20 * 60:
-            raise ValueError("Höchstens 20 Minuten am Stück.")
+            raise ValueError("At most 20 minutes in one go.")
         rows = self.scan()
         unsolo = [("mixer.muteTrack", [r["index"], int(r["muted"])]) for r in rows]
         unsolo += [("mixer.soloTrack", [r["index"], 1, 3]) for r in rows if r["solo"]]
@@ -265,7 +265,7 @@ class FL(ProjectCommands, SkillCommands):
 
             b.call("transport.setSongPos", start - pre_ticks, 2)
             if update:
-                update(f"Nimmt auf: {_where(bars)}" + (f", Spur {solo} solo" if solo else ""), pre + seconds + 0.4)
+                update(f"Recording: {_where(bars)}" + (f", track {solo} solo" if solo else ""), pre + seconds + 0.4)
             if solo:
                 b.call("mixer.soloTrack", solo, 1, 3)
             try:
@@ -327,8 +327,8 @@ class FL(ProjectCommands, SkillCommands):
     @staticmethod
     def _check(x):
         if len(x) == 0 or abs(x).max() < 1e-4:
-            raise FLError("Die Aufnahme ist stumm. Prüfen, ob in diesem Bereich etwas spielt und ob FLLink Tap im "
-                          "letzten Slot des Masters aktiv ist (`fllink doctor`).")
+            raise FLError("The recording is silent. Check that something plays in this range and that FLLink Tap is "
+                          "active in the master's last slot (`fllink doctor`).")
 
     def listen(self, bars: tuple[float, float] | str = "full", solo: str | int | None = None,
                label: str | None = None, hear: bool = True, preroll: float = 0) -> audio.Clip:
@@ -341,7 +341,7 @@ class FL(ProjectCommands, SkillCommands):
         with self._section(bars, preroll) as (record, *_):
             x, meters, _ = record(target.index if target else None)
         self._check(x)
-        clip = self._clip(x, label or _where(bars) + (f", nur {target.name}" if target else ""), tracks=meters)
+        clip = self._clip(x, label or _where(bars) + (f", only {target.name}" if target else ""), tracks=meters)
         self._report(clip, bars)
         if hear:
             self.outbox.append(clip)
@@ -377,16 +377,16 @@ class FL(ProjectCommands, SkillCommands):
         path = Path(path).expanduser()
         fmt = (format or (path.suffix[1:] if path.suffix and not stems else "wav")).lower()
         if fmt not in ("wav", "mp3"):
-            raise ValueError(f"Format {fmt!r} gibt es nicht: 'wav' oder 'mp3'.")
+            raise ValueError(f"There is no format {fmt!r}: 'wav' or 'mp3'.")
         if offline:
             from .export import offline as off
             if stems not in (False, True):
                 raise ValueError("offline=True records all aux inputs of FLLink Stems; stems=True or False.")
             if stems and path.suffix:
-                raise ValueError("Für Einzelspuren einen Ordner angeben, keine Datei.")
+                raise ValueError("For single tracks give a folder, not a file.")
             target = path if path.suffix or stems else path / f"{_safe(self._title() or 'FLLink Export')}.{fmt}"
             return off.arm(self, target, bars if bars == "full" else list(bars), fmt, bool(stems), overwrite)
-        where = _where(bars) if bars != "full" else "ganzer Song"
+        where = _where(bars) if bars != "full" else "whole song"
         if not stems:
             target = path if path.suffix else path / f"{_safe(self._title() or 'FLLink Export')}.{fmt}"
             if target.exists() and not overwrite:                 # check before the real-time recording
@@ -395,7 +395,7 @@ class FL(ProjectCommands, SkillCommands):
             files = {"Master": _write_audio(clip, target, fmt, overwrite)}
         else:
             if path.suffix:
-                raise ValueError("Für Einzelspuren einen Ordner angeben, keine Datei.")
+                raise ValueError("For single tracks give a folder, not a file.")
             old = sorted(path.glob(f"[0-9][0-9] *.{fmt}")) if path.is_dir() else []
             if old and not overwrite:
                 raise FileExistsError(f"{path} already holds stems ({old[0].name}, ...). Choose another folder, or pass "
@@ -403,7 +403,7 @@ class FL(ProjectCommands, SkillCommands):
             m = self.multitrack(bars, tracks=None if stems is True else list(stems), hear=False, notes=False,
                                 one_pass=one_pass, max_minutes=60, preroll=preroll)
             if m.master is None:
-                raise FLError("Keine Aufnahme des Masters.")
+                raise FLError("No recording of the master.")
             files = {"Master": _write_audio(m.master, path / f"00 Master.{fmt}", fmt, overwrite)}
             for n, (label, clip) in enumerate(m.stems.items(), 1):
                 files[label] = _write_audio(clip, path / f"{n:02d} {_safe(label)}.{fmt}", fmt, overwrite)
@@ -436,7 +436,7 @@ class FL(ProjectCommands, SkillCommands):
         effects, scaled by its fader, without pan and bus effects. The master keeps its effects.
         preroll=1 plays one bar before the range and cuts it off."""
         if bars == "full" and folder is None and not (one_pass and hasattr(self.recorder, "record_tracks")):
-            raise ValueError("Der ganze Song als Einzelspuren dauert zu lange. Takte angeben oder folder= nutzen.")
+            raise ValueError("The whole song as single tracks takes too long. Give bars or use folder=.")
         if folder is not None:
             return self._with_notes(self._from_folder(Path(folder), bars, tracks, hear), bars, notes, hear)
         wanted = [self.track(t).index for t in tracks] if tracks else None
@@ -457,8 +457,8 @@ class FL(ProjectCommands, SkillCommands):
                 else:
                     parts.append((r["index"], label))
             if (minutes := (len(parts) + 1) * seconds / 60) > max_minutes:
-                raise ValueError(f"{len(parts)} Spuren mal {seconds:.0f} s dauern {minutes:.0f} Minuten. Kürzeren Bereich oder "
-                                 "tracks=[...] wählen, max_minutes erhöhen oder folder= nutzen.")
+                raise ValueError(f"{len(parts)} tracks times {seconds:.0f} s take {minutes:.0f} minutes. Choose a shorter range or "
+                                 "tracks=[...], raise max_minutes or use folder=.")
             # Every track is soloed in turn and recorded at the master, so its insert effects, pan, sends and buses
             # are all in it. The master's own effects are taken out meanwhile, because a compressor or limiter there
             # would react to each track alone: FLLink Tap's slot stays, the others go to mix 0 and come back after.
@@ -540,7 +540,7 @@ class FL(ProjectCommands, SkillCommands):
         except (OSError, ValueError, struct.error, IndexError) as e:
             if notes is not True:                             # a file was named, so its failure matters
                 raise
-            result.notes_problem = f"keine Noten: {e}"
+            result.notes_problem = f"no notes: {e}"
         return result
 
     def notes(self, bars: tuple[float, float] | str = "full", file: str | Path | None = None, hear: bool = False) -> score.Notes:
@@ -665,7 +665,7 @@ class FL(ProjectCommands, SkillCommands):
     def _from_folder(self, folder: Path, bars, tracks, hear) -> Multitrack:
         files = sorted(folder.glob("*.wav"))
         if not files:
-            raise ValueError(f"Keine .wav-Dateien in {folder}")
+            raise ValueError(f"No .wav files in {folder}")
         shared = os.path.commonprefix([f.stem for f in files]) if len(files) > 1 else ""  # noqa: RUF071 - text prefix
         shared = shared[: max(shared.rfind(c) for c in "_- ") + 1]          # cut the song name at a separator only
         i = self.info()
@@ -684,12 +684,12 @@ class FL(ProjectCommands, SkillCommands):
             elif not tracks or name in tracks:
                 stems[name] = x
         if master is None and not stems:
-            raise ValueError("In diesem Bereich ist in keiner Datei etwas zu hören.")
+            raise ValueError("Nothing is audible in any file in this range.")
         return self._bundle(bars, master, stems, hear, [], {})
 
     def _bundle(self, bars, master, stems: dict, hear, quiet: list, extra: dict) -> Multitrack:
         where = _where(bars)
-        clips = {n: self._clip(x, f"{where}, Einzelspur {n}") for n, x in stems.items() if abs(x).max(initial=0) >= 1e-4}
+        clips = {n: self._clip(x, f"{where}, single track {n}") for n, x in stems.items() if abs(x).max(initial=0) >= 1e-4}
         result = Multitrack(self._clip(master, f"{where}, Master", **extra) if master is not None else None, clips,
                             audio.overlaps({n: stems[n] for n in clips}), quiet + [n for n in stems if n not in clips])
         loud = sorted(clips, key=lambda n: -(clips[n].stats["lufs"] or -99))
@@ -698,7 +698,7 @@ class FL(ProjectCommands, SkillCommands):
         if hear is not False:
             unknown = set(hear if isinstance(hear, list) else []) - set(clips)
             if unknown:
-                raise ValueError(f"hear: {sorted(unknown)} nicht dabei. Aufgenommen: {list(clips)}")
+                raise ValueError(f"hear: {sorted(unknown)} not included. Recorded: {list(clips)}")
             self.outbox += ([result.master] if result.master else []) + [clips[n] for n in loud if hear is True or n in hear]
         return result
 
@@ -759,7 +759,7 @@ class FL(ProjectCommands, SkillCommands):
             for s in old["fx"]:
                 c = slots.pop(s["slot"], None)
                 if c is None or c["plugin"] != s["plugin"]:
-                    skipped.append(f"Spur {t}, Slot {s['slot']}: {s['plugin']} ist nicht mehr da")
+                    skipped.append(f"Track {t}, slot {s['slot']}: {s['plugin']} is gone")
                     continue
                 have = dict(map(tuple, c["params"]))
                 ops += [("plugins.setParamValue", [v, i, t, s["slot"], 0, False]) for i, v in s["params"] if have.get(i) != v]

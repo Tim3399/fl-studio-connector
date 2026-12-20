@@ -114,7 +114,7 @@ def plan(fl, rename: bool = True, sort: bool = True, groups: dict | None = None)
     groups = {k.casefold(): v for k, v in (groups or {}).items()}
     for v in groups.values():
         if v is not None and v not in _BY_KEY:
-            raise ValueError(f"Gruppe {v!r}: erlaubt sind {list(_BY_KEY)} oder None")
+            raise ValueError(f"Group {v!r}: allowed are {list(_BY_KEY)} or None")
     rows = [r for r in fl.scan() if r["index"] != 0]
     receives = {d for r in fl.scan() for d, _ in r["sends"]}
     mixer, by_index = [], {}
@@ -214,14 +214,14 @@ class StyleCommands:
         if src == dst:
             return
         if 0 in (src, dst):
-            raise ValueError("Der Master (0) bleibt, wo er ist")
+            raise ValueError("The master (0) stays where it is")
         want = self._signature(src)
         self.bridge.batch([("ui.showWindow", [0]), ("ui.setFocused", [0]), ("mixer.setTrackNumber", [src, 1])])
         at = src
         for _ in range(3):
             if not self.move_mixer_keys(dst - at):
-                raise FLError("FL hatte die Tastatur nicht: Mixer-Spuren lassen sich nur mit FLs Kürzel Alt+Pfeil "
-                              "verschieben. FL nach vorn holen und noch einmal versuchen.")
+                raise FLError("FL did not have the keyboard: mixer tracks can only be moved with FL's shortcut Alt+arrow. "
+                              "Bring FL to the front and try again.")
             end = time.time() + self.move_wait
             while time.time() < end:
                 if self._signature(dst) == want:
@@ -234,15 +234,15 @@ class StyleCommands:
                 break
             at = found[0]
             self.bridge.call("mixer.setTrackNumber", at, 1)
-        raise FLError(f"Mixer-Spur {want[0]!r} ist nicht auf Position {dst} angekommen")
+        raise FLError(f"Mixer track {want[0]!r} did not arrive at position {dst}")
 
     def sort_mixer(self, order: list) -> list[list[int]]:
         """Put these mixer tracks (indices or names) at positions 1, 2, 3 ... in this order; other tracks move behind.
         Returns the moves [[from, to], ...]; fl.unsort_mixer(moves) puts everything back."""
         idx = [self.track(t).index if not isinstance(t, int) else t for t in order]
         if 0 in idx or len(set(idx)) != len(idx):
-            raise ValueError("order: jede Spur einmal, ohne Master")
-        with self.busy("Mixer wird sortiert (Alt+Pfeil)", seconds=1.5 * len(idx), keys=True):
+            raise ValueError("order: every track once, without the master")
+        with self.busy("Sorting the mixer (Alt+arrow)", seconds=1.5 * len(idx), keys=True):
             return self._sort_mixer(idx)
 
     def _sort_mixer(self, idx: list[int]) -> list[list[int]]:
@@ -261,6 +261,6 @@ class StyleCommands:
 
     def unsort_mixer(self, moves: list) -> None:
         """Undo sort_mixer() or style(): the moves backwards."""
-        with self.busy("Mixer-Reihenfolge wird zur\u00fcckgesetzt (Alt+Pfeil)", seconds=1.5 * len(moves), keys=True):
+        with self.busy("Restoring the mixer order (Alt+arrow)", seconds=1.5 * len(moves), keys=True):
             for src, dst in reversed(moves):
                 self.move_mixer_track(dst, src)

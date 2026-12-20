@@ -100,7 +100,7 @@ def test_overrides_and_no_sort(fake):
 def test_no_keyboard_no_move(fake):
     _song(fake)
     fake.keyboard = False
-    with pytest.raises(FLError, match="Tastatur"):
+    with pytest.raises(FLError, match="keyboard"):
         fake.fl.style(apply=True)
     assert fake.names[1] == "Vox" and not fake.colors        # nothing half done
 
@@ -120,7 +120,7 @@ def test_sorting_warns_in_the_tap_window(fake, monkeypatch):
 
     monkeypatch.setattr(fake.fl, "move_mixer_keys", move)
     fake.fl.style(apply=True)
-    assert seen and seen[0]["keys"] is True and "Mixer" in seen[0]["reason"] and seen[0]["until"] > seen[0]["since"]
+    assert seen and seen[0]["keys"] is True and "mixer" in seen[0]["reason"] and seen[0]["until"] > seen[0]["since"]
     assert ("editor", 0, last) in fake.log                     # the window came to the front
     assert json.loads((tap.folder() / "status.json").read_text(encoding="utf-8"))["busy"] is None
 
@@ -129,10 +129,10 @@ def test_busy_nests_and_restores(fake):
     import json
     from fllink import tap
     read = lambda: json.loads((tap.folder() / "status.json").read_text(encoding="utf-8"))["busy"]
-    with fake.fl.busy("Aufnahme", seconds=10):
+    with fake.fl.busy("Recording", seconds=10):
         with fake.fl.busy("Kurz", keys=True) as update:
             assert read()["reason"] == "Kurz" and read()["until"] is None and read()["keys"] is True
             update(seconds=5)
             assert read()["until"] - read()["since"] == 5
-        assert read()["reason"] == "Aufnahme" and read()["keys"] is False
+        assert read()["reason"] == "Recording" and read()["keys"] is False
     assert read() is None

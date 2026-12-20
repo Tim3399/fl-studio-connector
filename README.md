@@ -65,10 +65,10 @@ it through its parameters, the plug-in writes to `~/FLLink/tap`, and FLLink cuts
 position. No system permission, no loopback and no virtual audio driver are needed, and other programs never end up in
 the recording.
 
-The plug-in's window shows that everything works: a status light (red "Nimmt auf" while recording, green "Verbunden mit
-FLLink" when FLLink talked to FL within the last 30 s, grey "Bereit" otherwise), L/R meters with peak hold, and the
+The plug-in's window shows that everything works: a status light (red "Recording" while recording, green "Connected to
+FLLink" when FLLink talked to FL within the last 30 s, grey "Ready" otherwise), L/R meters with peak hold, and the
 latest recording with its range, length, LUFS, true peak and file. FLLink writes `~/FLLink/tap/status.json` for it. The
-bottom row shows whether the connector runs ("Connector läuft"). When it does not, the button "Connector starten" opens
+bottom row shows whether the connector runs ("Connector running"). When it does not, the button "Start connector" opens
 `~/FLLink/connect.command` (macOS, in Terminal) or `%USERPROFILE%\FLLink\connect.cmd` (Windows), which `fllink install`
 and `fllink connect` write. So after starting FL you can start the connector from the plug-in.
 
@@ -186,7 +186,7 @@ are reported as `Reglerstellung` (knob position): 50 is the middle of the knob, 
 
 Where the parameter names come from: for EQ 2, Compressor, Limiter, Reeverb 2, Delay 3, Soft Clipper and the width of
 Stereo Enhancer, FLStudioMCP lists names from a running FL 26.1. Single controls in them and all other plug-ins follow
-the FL manual and are unverified. `fllink learn` shows what matches on your system and writes `~/FLLink/effekte.json`.
+the FL manual and are unverified. `fllink learn` shows what matches on your system and writes `~/FLLink/effects.json`.
 
 ## Export
 
@@ -345,7 +345,7 @@ configuration, and the same runner. `fllink mcp` starts an MCP server over stdio
 `run_python`, which also takes a whole script, instead of dozens of single tools. In addition:
 
 - Tool `search_knowledge` works offline with FL closed. Pass an empty query to list topics, search for
-  `Kick und Bass` or `true peak`, then pass a result's slug or URI to read the full article. Search accepts
+  `kick and bass` or `true peak`, then pass a result's slug or URI to read the full article. Search accepts
   English and German keywords. Articles are written in English.
 - Resource `fllink://knowledge/index` links to the bundled mixing and mastering articles under
   `fllink://knowledge/<slug>`. To extend the library, add a Markdown file with a

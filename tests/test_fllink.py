@@ -57,7 +57,7 @@ def test_add_and_set_plugin(fake):
     assert lim.set("Threshold", "-18 dB")["display"] == "-18.0dB"
     assert lim.set("Ratio", "4:1")["display"] == "4.0:1"
     assert abs(parse_value(lim.set("Attack", "20 ms")["display"])[0] - 20) < .5
-    with pytest.raises(ValueError, match="außerhalb"): lim.set("Threshold", "12 dB")
+    with pytest.raises(ValueError, match="outside"): lim.set("Threshold", "12 dB")
     with pytest.raises(ValueError): v.add("Gibtsnicht")
 
 
@@ -114,8 +114,8 @@ def test_problems_are_reported_and_bad_names_refused(fake):
     with pytest.raises(TypeError, match="tresh"): t.compressor(tresh=-3)
     assert t.fx == []                                                        # nothing loaded for a typo
     c = t.compressor(threshold=-90, ratio=2)
-    assert "außerhalb" in c.problems["threshold"] and c.report["ratio"] == "2.0 : 1" and "NICHT EINGESTELLT" in repr(c)
-    assert "kein passender" in t.emphasis(dc_block=True).problems["dc_block"]
+    assert "outside" in c.problems["threshold"] and c.report["ratio"] == "2.0 : 1" and "NOT SET" in repr(c)
+    assert "no matching" in t.emphasis(dc_block=True).problems["dc_block"]
     with pytest.raises(ValueError): t.reverb(mix=50)
 
 
@@ -134,7 +134,7 @@ def test_presets(fake):
     assert fake.fl.presets("distructor") == ["Mein Dreck", "Warm Amp"]
     fx = fake.fl.track("Kick").distructor(preset="warm")
     assert fx.plugin == "Distructor" and fake.loaded[-1] == "Warm Amp.fst"
-    with pytest.raises(ValueError, match="Vorhanden"): fake.fl.track("Kick").add("Distructor", preset="Nix")
+    with pytest.raises(ValueError, match="Available"): fake.fl.track("Kick").add("Distructor", preset="Nix")
 
 
 def test_learn_reports_every_effect(fake, capsys):
@@ -164,7 +164,7 @@ def test_names_and_colours(fake):
 def test_piano_roll_notes(fake, capsys):
     fl = fake.fl
     p = fl.pattern("Intro")
-    with pytest.raises(FLError, match="nichts geändert"): p.write("Voc", [("C5", 0, 1)])
+    with pytest.raises(FLError, match="nothing was changed"): p.write("Voc", [("C5", 0, 1)])
     assert fake.hotkeys == 0 and "FLLinkNotes" in capsys.readouterr().err    # not armed yet: never press the shortcut
     fake.run_notes_script()
     assert fake.scores[1, 1] == []                                          # the abandoned request is gone
@@ -242,8 +242,8 @@ def test_multitrack(fake):
     fake.fl.outbox.clear()
     fake.fl.multitrack((3, 5), tracks=["Vocals"], hear=False)
     assert fake.passes[-1][0] == {2} and len(fake.passes) == 5 and fake.fl.outbox == []
-    with pytest.raises(ValueError, match="Minuten"): fake.fl.multitrack((1, 13), max_minutes=1)
-    with pytest.raises(ValueError, match="zu lange"): fake.fl.multitrack("full")
+    with pytest.raises(ValueError, match="minutes"): fake.fl.multitrack((1, 13), max_minutes=1)
+    with pytest.raises(ValueError, match="too long"): fake.fl.multitrack("full")
     assert fake.fx_off == set()
 
 
@@ -264,9 +264,9 @@ def test_multitrack_from_export_folder(fake, tmp_path):
         sf.write(d / f"Mein Song_{name}.wav", .2 * np.sin(2 * np.pi * hz * t) * (t < until), 44100)
     m = fake.fl.multitrack((3, 5), folder=d, hear=["Bass"])
     assert fake.passes == [] and set(m.stems) == {"Kick", "Bass"}                       # the pad is silent there
-    assert abs(m.master.seconds - 4) < .01 and [c.label for c in fake.fl.outbox] == ["Takt 3-5, Master", "Takt 3-5, Einzelspur Bass"]
+    assert abs(m.master.seconds - 4) < .01 and [c.label for c in fake.fl.outbox] == ["bars 3-5, Master", "bars 3-5, single track Bass"]
     assert m.overlaps[0]["tracks"] == ["Bass", "Kick"] and m.overlaps[0]["octave_hz"] == 63 and m.overlaps[0]["share"] == 1
-    with pytest.raises(ValueError, match="nicht dabei"): fake.fl.multitrack((3, 5), folder=d, hear=["Nix"])
+    with pytest.raises(ValueError, match="not included"): fake.fl.multitrack((3, 5), folder=d, hear=["Nix"])
 
 
 def test_listen_restores_after_failure(fake):
@@ -274,7 +274,7 @@ def test_listen_restores_after_failure(fake):
     with pytest.raises(ZeroDivisionError): fake.fl.listen(bars=(1, 2), solo="Kick")
     assert (fake.playing, fake.loop, fake.solos) == (False, 0, set())
     fake.record = lambda s, start: real(s, start) * 0
-    with pytest.raises(FLError, match="stumm"): fake.fl.listen(bars=(1, 2))
+    with pytest.raises(FLError, match="silent"): fake.fl.listen(bars=(1, 2))
 
 
 def test_snapshot_restore(fake):
@@ -307,7 +307,7 @@ def test_command_runs_once_despite_repeated_wakeups(fake):
 
 
 def test_no_answer(fake):
-    with pytest.raises(FLError, match="antwortet nicht"):
+    with pytest.raises(FLError, match="does not answer"):
         Bridge(lambda: None).call("link.info", timeout=.1)
 
 
@@ -370,9 +370,9 @@ def test_notes_from_project(tmp_path):
     assert "## Bass, mixer track 3: 4 notes" in text and "3.1: C3 1 v0.5" in text and "3.4: C3 1 v0.5" in text and "4.1: G3 0.5 v0.5" in text
     assert len(score.load(p).parts[0]["notes"]) == 7 and "No notes" in str(score.load(p, (9, 10)))
     p.write_bytes(b"RIFF" + bytes(50))
-    with pytest.raises(ValueError, match="keine FL-Projektdatei"): score.load(p)
+    with pytest.raises(ValueError, match="not an FL project file"): score.load(p)
     good = flp([(0, bar, 0)], notes); p.write_bytes(good[:-20])
-    with pytest.raises(ValueError, match="unvollständig"): score.load(p)
+    with pytest.raises(ValueError, match="incomplete"): score.load(p)
 
 
 def test_notes_from_midi(tmp_path):
@@ -400,7 +400,7 @@ def test_notes_come_with_the_stems(fake):
     texts = [guide.describe(x) for x in guide.drain(fake.fl)]
     assert "3.1: x 1 v0.5" in out and any("unsaved changes" in t for t in [*texts, out])
     assert sum(t.startswith("Recording:") for t in texts) == 2
-    with pytest.raises(FileNotFoundError): fake.fl.multitrack((3, 5), tracks=["Kick"], notes="fehlt.mid")
+    with pytest.raises(FileNotFoundError): fake.fl.multitrack((3, 5), tracks=["Kick"], notes="missing.mid")
 
 
 def test_plugin_tap_cuts_at_playback(tmp_path):
@@ -424,9 +424,9 @@ def test_mcp_server(fake):
     mcp_server._env.update(fl=fake.fl, measure=audio.measure, difference=audio.difference, np=np)
     tools = asyncio.run(mcp_server.server.list_tools())
     assert [t.name for t in tools] == ["run_python", "check_start", "search_knowledge"]
-    out = mcp_server.run_python("Spuren zeigen", "rows = fl.scan()\n[r['name'] for r in rows]")
+    out = mcp_server.run_python("List tracks", "rows = fl.scan()\n[r['name'] for r in rows]")
     assert out[0].startswith("[FL project: ") and '"Vocals"' in out[1]
-    out = mcp_server.run_python("Hören", "c = fl.listen((1, 2), hear=True)")
+    out = mcp_server.run_python("Listen", "c = fl.listen((1, 2), hear=True)")
     assert any("Measurements" in o and "lufs" in o for o in out[2:])
     resources = {str(r.uri) for r in asyncio.run(mcp_server.server.list_resources())}
     assert {"fllink://docs/api", "fllink://project/mixer"} <= resources
@@ -679,7 +679,7 @@ def test_workspace_mailbox_when_temp_moves(fake, monkeypatch, capsys, tmp_path):
 def test_export_mix_and_stems(fake, tmp_path):
     out = fake.fl.export(tmp_path, bars=(1, 3))                                  # mixdown, wav, named after the project
     f = Path(out["files"]["Master"]["file"])
-    assert f.name == "Mein_ Song.wav" and sf.info(f).subtype == "PCM_24" and out["range"] == "Takt 1-3"
+    assert f.name == "Mein_ Song.wav" and sf.info(f).subtype == "PCM_24" and out["range"] == "bars 1-3"
     mp3 = fake.fl.export(tmp_path / "mix.mp3", bars=(1, 3))["files"]["Master"]
     assert sf.info(mp3["file"]).format == "MP3" and mp3["seconds"] > 0
     solo = fake.fl.export(tmp_path / "solo", bars=(1, 3), stems=["Kick", "Vocals"])       # default: solo at the master
@@ -697,9 +697,9 @@ def test_export_mix_and_stems(fake, tmp_path):
     got = fake.fl.export(tmp_path / "stems", bars=(1, 3), stems=["Kick", "Vocals"], format="mp3", one_pass=True)
     names = sorted(Path(v["file"]).name for k, v in got["files"].items() if not k.startswith("_"))
     assert names == ["00 Master.mp3", "01 Kick.mp3", "02 Vocals.mp3"]
-    with pytest.raises(ValueError, match="Ordner"):
+    with pytest.raises(ValueError, match="folder"):
         fake.fl.export(tmp_path / "x.wav", stems=True)
-    with pytest.raises(ValueError, match="Format"):
+    with pytest.raises(ValueError, match="no format"):
         fake.fl.export(tmp_path / "x.flac")
 
 

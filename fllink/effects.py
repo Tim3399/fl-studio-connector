@@ -148,7 +148,7 @@ def apply(fx, spec: Spec, values: dict) -> None:
         control = spec.controls[key]
         name = match(control, names)
         if name is None:
-            fx.problems[key] = f"kein passender Parameter. Vorhanden: {names[:60]}"
+            fx.problems[key] = f"no matching parameter. Available: {names[:60]}"
             continue
         try:
             fx.report[key] = _set(fx, name, control.unit, value)
@@ -167,15 +167,15 @@ def _set(fx, name: str, unit: str, value) -> str:
     if unit == "switch":
         return shown(fx.set(name, 1.0 if value else 0.0))
     if unit == "choice":
-        raise ValueError("erwartet Text, zum Beispiel einen Modusnamen")
+        raise ValueError("expects text, for example a mode name")
     if unit in ("%", "+-%"):
         low = 0 if unit == "%" else -100
         if value < low or (unit == "+-%" and value > 100):
-            raise ValueError(f"{value} liegt außerhalb von {low} bis 100")
+            raise ValueError(f"{value} is outside {low} to 100")
         if unit == "%" and "%" in (fx.get(name)["display"] or ""):
             return shown(fx.set(name, f"{value:g} %"))         # some knobs go beyond 100 %
         if value > 100:
-            raise ValueError(f"{value} liegt außerhalb von {low} bis 100")
+            raise ValueError(f"{value} is outside {low} to 100")
         return shown(fx.set(name, (value - low) / (100 - low))) + " (Reglerstellung)"
     return shown(fx.set(name, f"{value:g} {unit}".strip()))
 
@@ -189,9 +189,9 @@ class EffectCommands:
         spec = SPECS[kind]
         unknown = set(values) - set(spec.controls)
         if unknown:
-            raise TypeError(f"{kind} kennt {sorted(unknown)} nicht. Möglich: {sorted(spec.controls)}")
+            raise TypeError(f"{kind} does not know {sorted(unknown)}. Possible: {sorted(spec.controls)}")
         if mix is not None and not 0 <= mix <= 1:
-            raise ValueError("mix ist der Anteil des Slots von 0 bis 1")
+            raise ValueError("mix is the slot's share from 0 to 1")
         values = {k: v for k, v in values.items() if v is not None}
         same = [] if new or preset else [f for f in self.fx if f.plugin.lower() == spec.plugin.lower()]
         fx = same[-1] if same else self.add(spec.plugin, preset=preset)
@@ -218,7 +218,7 @@ class EffectCommands:
     def delay(self, note: str | None = None, time: float | None = None, **values):
         """Fruity Delay 3. note='1/8' (also '1/8d' dotted) follows the tempo, time=120 is milliseconds."""
         if note is not None and (time is not None or note not in NOTES):
-            raise ValueError(f"Entweder time in ms oder note aus {list(NOTES)}")
+            raise ValueError(f"Either time in ms or note from {list(NOTES)}")
         if note is not None or time is not None:
             values["sync"] = note is not None
         fx = self.effect("delay", **values)
@@ -242,14 +242,14 @@ class EffectCommands:
     def stereo_enhancer(self, width: float | None = None, **values):
         """width -100 mono, 0 unchanged, 100 widest."""
         if width is not None and not -100 <= width <= 100:
-            raise ValueError("width liegt zwischen -100 und 100")
+            raise ValueError("width is between -100 and 100")
         fx = self.effect("stereo_enhancer", **values)
         if width is not None:                                  # left of the middle separates, right merges
             name = match(_c("Stereo separation|Stereo sep"), fx.names())
             if name:
                 fx.report["width"] = fx.set(name, 0.5 - width / 200)["display"]
             else:
-                fx.problems["width"] = f"kein passender Parameter. Vorhanden: {fx.names()}"
+                fx.problems["width"] = f"no matching parameter. Available: {fx.names()}"
         return fx
 
 

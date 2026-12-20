@@ -30,7 +30,7 @@ class Bridge:
             from .wake import open_port
             self._wake = open_port()
         if not self.folder.is_dir() or not (paths.script_dir() / "device_FLLink.py").is_file():
-            raise FLError("Das FL-Skript fehlt. Zuerst `fllink install` ausführen.")
+            raise FLError("The FL script is missing. Run `fllink install` first.")
         rid = uuid.uuid4().hex
         tmp = self.folder / "command.tmp"
         tmp.write_text(json.dumps({"id": rid, "ops": ops}), encoding="utf-8")
@@ -41,7 +41,7 @@ class Bridge:
             except PermissionError:
                 time.sleep(0.01)
         else:
-            raise FLError("command.json ist gesperrt.")
+            raise FLError("command.json is locked.")
         deadline, next_wake = time.monotonic() + timeout, 0.0
         while time.monotonic() < deadline:
             if time.monotonic() >= next_wake:
@@ -61,8 +61,8 @@ class Bridge:
                     raise FLError(results[-1]["e"])
                 return [r["v"] for r in results]
             time.sleep(0.004)
-        raise FLError("FL antwortet nicht. Läuft FL, ist in den MIDI-Einstellungen der Eingang 'FLLink' "
-                      "mit Controller-Typ 'FLLink' aktiv, und ist kein Dialogfenster offen?")
+        raise FLError("FL does not answer. Is FL running, is the MIDI input 'FLLink' enabled with controller type "
+                      "'FLLink', and is no dialog open?")
 
     def call(self, name: str, *args, timeout: float = 10.0) -> Any:
         return self.batch([(name, list(args))], timeout)[0]

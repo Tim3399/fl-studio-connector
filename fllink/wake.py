@@ -13,9 +13,9 @@ def _pick(names: list[str]) -> str:
     for name in names:
         if wanted.lower() in name.lower():
             return name
-    raise RuntimeError(f"Kein MIDI-Port '{wanted}' gefunden. Vorhanden: {names or 'keine'}. "
-                       "Windows: in loopMIDI einen Port 'FLLink' anlegen. "
-                       "Mac: im Audio-MIDI-Setup den IAC-Treiber aktivieren und einen Port 'FLLink' anlegen.")
+    raise RuntimeError(f"No MIDI port '{wanted}' found. Available: {names or 'none'}. "
+                       "Windows: create a port 'FLLink' in loopMIDI. "
+                       "Mac: enable the IAC driver in Audio MIDI Setup and create a port 'FLLink'.")
 
 
 class _Port:
@@ -37,5 +37,5 @@ def sandboxed() -> bool:
 
 def open_port():
     if sandboxed():
-        raise RuntimeError("In dieser Sandbox gibt es kein MIDI. FLLink-Befehle laufen hier über `fllink connect`.")
+        raise RuntimeError("There is no MIDI in this sandbox. FLLink commands run through `fllink connect` here.")
     return _Port()

@@ -51,7 +51,7 @@ def run_python(purpose: str, code: str) -> list:
     try:
         env = _session()
     except Exception as e:                                  # FL closed, port missing, script not installed
-        return [f"FLLink ist nicht verbunden: {e}"]
+        return [f"FLLink is not connected: {e}"]
     fl = env["fl"]
     with fl.changes.action("mcp", purpose, code):
         out: list = [run_code(code, env)]
@@ -74,7 +74,7 @@ def check_start() -> str:
         with fl.changes.action("mcp", "Startcheck"):
             r = fl.ensure_tap()
     except Exception as e:
-        return f"FLLink ist nicht verbunden: {e}"
+        return f"FLLink is not connected: {e}"
     return ("OK: " if r["ok"] else "Not ready: ") + r["note"]
 
 

@@ -112,7 +112,7 @@ def busy(fl, reason: str, seconds: float | None = None, keys: bool = False, ask:
     keyboard, with the reason and the time left. keys=True: FLLink presses shortcuts in FL (Alt+arrow in the mixer),
     so any key the user presses lands in the same place. Yields update(reason=None, seconds=None) to change the text or
     restart the countdown. Nested blocks show the inner one and restore the outer one afterwards.
-    ask=True turns it around: FLLink waits for the USER to do the step in `reason` (a blue card "Bitte in FL")."""
+    ask=True turns it around: FLLink waits for the USER to do the step in `reason` (a blue card "Your turn in FL")."""
     global _busy
     outer = _busy
 
@@ -381,14 +381,14 @@ class PluginTap:
         meta, deadline = {}, time.monotonic() + timeout
         while not meta.get("done"):
             if time.monotonic() > deadline:
-                raise RuntimeError(f"{NAME} hat {base.name} nicht fertig geschrieben. Ist das Plugin aktiv (nicht umgangen)?")
+                raise RuntimeError(f"{NAME} did not finish writing {base.name}. Is the plug-in active (not bypassed)?")
             try:
                 meta = json.loads(base.with_suffix(".json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 pass
             time.sleep(0.02)
         if meta.get("overflow"):
-            raise RuntimeError(f"{NAME}: Puffer übergelaufen, die Platte war zu langsam. Bitte wiederholen.")
+            raise RuntimeError(f"{NAME}: buffer overflow, the disk was too slow. Please try again.")
         channels = int(meta.get("channels", 2))
         x = np.fromfile(base.with_suffix(".f32"), dtype="<f4").reshape(-1, channels).astype(np.float64)
         idx = np.fromfile(base.with_suffix(".idx"), dtype=[("time", "<i8"), ("frames", "<i4"), ("flags", "<i4")])

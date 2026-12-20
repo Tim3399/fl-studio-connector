@@ -43,7 +43,7 @@ def _events(data: bytes):
                 if byte < 128:
                     break
         if at + size > len(data):
-            raise ValueError("Projektdatei ist unvollständig")
+            raise ValueError("Project file is incomplete")
         yield key, data[at: at + size]
         at += size
 
@@ -53,7 +53,7 @@ def _clips(raw: bytes) -> list[dict]:
     stride = next((s for s in range(32, 257, 4) if len(raw) % s == 0 and
                    all(raw[p + 4: p + 6] == b"\x00\x50" for p in range(0, len(raw), s))), None)
     if stride is None:
-        raise ValueError("Unbekanntes Format der Playlist-Clips")
+        raise ValueError("Unknown format of the playlist clips")
     out = []
     for p in range(0, len(raw), stride):
         start, _, item, length, row = struct.unpack_from("<IHHIH", raw, p)
@@ -69,7 +69,7 @@ def _clips(raw: bytes) -> list[dict]:
 def read_flp(path: str | Path) -> Song:
     data = Path(path).read_bytes()
     if data[:4] != b"FLhd" or data[14:18] != b"FLdt":
-        raise ValueError(f"{path} ist keine FL-Projektdatei")
+        raise ValueError(f"{path} is not an FL project file")
     song = Song(ppq=struct.unpack_from("<H", data, 12)[0])
     wide, channel, pattern, arrangement, header = False, None, None, 0, {}
 
