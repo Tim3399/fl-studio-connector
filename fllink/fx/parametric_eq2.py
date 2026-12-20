@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 from ..effects import EQ_TYPES, _plain
-from ..sdk import Effect
+from .base import Effect
 from . import register
 
 FIELDS = {"band", "type", "freq", "gain", "q", "order"}

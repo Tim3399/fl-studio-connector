@@ -336,6 +336,29 @@
   ],
   "fllink.effects.reference": [],
   "fllink.fx": null,
+  "fllink.fx.base": null,
+  "fllink.fx.base.Effect": null,
+  "fllink.fx.base.Effect.bypass": [],
+  "fllink.fx.base.Effect.get": [
+   "name"
+  ],
+  "fllink.fx.base.Effect.mix": [
+   "level"
+  ],
+  "fllink.fx.base.Effect.names": [],
+  "fllink.fx.base.Effect.params": [
+   "search="
+  ],
+  "fllink.fx.base.Effect.set": [
+   "name",
+   "value"
+  ],
+  "fllink.fx.base.Effect.setup": [
+   "**values"
+  ],
+  "fllink.fx.base.parse_value": [
+   "text"
+  ],
   "fllink.fx.compressor": null,
   "fllink.fx.compressor.Compressor": null,
   "fllink.fx.compressor.Compressor.attack": [
@@ -512,6 +535,57 @@
   "fllink.paths.script_dir": [],
   "fllink.paths.session_dir": [],
   "fllink.paths.user_data": [],
+  "fllink.platforms": null,
+  "fllink.platforms.macos": null,
+  "fllink.platforms.macos.MidiPort": null,
+  "fllink.platforms.macos.MidiPort.send": [
+   "status",
+   "control",
+   "value"
+  ],
+  "fllink.platforms.macos.copy_as_admin": [
+   "source",
+   "target"
+  ],
+  "fllink.platforms.macos.fl_install_dirs": [],
+  "fllink.platforms.macos.fl_user_data": [],
+  "fllink.platforms.macos.fl_window_title": [],
+  "fllink.platforms.macos.ninja_finds_compiler": [],
+  "fllink.platforms.macos.press_move_mixer_track": [
+   "left",
+   "times"
+  ],
+  "fllink.platforms.macos.press_run_last_script": [],
+  "fllink.platforms.macos.vst3_dir": [],
+  "fllink.platforms.macos.write_launcher": [
+   "folder",
+   "python"
+  ],
+  "fllink.platforms.windows": null,
+  "fllink.platforms.windows.MidiPort": null,
+  "fllink.platforms.windows.MidiPort.send": [
+   "status",
+   "control",
+   "value"
+  ],
+  "fllink.platforms.windows.copy_as_admin": [
+   "source",
+   "target"
+  ],
+  "fllink.platforms.windows.fl_install_dirs": [],
+  "fllink.platforms.windows.fl_user_data": [],
+  "fllink.platforms.windows.fl_window_title": [],
+  "fllink.platforms.windows.ninja_finds_compiler": [],
+  "fllink.platforms.windows.press_move_mixer_track": [
+   "left",
+   "times"
+  ],
+  "fllink.platforms.windows.press_run_last_script": [],
+  "fllink.platforms.windows.vst3_dir": [],
+  "fllink.platforms.windows.write_launcher": [
+   "folder",
+   "python"
+  ],
   "fllink.plugindb": null,
   "fllink.plugindb.effects": [
    "root="
@@ -814,6 +888,64 @@
   "fllink.sdk.parse_value": [
    "text"
   ],
+  "fllink.skills": null,
+  "fllink.skills.SkillCommands": null,
+  "fllink.skills.SkillCommands.move_mixer_keys": [
+   "steps"
+  ],
+  "fllink.skills.SkillCommands.move_mixer_track": [
+   "src",
+   "dst"
+  ],
+  "fllink.skills.SkillCommands.sort_mixer": [
+   "order"
+  ],
+  "fllink.skills.SkillCommands.style": [
+   "apply=",
+   "rename=",
+   "sort=",
+   "groups="
+  ],
+  "fllink.skills.SkillCommands.theme": [],
+  "fllink.skills.SkillCommands.unsort_mixer": [
+   "moves"
+  ],
+  "fllink.skills.style": null,
+  "fllink.skills.style.StyleCommands": null,
+  "fllink.skills.style.StyleCommands.move_mixer_keys": [
+   "steps"
+  ],
+  "fllink.skills.style.StyleCommands.move_mixer_track": [
+   "src",
+   "dst"
+  ],
+  "fllink.skills.style.StyleCommands.sort_mixer": [
+   "order"
+  ],
+  "fllink.skills.style.StyleCommands.style": [
+   "apply=",
+   "rename=",
+   "sort=",
+   "groups="
+  ],
+  "fllink.skills.style.StyleCommands.theme": [],
+  "fllink.skills.style.StyleCommands.unsort_mixer": [
+   "moves"
+  ],
+  "fllink.skills.style.classify": [
+   "*names"
+  ],
+  "fllink.skills.style.plan": [
+   "fl",
+   "rename=",
+   "sort=",
+   "groups="
+  ],
+  "fllink.skills.style.styled_name": [
+   "group",
+   "name"
+  ],
+  "fllink.skills.style.theme": [],
   "fllink.style": null,
   "fllink.style.StyleCommands": null,
   "fllink.style.StyleCommands.move_mixer_keys": [

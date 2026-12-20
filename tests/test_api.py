@@ -6,7 +6,8 @@ Adding is fine: new names and new optional parameters pass. After adding, refres
 
     FLLINK_API_UPDATE=1 python -m pytest tests/test_api.py
 
-A removal or rename that is intended needs the same refresh, and belongs in the pull request's description.
+The refresh keeps old paths that still work (a name that moved and is re-exported) and drops what is gone, so an
+intended removal or rename needs the same refresh, and belongs in the pull request's description.
 """
 import argparse
 import importlib
@@ -110,9 +111,17 @@ def _missing(old: list | None, new: list | None) -> str | None:
 
 def test_public_api_is_stable(monkeypatch):
     now = {"python": _python_api(), "cli": _cli_api(monkeypatch)}
+    then = json.loads(SNAPSHOT.read_text(encoding="utf-8")) if SNAPSHOT.is_file() else {"python": {}, "cli": {}}
     if os.environ.get("FLLINK_API_UPDATE"):
+        for name, old in then["python"].items():            # keep old paths that are re-exports now
+            if name not in now["python"]:
+                try:
+                    _resolve(name)
+                except AttributeError:
+                    continue
+                now["python"][name] = old
         SNAPSHOT.write_text(json.dumps(now, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    then = json.loads(SNAPSHOT.read_text(encoding="utf-8"))
+        then = now
     broken = []
     for name, old in then["python"].items():
         if name == "fllink.__all__":

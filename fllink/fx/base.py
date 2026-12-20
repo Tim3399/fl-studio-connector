@@ -1,0 +1,196 @@
+"""Effect: any plug-in in a mixer slot. The classes for single plug-ins in this package build on it.
+
+To add a plug-in class: a module here with a subclass of Effect, decorated with @register, and its name in
+fllink/fx/__init__.py (_load).
+"""
+from __future__ import annotations
+
+import itertools
+import re
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..sdk import FL, Track
+
+_NUMBER = re.compile(r"([-+]?(?:\d+\.?\d*|\.\d+|inf))\s*(k?)\s*(hz|ms|sec|s\b|db|%|:1)?", re.I)
+
+
+def parse_value(text: str | None) -> tuple[float, str] | None:
+    """'1.2 kHz' -> (1200, 'hz'), '0.5 s' -> (500, 'ms'), '-18.0dB' -> (-18, 'db')."""
+    text = (text or "").replace(",", ".").replace("\u2212", "-").replace("∞", "inf")
+    expand = re.match(r"\s*1\s*:\s*(\d+\.?\d*)\s*$", text)
+    if expand and float(expand[1]) > 1:                       # an expander's "1:10.0" lies below "1.0:1"
+        return 1 / float(expand[1]), ":1"
+    m = _NUMBER.search(re.sub(r"\s*:\s*", ":", text))
+    if not m:
+        return None
+    value, unit = float(m[1]) * (1000 if m[2] else 1), (m[3] or "").lower()
+    return (value * 1000, "ms") if unit in ("s", "sec") else (value, unit)
+
+
+class _DisplayLags(Exception):
+    pass
+
+
+class Effect:
+    """Any plug-in in a mixer slot: slot, mix, bypass, params(), get() and set() by parameter name.
+    Plug-ins FLLink knows well get a subclass in fllink.fx with commands in real units (fx.wrap picks it)."""
+    spec = None                                               # an effects.Spec: setup() sets its controls by name
+    commands = ""
+
+    def __init__(self, fl: FL, track: Track, slot: int, plugin: str):
+        self.fl, self.track, self.slot, self.plugin = fl, track, slot, plugin
+        self._names: list[tuple[int, str]] | None = None
+        self._lags = False
+        self.added = False                                    # filled in by the effect commands
+        self.report: dict[str, str] = {}
+        self.problems: dict[str, str] = {}
+
+    def __repr__(self):
+        text = f"<{self.plugin} auf {self.track.name!r}, Slot {self.slot}{', neu' if self.added else ''}>"
+        if self.report:
+            text += f" eingestellt: {self.report}"
+        if self.problems:
+            text += f" NICHT EINGESTELLT: {self.problems}"
+        return text
+
+    def names(self) -> list[str]:
+        if self._names is None:
+            self.params()
+        return [n for _, n in self._names]
+
+    def params(self, search: str = "") -> list[dict]:
+        """Parameters as {name, value 0..1, display}. Many VSTs have hundreds: pass a search word."""
+        rows, start, total = [], 0, 1
+        while start < total:
+            page = self.fl.bridge.call("link.params", self.track.index, self.slot, start, 300)
+            rows, start, total = rows + page["params"], start + 300, page["total"]
+        self._names = [(r[0], r[1]) for r in rows]
+        return [{"name": n, "value": round(v, 4), "display": d} for _, n, v, d in rows if search.lower() in n.lower()]
+
+    def _index(self, name: str) -> int:
+        if self._names is None:
+            self.params()
+        exact = [i for i, n in self._names if n.lower() == name.lower()]
+        near = [(i, n) for i, n in self._names if name.lower() in n.lower()]
+        if exact:
+            return exact[0]
+        if len(near) == 1:
+            return near[0][0]
+        raise ValueError(f"Parameter {name!r} in {self.plugin} " +
+                         (f"ist mehrdeutig: {[n for _, n in near][:20]}" if near else "gibt es nicht. params() zeigt alle."))
+
+    def _read(self, i: int) -> dict:
+        _, name, value, display = self.fl.bridge.call("link.param", i, self.track.index, self.slot)
+        return {"name": name, "value": round(value, 4), "display": display}
+
+    def _write(self, i: int, value: float) -> dict:
+        self.fl.bridge.call("plugins.setParamValue", float(value), i, self.track.index, self.slot, 0, False)
+        return self._read(i)
+
+    def get(self, name: str) -> dict:
+        return self._read(self._index(name))
+
+    def set(self, name: str, value: float | str) -> dict:
+        """set("Threshold", 0.4) writes the raw 0..1 value. set("Threshold", "-18 dB") and
+        set("Type", "Low pass") search for the setting whose display matches."""
+        i = self._index(name)
+        if not isinstance(value, str):
+            if not 0 <= value <= 1:
+                raise ValueError(f"Rohwerte liegen zwischen 0 und 1. Echte Einheiten als Text: set({name!r}, '{value} dB')")
+            return self._write(i, value)
+        before = self._read(i)
+        try:
+            if not self._lags:
+                try:
+                    return self._search(i, value, fast=True)
+                except _DisplayLags:
+                    self._lags = True
+            return self._search(i, value, fast=False)
+        except Exception:
+            self._write(i, before["value"])
+            raise
+
+    def _probe(self, i: int, values: list[float], fast: bool) -> list[str]:
+        """What the plugin displays at each raw value."""
+        if not fast:
+            return [self._write(i, v)["display"] or "" for v in values]
+        ops = []
+        for v in values:
+            ops += [("plugins.setParamValue", [v, i, self.track.index, self.slot, 0, False]),
+                    ("link.param", [i, self.track.index, self.slot])]
+        return [row[3] or "" for row in self.fl.bridge.batch(ops)[1::2]]
+
+    def _search(self, i: int, wanted: str, fast: bool) -> dict:
+        """Find the raw value whose display matches. Most plugins update their display within one FL
+        callback (fast). If not, every step needs a callback of its own."""
+        def finish(v, expected):
+            row = self._write(i, v)
+            if fast and (row["display"] or "") != expected:
+                raise _DisplayLags
+            return row
+
+        target = parse_value(wanted)
+        steps = 16 if target else 128
+        xs = [n / steps for n in range(steps + 1)]
+        texts = self._probe(i, xs, fast)
+        if fast and len(set(texts)) == 1:
+            raise _DisplayLags
+        for want in (lambda t: t.strip().lower() == wanted.strip().lower(),
+                     lambda t: target is None and wanted.strip().lower() in t.lower()):
+            hits = [n for n, t in enumerate(texts) if want(t)]
+            if hits:                                          # the middle of a choice's range is safest
+                run = [n for n in hits if texts[n] == texts[hits[0]]]
+                mid = hits[0] if target else run[len(run) // 2]
+                return finish(xs[mid], texts[mid])
+        if target is None:
+            raise ValueError(f"Keine Einstellung heißt {wanted!r}. Gesehen: {list(dict.fromkeys(texts))[:40]}")
+
+        def numbers(xs, texts):
+            out = []
+            for x, t in zip(xs, texts):
+                p = parse_value(t)
+                if p and (not p[1] or not target[1] or p[1] == target[1]):
+                    out.append((x, p[0], t))
+            return out
+
+        points, goal = numbers(xs, texts), target[0]
+        if len({p[1] for p in points}) < 2:
+            raise ValueError(f"{self.plugin} zeigt diesen Wert nicht in {target[1] or 'Zahlen'} an, sondern als "
+                             f"{texts[0]!r} bis {texts[-1]!r}. Rohwert 0..1 setzen und nach Messung oder Gehör nachstellen.")
+        low, high = min(p[1] for p in points), max(p[1] for p in points)
+        if not low <= goal <= high:
+            raise ValueError(f"{wanted} liegt außerhalb von {low:g} bis {high:g}.")
+        inner, rounds = (15, 4) if fast else (1, 14)
+        best = min(points, key=lambda p: abs(p[1] - goal))
+        for _ in range(rounds):
+            if best[1] == goal:
+                break
+            pair = next(((p, q) for p, q in itertools.pairwise(points) if min(p[1], q[1]) <= goal <= max(p[1], q[1])), None)
+            if pair is None:
+                break
+            (lo, *_), (hi, *_) = pair
+            xs = [lo + (hi - lo) * n / (inner + 1) for n in range(1, inner + 1)]
+            points = [pair[0], *numbers(xs, self._probe(i, xs, fast)), pair[1]]
+            best = min([best, *points], key=lambda p: abs(p[1] - goal))
+        return finish(best[0], best[2])
+
+    def setup(self, **values) -> Effect:
+        """Set controls of this plug-in's spec in real units, e.g. setup(threshold=-18, ratio=4). None is skipped.
+        What FL now shows goes to .report, what it did not take to .problems; print() shows both."""
+        if self.spec is None:
+            raise TypeError(f"FLLink has no named controls for {self.plugin}: use params() and set().")
+        from ..effects import apply
+        unknown = set(values) - set(self.spec.controls)
+        if unknown:
+            raise TypeError(f"{self.plugin} has no {sorted(unknown)}. Known: {sorted(self.spec.controls)}")
+        apply(self, self.spec, {k: v for k, v in values.items() if v is not None})
+        return self
+
+    def mix(self, level: float) -> None:
+        """Dry/wet of the slot, 0..1."""
+        self.fl.bridge.call("mixer.setPluginMixLevel", self.track.index, self.slot, float(level))
+
+    def bypass(self) -> None:
+        """FL scripts cannot remove a plugin. Mix 0 takes it out of the sound."""
+        self.mix(0)
