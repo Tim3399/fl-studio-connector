@@ -82,5 +82,5 @@ def write_launcher(folder: Path, python: Path) -> Path:
     path = folder / "connect.command"
     path.write_text(f'#!/bin/sh\n# FLLink connector: leave this window open while you work with FL Studio.\n'
                     f'exec "{python}" -m fllink connect\n', encoding="utf-8")
-    os.chmod(path, 0o755)                                           # noqa: S103 - a script the user runs
+    os.chmod(path, 0o700)                                           # only the user starts it
     return path

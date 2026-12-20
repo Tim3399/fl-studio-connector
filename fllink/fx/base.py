@@ -7,10 +7,6 @@ from __future__ import annotations
 
 import itertools
 import re
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from ..sdk import FL, Track
 
 _NUMBER = re.compile(r"([-+]?(?:\d+\.?\d*|\.\d+|inf))\s*(k?)\s*(hz|ms|sec|s\b|db|%|:1)?", re.I)
 
@@ -38,7 +34,7 @@ class Effect:
     spec = None                                               # an effects.Spec: setup() sets its controls by name
     commands = ""
 
-    def __init__(self, fl: FL, track: Track, slot: int, plugin: str):
+    def __init__(self, fl, track, slot: int, plugin: str):      # an sdk.FL and its sdk.Track
         self.fl, self.track, self.slot, self.plugin = fl, track, slot, plugin
         self._names: list[tuple[int, str]] | None = None
         self._lags = False
