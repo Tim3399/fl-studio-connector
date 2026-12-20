@@ -1162,7 +1162,8 @@ def test_move_notes_between_channels(fake):
 
     def lossy(channel, notes, replace=True):                                 # the target loses a note
         out = real(channel, notes, replace)
-        return {**out, "notes": [n for n in out["notes"] if n["pitch"] != 62]} if channel == "Voc" else out
+        return {**out, "notes": [{**n, "pan": 0.1} if n["pitch"] == 62 else n for n in out["notes"]]} \
+            if channel == "Voc" else out                                      # pan changed on the way
 
     p.write = lossy
     with pytest.raises(FLError, match="NOT changed"):

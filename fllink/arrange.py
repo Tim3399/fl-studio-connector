@@ -189,7 +189,8 @@ class Pattern(Labelled):
 
     def move_notes(self, source, target, pitches=None) -> dict:
         """Move notes of this pattern from one channel to another, checked: read the source, ADD to the target, read
-        the target back and compare pitch, start, length and velocity of every moved note; only then remove them from
+        the target back and compare every note property (pitch, start, length, velocity, pan, release, filter cut and
+        resonance, colour, fine pitch, slide, porta, muted) of every moved note; only then remove them from
         the source. On any difference the source stays as it was and FLError says what differs. pitches (a list of
         MIDI numbers or names like "C5") moves only those, e.g. the kick from a drum part on one channel.
         Returns {"moved", "kept", "target_now"}. Run it once per pattern; a second run finds nothing to move."""
@@ -201,8 +202,12 @@ class Pattern(Labelled):
             return {"moved": 0, "kept": len(keep), "target_now": None}
         got = self.write(target, move, replace=False)["notes"]
 
-        def key(n):
-            return (n["pitch"], round(n["start"] * 96), round(n["length"] * 96), round(n.get("velocity", 0.8) * 100))
+        def key(n):                                  # every property FLLinkNotes reads, not only the main four
+            return (n["pitch"], round(n["start"] * 96), round(n["length"] * 96),
+                    *(round(n.get(k, d) * 1000) for k, d in (("velocity", .8), ("pan", .5), ("release", .5),
+                                                             ("fcut", .5), ("fres", .5))),
+                    *(int(n.get(k, 0)) for k in ("color", "pitchofs")),
+                    *(bool(n.get(k, False)) for k in ("slide", "porta", "muted")))
 
         have = {}
         for n in got:
