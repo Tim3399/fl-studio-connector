@@ -192,6 +192,13 @@ exports the mixdown; with `stems=True` (or a list of tracks) a folder gets the m
 file, each track soloed and recorded at the master (one playback per track). `preroll=1` starts a bar early so reverb
 and delay tails from before the range are in it.
 
+Long songs, faster than real time: `fl.export(path, offline=True)` arms FLLink Tap (parameter "Offline") for FL's own
+export and returns `ask_user`, the sentence asking the user to press Ctrl+R and Start in FL. FL renders offline, the
+tap records that render (the host reports VST3 `kOffline` processing) and `fl.export_finish()` cuts the bars and
+writes the file to FLLink's path; the file FL writes itself does not matter. FL's script API has no render command
+and its command-line renderer (`FL64.exe /R`) does not run while FL is open, so one click by the user is needed.
+With FLLink Stems in the master's last slot the same render also writes its aux inputs as stems.
+
 Project files: at most two per song, the main project and one FLLink project `<name>_fllink.flp`. Work
 happens in the main project, with `fl.snapshot()`/`fl.restore()` as undo; `fl.save()` overwrites the open file and
 returns the path it checked on disk. FL's API cannot save to a chosen path (only `midi.FPT_Save` and `FPT_SaveNew`,
