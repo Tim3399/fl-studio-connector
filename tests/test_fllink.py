@@ -1183,3 +1183,27 @@ def test_generator_presets(fake):
         ch.preset("Pluck")
     with pytest.raises(FLError, match="cannot load preset files"):
         fake.fl.channel("808").preset("Kick")
+
+
+def test_notes_wait_for_a_click_when_fl_is_not_in_front(fake):
+    """TR: armed and ready, but the shortcut never reached FL because another window was in front."""
+    import json as _json
+    from fllink import tap
+    fl = fake.fl
+    p = fl.pattern("Intro")
+    fake.run_notes_script()
+    (fl.bridge.folder / "notes_armed.txt").write_text(fl.info()["session"])
+    tries, seen = [], []
+
+    def hotkey():
+        tries.append(1)
+        seen.append(_json.loads((tap.folder() / "status.json").read_text()).get("busy"))
+        return fake.hotkey() if len(tries) >= 3 else False            # the user clicks into FL after a moment
+
+    fl.run_last_script, fl.notes_timeout = hotkey, 5
+    out = p.write("Voc", [("C5", 0, 1)])
+    assert len(out["notes"]) == 1 and len(tries) == 3
+    assert any(b and b.get("ask") and "Click into FL" in b["reason"] for b in seen)
+    fl.run_last_script, fl.notes_timeout = (lambda: False), 0.3
+    with pytest.raises(FLError, match="could not bring FL to the front"):
+        p.write("Voc", [("C5", 0, 1)])

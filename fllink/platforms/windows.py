@@ -181,17 +181,49 @@ def _keys(keys: list[tuple[int, int]]) -> bool:
     user.EnumWindows(visit, 0)
     if not found:
         return False
-    user.keybd_event(0x12, 0, 0, 0)              # a tap on Alt lets a background program change the focus
-    user.keybd_event(0x12, 0, 2, 0)
-    user.SetForegroundWindow(wintypes.HWND(found[0]))
-    time.sleep(0.2)
     user.GetForegroundWindow.restype = wintypes.HWND
-    if process(user.GetForegroundWindow()) != process(found[0]):
+    if process(user.GetForegroundWindow()) != process(found[0]) and not _bring_to_front(user, found[0]):
         return False
     for key, flags in keys:
         user.keybd_event(key, 0, flags, 0)
         time.sleep(0.02)
     return True
+
+
+def _bring_to_front(user, hwnd) -> bool:
+    """Windows lets a background program take the focus only in some cases. Try, in this order: a tap on Alt, then
+    attaching to the input of the window in front (the usual way for tools); True if FL is in front afterwards."""
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.windll.kernel32
+    target = wintypes.HWND(hwnd)
+
+    def front() -> bool:
+        pid_a, pid_b = wintypes.DWORD(), wintypes.DWORD()
+        user.GetWindowThreadProcessId(user.GetForegroundWindow(), ctypes.byref(pid_a))
+        user.GetWindowThreadProcessId(target, ctypes.byref(pid_b))
+        return pid_a.value == pid_b.value
+
+    if user.IsIconic(target):
+        user.ShowWindow(target, 9)                                  # SW_RESTORE
+    user.keybd_event(0x12, 0, 0, 0)                                 # a tap on Alt
+    user.keybd_event(0x12, 0, 2, 0)
+    user.SetForegroundWindow(target)
+    time.sleep(0.15)
+    if front():
+        return True
+    mine = kernel.GetCurrentThreadId()
+    theirs = user.GetWindowThreadProcessId(user.GetForegroundWindow(), None)
+    attached = theirs and theirs != mine and user.AttachThreadInput(mine, theirs, True)
+    try:
+        user.BringWindowToTop(target)
+        user.SetForegroundWindow(target)
+        user.SetFocus(target)
+    finally:
+        if attached:
+            user.AttachThreadInput(mine, theirs, False)
+    time.sleep(0.15)
+    return front()
 
 
 def vst3_dir() -> Path:

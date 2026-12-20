@@ -276,8 +276,25 @@ def run_notes_script(fl, request: dict, prompt: bool = True) -> dict:
     # The shortcut repeats the LAST script, so it is only safe after ours ran in this FL session.
     if armed.is_file() and armed.read_text(encoding="utf-8") == session:
         with fl.busy("Writing notes (Ctrl+Alt+Y)", seconds=4, keys=True):
-            if fl.run_last_script():
+            pressed = fl.run_last_script()
+            if pressed:
                 state = wait(4)
+        if not pressed and prompt:
+            # Windows may refuse to bring FL to the front from a background program, and the shortcut only reaches
+            # the window in front. Ask for one click into FL, then press it as soon as FL is in front.
+            from . import tap
+            end = time.monotonic() + fl.notes_timeout
+            with tap.busy(fl, "Click into FL once: FLLink then writes the notes (FL must be in front)",
+                          fl.notes_timeout, ask=True):
+                while state is None and time.monotonic() < end:
+                    if fl.run_last_script():
+                        state = wait(4)
+                    else:
+                        time.sleep(0.5)
+            if state is None:
+                raise FLError("FLLink could not bring FL to the front to run FLLinkNotes (Ctrl+Alt+Y only reaches the "
+                              "window in front), and nobody clicked into FL. Nothing was changed. Ask the user to "
+                              "click into FL, then run the step again.")
     if state is None and prompt:
         print("\nIn FL: Piano roll > tools menu (wrench) > Scripts > FLLinkNotes, once. After that FLLink runs it "
               "by itself in this FL session.", file=sys.stderr, flush=True)
