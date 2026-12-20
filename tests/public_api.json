@@ -1,0 +1,1075 @@
+{
+ "cli": {
+  "api": [],
+  "check": [
+   "track"
+  ],
+  "connect": [],
+  "docs": [
+   "--write"
+  ],
+  "doctor": [],
+  "exec": [
+   "--purpose",
+   "-m",
+   "file"
+  ],
+  "install": [],
+  "install-plugin": [
+   "--bundle",
+   "--rebuild"
+  ],
+  "learn": [
+   "--plugin",
+   "--track"
+  ],
+  "listen": [
+   "--solo",
+   "bars"
+  ],
+  "log": [
+   "--json"
+  ],
+  "mcp": [],
+  "multitrack": [
+   "--folder",
+   "bars"
+  ],
+  "notes": [
+   "--file",
+   "bars"
+  ],
+  "plugins": [
+   "search"
+  ],
+  "restore": [
+   "name"
+  ],
+  "run": [
+   "file"
+  ],
+  "scan": [],
+  "tap-window": [
+   "auto"
+  ]
+ },
+ "python": {
+  "fllink": null,
+  "fllink.__all__": [
+   "FL",
+   "__version__"
+  ],
+  "fllink.arrange": null,
+  "fllink.arrange.Channel": null,
+  "fllink.arrange.Channel.color": [
+   "value"
+  ],
+  "fllink.arrange.Channel.rename": [
+   "name"
+  ],
+  "fllink.arrange.Channel.to_mixer": [
+   "track"
+  ],
+  "fllink.arrange.Labelled": null,
+  "fllink.arrange.Labelled.color": [
+   "value"
+  ],
+  "fllink.arrange.Labelled.rename": [
+   "name"
+  ],
+  "fllink.arrange.Pattern": null,
+  "fllink.arrange.Pattern.color": [
+   "value"
+  ],
+  "fllink.arrange.Pattern.length": [
+   "bars"
+  ],
+  "fllink.arrange.Pattern.read": [
+   "channel"
+  ],
+  "fllink.arrange.Pattern.rename": [
+   "name"
+  ],
+  "fllink.arrange.Pattern.steps": [
+   "channel",
+   "grid"
+  ],
+  "fllink.arrange.Pattern.write": [
+   "channel",
+   "notes",
+   "replace="
+  ],
+  "fllink.arrange.PlaylistTrack": null,
+  "fllink.arrange.PlaylistTrack.color": [
+   "value"
+  ],
+  "fllink.arrange.PlaylistTrack.mute": [
+   "on="
+  ],
+  "fllink.arrange.PlaylistTrack.rename": [
+   "name"
+  ],
+  "fllink.arrange.PlaylistTrack.solo": [
+   "on="
+  ],
+  "fllink.arrange.ProjectCommands": null,
+  "fllink.arrange.ProjectCommands.channel": [
+   "ref"
+  ],
+  "fllink.arrange.ProjectCommands.ensure_piano_roll_ready": [
+   "timeout="
+  ],
+  "fllink.arrange.ProjectCommands.marker": [
+   "bar",
+   "name"
+  ],
+  "fllink.arrange.ProjectCommands.pattern": [
+   "ref",
+   "create="
+  ],
+  "fllink.arrange.ProjectCommands.piano_roll_status": [],
+  "fllink.arrange.ProjectCommands.play": [
+   "bar="
+  ],
+  "fllink.arrange.ProjectCommands.playlist_track": [
+   "ref"
+  ],
+  "fllink.arrange.ProjectCommands.project": [],
+  "fllink.arrange.ProjectCommands.run_last_script": [],
+  "fllink.arrange.ProjectCommands.select": [
+   "bars"
+  ],
+  "fllink.arrange.ProjectCommands.stop": [],
+  "fllink.arrange.color": [
+   "value"
+  ],
+  "fllink.arrange.note": [
+   "row"
+  ],
+  "fllink.arrange.pitch": [
+   "value"
+  ],
+  "fllink.arrange.run_notes_script": [
+   "fl",
+   "request",
+   "prompt="
+  ],
+  "fllink.audio": null,
+  "fllink.audio.Clip": null,
+  "fllink.audio.difference": [
+   "before",
+   "after"
+  ],
+  "fllink.audio.for_api": [
+   "path",
+   "max_mb="
+  ],
+  "fllink.audio.latency": [
+   "x",
+   "max_seconds"
+  ],
+  "fllink.audio.level_matched": [
+   "clips",
+   "target="
+  ],
+  "fllink.audio.measure": [
+   "audio",
+   "rate="
+  ],
+  "fllink.audio.overlaps": [
+   "stems",
+   "window="
+  ],
+  "fllink.audio.to_rate": [
+   "x",
+   "rate",
+   "target="
+  ],
+  "fllink.bridge": null,
+  "fllink.bridge.Bridge": null,
+  "fllink.bridge.Bridge.batch": [
+   "ops",
+   "timeout="
+  ],
+  "fllink.bridge.Bridge.call": [
+   "name",
+   "*args",
+   "timeout="
+  ],
+  "fllink.bridge.FLError": null,
+  "fllink.changelog": null,
+  "fllink.changelog.ChangeLog": null,
+  "fllink.changelog.ChangeLog.action": [
+   "source",
+   "what=",
+   "code="
+  ],
+  "fllink.changelog.ChangeLog.entries": [],
+  "fllink.changelog.ChangeLog.path": [],
+  "fllink.changelog.ChangeLog.project_id": [],
+  "fllink.changelog.ChangeLog.quiet": [],
+  "fllink.changelog.ChangeLog.record": [
+   "ops"
+  ],
+  "fllink.changelog.folder": [],
+  "fllink.changelog.is_change": [
+   "name"
+  ],
+  "fllink.cli": null,
+  "fllink.cli.doctor": [
+   "fl"
+  ],
+  "fllink.cli.install": [],
+  "fllink.cli.learn": [
+   "fl",
+   "first_track",
+   "only="
+  ],
+  "fllink.cli.main": [
+   "argv="
+  ],
+  "fllink.connector": null,
+  "fllink.connector.add_workspace": [
+   "folder"
+  ],
+  "fllink.connector.boxes": [],
+  "fllink.connector.launcher": [],
+  "fllink.connector.mailbox": [],
+  "fllink.connector.needed": [],
+  "fllink.connector.run": [
+   "fl",
+   "env",
+   "code",
+   "purpose=",
+   "source="
+  ],
+  "fllink.connector.running": [],
+  "fllink.connector.serve": [
+   "fl=",
+   "once="
+  ],
+  "fllink.connector.submit": [
+   "code",
+   "purpose=",
+   "source=",
+   "timeout="
+  ],
+  "fllink.connector.temp_mailbox": [],
+  "fllink.connector.workspaces": [],
+  "fllink.connector.write_shims": [
+   "box="
+  ],
+  "fllink.effects": null,
+  "fllink.effects.Control": null,
+  "fllink.effects.EffectCommands": null,
+  "fllink.effects.EffectCommands.chorus": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.effects.EffectCommands.compressor": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.effects.EffectCommands.delay": [
+   "note=",
+   "time=",
+   "**values"
+  ],
+  "fllink.effects.EffectCommands.distructor": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.effects.EffectCommands.effect": [
+   "kind",
+   "preset=",
+   "mix=",
+   "new=",
+   "**values"
+  ],
+  "fllink.effects.EffectCommands.emphasis": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.effects.EffectCommands.emphasizer": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.effects.EffectCommands.limiter": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.effects.EffectCommands.overdrive": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.effects.EffectCommands.parametric_eq": [
+   "bands",
+   "new=",
+   "mix="
+  ],
+  "fllink.effects.EffectCommands.reverb": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.effects.EffectCommands.soft_clipper": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.effects.EffectCommands.stereo_enhancer": [
+   "width=",
+   "**values"
+  ],
+  "fllink.effects.EffectCommands.stereo_shaper": [
+   "cross=",
+   "**values"
+  ],
+  "fllink.effects.EffectCommands.waveshaper": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.effects.Spec": null,
+  "fllink.effects.apply": [
+   "fx",
+   "spec",
+   "values"
+  ],
+  "fllink.effects.match": [
+   "control",
+   "names"
+  ],
+  "fllink.effects.reference": [],
+  "fllink.export": null,
+  "fllink.export.offline": null,
+  "fllink.export.offline.arm": [
+   "fl",
+   "path",
+   "bars",
+   "fmt",
+   "stems",
+   "overwrite"
+  ],
+  "fllink.export.offline.collect": [
+   "fl",
+   "timeout="
+  ],
+  "fllink.export.offline.cut": [
+   "x",
+   "idx",
+   "rate",
+   "job"
+  ],
+  "fllink.fx": null,
+  "fllink.fx.base": null,
+  "fllink.fx.base.Effect": null,
+  "fllink.fx.base.Effect.bypass": [],
+  "fllink.fx.base.Effect.get": [
+   "name"
+  ],
+  "fllink.fx.base.Effect.mix": [
+   "level"
+  ],
+  "fllink.fx.base.Effect.names": [],
+  "fllink.fx.base.Effect.params": [
+   "search="
+  ],
+  "fllink.fx.base.Effect.set": [
+   "name",
+   "value"
+  ],
+  "fllink.fx.base.Effect.setup": [
+   "**values"
+  ],
+  "fllink.fx.base.parse_value": [
+   "text"
+  ],
+  "fllink.fx.compressor": null,
+  "fllink.fx.compressor.Compressor": null,
+  "fllink.fx.compressor.Compressor.attack": [
+   "ms"
+  ],
+  "fllink.fx.compressor.Compressor.bypass": [],
+  "fllink.fx.compressor.Compressor.gain": [
+   "db"
+  ],
+  "fllink.fx.compressor.Compressor.get": [
+   "name"
+  ],
+  "fllink.fx.compressor.Compressor.knee": [
+   "kind"
+  ],
+  "fllink.fx.compressor.Compressor.mix": [
+   "level"
+  ],
+  "fllink.fx.compressor.Compressor.names": [],
+  "fllink.fx.compressor.Compressor.params": [
+   "search="
+  ],
+  "fllink.fx.compressor.Compressor.ratio": [
+   "x"
+  ],
+  "fllink.fx.compressor.Compressor.release": [
+   "ms"
+  ],
+  "fllink.fx.compressor.Compressor.set": [
+   "name",
+   "value"
+  ],
+  "fllink.fx.compressor.Compressor.setup": [
+   "**values"
+  ],
+  "fllink.fx.compressor.Compressor.spec": null,
+  "fllink.fx.compressor.Compressor.threshold": [
+   "db"
+  ],
+  "fllink.fx.known": [],
+  "fllink.fx.limiter": null,
+  "fllink.fx.limiter.Limiter": null,
+  "fllink.fx.limiter.Limiter.attack": [
+   "ms"
+  ],
+  "fllink.fx.limiter.Limiter.bypass": [],
+  "fllink.fx.limiter.Limiter.ceiling": [
+   "db"
+  ],
+  "fllink.fx.limiter.Limiter.compressor": [
+   "threshold=",
+   "ratio=",
+   "attack=",
+   "release="
+  ],
+  "fllink.fx.limiter.Limiter.gain": [
+   "db"
+  ],
+  "fllink.fx.limiter.Limiter.get": [
+   "name"
+  ],
+  "fllink.fx.limiter.Limiter.mix": [
+   "level"
+  ],
+  "fllink.fx.limiter.Limiter.names": [],
+  "fllink.fx.limiter.Limiter.params": [
+   "search="
+  ],
+  "fllink.fx.limiter.Limiter.release": [
+   "ms"
+  ],
+  "fllink.fx.limiter.Limiter.set": [
+   "name",
+   "value"
+  ],
+  "fllink.fx.limiter.Limiter.setup": [
+   "**values"
+  ],
+  "fllink.fx.limiter.Limiter.spec": null,
+  "fllink.fx.parametric_eq2": null,
+  "fllink.fx.parametric_eq2.ParametricEQ2": null,
+  "fllink.fx.parametric_eq2.ParametricEQ2.band": [
+   "n",
+   "type=",
+   "freq=",
+   "gain=",
+   "q=",
+   "order="
+  ],
+  "fllink.fx.parametric_eq2.ParametricEQ2.band_info": [
+   "n"
+  ],
+  "fllink.fx.parametric_eq2.ParametricEQ2.bands": [
+   "bands"
+  ],
+  "fllink.fx.parametric_eq2.ParametricEQ2.bypass": [],
+  "fllink.fx.parametric_eq2.ParametricEQ2.get": [
+   "name"
+  ],
+  "fllink.fx.parametric_eq2.ParametricEQ2.mix": [
+   "level"
+  ],
+  "fllink.fx.parametric_eq2.ParametricEQ2.names": [],
+  "fllink.fx.parametric_eq2.ParametricEQ2.params": [
+   "search="
+  ],
+  "fllink.fx.parametric_eq2.ParametricEQ2.set": [
+   "name",
+   "value"
+  ],
+  "fllink.fx.parametric_eq2.ParametricEQ2.setup": [
+   "**values"
+  ],
+  "fllink.fx.register": [],
+  "fllink.fx.wrap": [
+   "fl",
+   "track",
+   "slot",
+   "name"
+  ],
+  "fllink.guide": null,
+  "fllink.guide.describe": [
+   "item"
+  ],
+  "fllink.guide.drain": [
+   "fl"
+  ],
+  "fllink.guide.run_code": [
+   "code",
+   "env"
+  ],
+  "fllink.hotkey": null,
+  "fllink.hotkey.move_mixer_track": [
+   "steps"
+  ],
+  "fllink.hotkey.run_last_script": [],
+  "fllink.knowledge": null,
+  "fllink.knowledge.ask": [
+   "query="
+  ],
+  "fllink.knowledge.search": [
+   "query"
+  ],
+  "fllink.mcp_server": null,
+  "fllink.mcp_server.api_doc": [],
+  "fllink.mcp_server.check_start": [],
+  "fllink.mcp_server.effects_doc": [],
+  "fllink.mcp_server.knowledge_index": [],
+  "fllink.mcp_server.main": [],
+  "fllink.mcp_server.mix": [
+   "task"
+  ],
+  "fllink.mcp_server.mixer": [],
+  "fllink.mcp_server.plugins": [],
+  "fllink.mcp_server.project_log": [],
+  "fllink.mcp_server.run_python": [
+   "purpose",
+   "code"
+  ],
+  "fllink.mcp_server.search_knowledge": [
+   "query="
+  ],
+  "fllink.mcp_server.style_theme": [],
+  "fllink.meters": null,
+  "fllink.meters.MeterWatch": null,
+  "fllink.meters.MeterWatch.result": [],
+  "fllink.meters.MeterWatch.start": [],
+  "fllink.meters.MeterWatch.stop": [],
+  "fllink.paths": null,
+  "fllink.paths.exchange_dir": [],
+  "fllink.paths.piano_roll_dir": [],
+  "fllink.paths.plugin_db": [],
+  "fllink.paths.recent_projects": [],
+  "fllink.paths.script_dir": [],
+  "fllink.paths.session_dir": [],
+  "fllink.paths.user_data": [],
+  "fllink.platforms": null,
+  "fllink.platforms.macos": null,
+  "fllink.platforms.macos.MidiPort": null,
+  "fllink.platforms.macos.MidiPort.send": [
+   "status",
+   "control",
+   "value"
+  ],
+  "fllink.platforms.macos.copy_as_admin": [
+   "source",
+   "target"
+  ],
+  "fllink.platforms.macos.fl_install_dirs": [],
+  "fllink.platforms.macos.fl_user_data": [],
+  "fllink.platforms.macos.fl_window_title": [],
+  "fllink.platforms.macos.ninja_finds_compiler": [],
+  "fllink.platforms.macos.press_move_mixer_track": [
+   "left",
+   "times"
+  ],
+  "fllink.platforms.macos.press_run_last_script": [],
+  "fllink.platforms.macos.vst3_dir": [],
+  "fllink.platforms.macos.write_launcher": [
+   "folder",
+   "python"
+  ],
+  "fllink.platforms.windows": null,
+  "fllink.platforms.windows.MidiPort": null,
+  "fllink.platforms.windows.MidiPort.send": [
+   "status",
+   "control",
+   "value"
+  ],
+  "fllink.platforms.windows.copy_as_admin": [
+   "source",
+   "target"
+  ],
+  "fllink.platforms.windows.fl_install_dirs": [],
+  "fllink.platforms.windows.fl_user_data": [],
+  "fllink.platforms.windows.fl_window_title": [],
+  "fllink.platforms.windows.ninja_finds_compiler": [],
+  "fllink.platforms.windows.press_move_mixer_track": [
+   "left",
+   "times"
+  ],
+  "fllink.platforms.windows.press_run_last_script": [],
+  "fllink.platforms.windows.vst3_dir": [],
+  "fllink.platforms.windows.write_launcher": [
+   "folder",
+   "python"
+  ],
+  "fllink.plugindb": null,
+  "fllink.plugindb.effects": [
+   "root="
+  ],
+  "fllink.plugindb.find": [
+   "name",
+   "root="
+  ],
+  "fllink.plugindb.find_preset": [
+   "plugin",
+   "preset",
+   "midi_file"
+  ],
+  "fllink.plugindb.fl_root": [
+   "midi_file"
+  ],
+  "fllink.plugindb.presets": [
+   "plugin",
+   "midi_file"
+  ],
+  "fllink.plugindb.relative_to_fl": [
+   "preset",
+   "midi_file"
+  ],
+  "fllink.score": null,
+  "fllink.score.Notes": null,
+  "fllink.score.Song": null,
+  "fllink.score.as_text": [
+   "parts",
+   "beats_per_bar",
+   "limit="
+  ],
+  "fllink.score.find_project": [
+   "title",
+   "folders",
+   "files="
+  ],
+  "fllink.score.load": [
+   "path",
+   "bars="
+  ],
+  "fllink.score.notes_between": [
+   "song",
+   "first_bar",
+   "last_bar"
+  ],
+  "fllink.score.read": [
+   "path"
+  ],
+  "fllink.score.read_flp": [
+   "path"
+  ],
+  "fllink.score.read_midi": [
+   "path"
+  ],
+  "fllink.sdk": null,
+  "fllink.sdk.Effect": null,
+  "fllink.sdk.Effect.bypass": [],
+  "fllink.sdk.Effect.get": [
+   "name"
+  ],
+  "fllink.sdk.Effect.mix": [
+   "level"
+  ],
+  "fllink.sdk.Effect.names": [],
+  "fllink.sdk.Effect.params": [
+   "search="
+  ],
+  "fllink.sdk.Effect.set": [
+   "name",
+   "value"
+  ],
+  "fllink.sdk.Effect.setup": [
+   "**values"
+  ],
+  "fllink.sdk.FL": null,
+  "fllink.sdk.FL.ab": [
+   "before",
+   "after"
+  ],
+  "fllink.sdk.FL.busy": [
+   "reason",
+   "seconds=",
+   "keys="
+  ],
+  "fllink.sdk.FL.channel": [
+   "ref"
+  ],
+  "fllink.sdk.FL.ensure_piano_roll_ready": [
+   "timeout="
+  ],
+  "fllink.sdk.FL.ensure_tap": [
+   "track="
+  ],
+  "fllink.sdk.FL.export": [
+   "path",
+   "bars=",
+   "format=",
+   "stems=",
+   "one_pass=",
+   "preroll=",
+   "overwrite=",
+   "offline="
+  ],
+  "fllink.sdk.FL.export_finish": [
+   "timeout="
+  ],
+  "fllink.sdk.FL.info": [],
+  "fllink.sdk.FL.listen": [
+   "bars=",
+   "solo=",
+   "label=",
+   "hear=",
+   "preroll="
+  ],
+  "fllink.sdk.FL.marker": [
+   "bar",
+   "name"
+  ],
+  "fllink.sdk.FL.move_mixer_keys": [
+   "steps"
+  ],
+  "fllink.sdk.FL.move_mixer_track": [
+   "src",
+   "dst"
+  ],
+  "fllink.sdk.FL.multitrack": [
+   "bars",
+   "tracks=",
+   "hear=",
+   "folder=",
+   "max_minutes=",
+   "notes=",
+   "one_pass=",
+   "preroll="
+  ],
+  "fllink.sdk.FL.notes": [
+   "bars=",
+   "file=",
+   "hear="
+  ],
+  "fllink.sdk.FL.pattern": [
+   "ref",
+   "create="
+  ],
+  "fllink.sdk.FL.piano_roll_status": [],
+  "fllink.sdk.FL.play": [
+   "bar="
+  ],
+  "fllink.sdk.FL.playlist_track": [
+   "ref"
+  ],
+  "fllink.sdk.FL.plugins": [
+   "search="
+  ],
+  "fllink.sdk.FL.presets": [
+   "plugin",
+   "search="
+  ],
+  "fllink.sdk.FL.project": [],
+  "fllink.sdk.FL.project_files": [],
+  "fllink.sdk.FL.project_header": [],
+  "fllink.sdk.FL.restore": [
+   "snap"
+  ],
+  "fllink.sdk.FL.run_last_script": [],
+  "fllink.sdk.FL.save": [
+   "timeout="
+  ],
+  "fllink.sdk.FL.save_new_version": [
+   "timeout="
+  ],
+  "fllink.sdk.FL.scan": [],
+  "fllink.sdk.FL.select": [
+   "bars"
+  ],
+  "fllink.sdk.FL.snapshot": [
+   "name="
+  ],
+  "fllink.sdk.FL.sort_mixer": [
+   "order"
+  ],
+  "fllink.sdk.FL.stems_sidechain": [
+   "bars",
+   "hear=",
+   "preroll="
+  ],
+  "fllink.sdk.FL.stop": [],
+  "fllink.sdk.FL.style": [
+   "apply=",
+   "rename=",
+   "sort=",
+   "groups="
+  ],
+  "fllink.sdk.FL.tap_window": [
+   "open_on_job="
+  ],
+  "fllink.sdk.FL.theme": [],
+  "fllink.sdk.FL.track": [
+   "ref"
+  ],
+  "fllink.sdk.FL.unsort_mixer": [
+   "moves"
+  ],
+  "fllink.sdk.FL.use_fllink_project": [],
+  "fllink.sdk.Multitrack": null,
+  "fllink.sdk.Multitrack.summary": [],
+  "fllink.sdk.Track": null,
+  "fllink.sdk.Track.add": [
+   "plugin",
+   "preset="
+  ],
+  "fllink.sdk.Track.chorus": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.sdk.Track.color": [
+   "value"
+  ],
+  "fllink.sdk.Track.compressor": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.sdk.Track.delay": [
+   "note=",
+   "time=",
+   "**values"
+  ],
+  "fllink.sdk.Track.distructor": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.sdk.Track.effect": [
+   "kind",
+   "preset=",
+   "mix=",
+   "new=",
+   "**values"
+  ],
+  "fllink.sdk.Track.emphasis": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.sdk.Track.emphasizer": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.sdk.Track.eq": [
+   "band",
+   "gain=",
+   "freq=",
+   "width="
+  ],
+  "fllink.sdk.Track.fx": null,
+  "fllink.sdk.Track.info": [],
+  "fllink.sdk.Track.limiter": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.sdk.Track.mute": [
+   "on="
+  ],
+  "fllink.sdk.Track.overdrive": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.sdk.Track.pan": [
+   "value"
+  ],
+  "fllink.sdk.Track.parametric_eq": [
+   "bands",
+   "new=",
+   "mix="
+  ],
+  "fllink.sdk.Track.rename": [
+   "name"
+  ],
+  "fllink.sdk.Track.reverb": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.sdk.Track.send": [
+   "target",
+   "level="
+  ],
+  "fllink.sdk.Track.soft_clipper": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.sdk.Track.stereo_enhancer": [
+   "width=",
+   "**values"
+  ],
+  "fllink.sdk.Track.stereo_shaper": [
+   "cross=",
+   "**values"
+  ],
+  "fllink.sdk.Track.volume": [
+   "db=",
+   "change="
+  ],
+  "fllink.sdk.Track.waveshaper": [
+   "_kind=",
+   "**values"
+  ],
+  "fllink.sdk.db_to_fader": [
+   "db"
+  ],
+  "fllink.sdk.fader_to_db": [
+   "v"
+  ],
+  "fllink.sdk.parse_value": [
+   "text"
+  ],
+  "fllink.skills": null,
+  "fllink.skills.SkillCommands": null,
+  "fllink.skills.SkillCommands.move_mixer_keys": [
+   "steps"
+  ],
+  "fllink.skills.SkillCommands.move_mixer_track": [
+   "src",
+   "dst"
+  ],
+  "fllink.skills.SkillCommands.sort_mixer": [
+   "order"
+  ],
+  "fllink.skills.SkillCommands.style": [
+   "apply=",
+   "rename=",
+   "sort=",
+   "groups="
+  ],
+  "fllink.skills.SkillCommands.theme": [],
+  "fllink.skills.SkillCommands.unsort_mixer": [
+   "moves"
+  ],
+  "fllink.skills.style": null,
+  "fllink.skills.style.StyleCommands": null,
+  "fllink.skills.style.StyleCommands.move_mixer_keys": [
+   "steps"
+  ],
+  "fllink.skills.style.StyleCommands.move_mixer_track": [
+   "src",
+   "dst"
+  ],
+  "fllink.skills.style.StyleCommands.sort_mixer": [
+   "order"
+  ],
+  "fllink.skills.style.StyleCommands.style": [
+   "apply=",
+   "rename=",
+   "sort=",
+   "groups="
+  ],
+  "fllink.skills.style.StyleCommands.theme": [],
+  "fllink.skills.style.StyleCommands.unsort_mixer": [
+   "moves"
+  ],
+  "fllink.skills.style.classify": [
+   "*names"
+  ],
+  "fllink.skills.style.plan": [
+   "fl",
+   "rename=",
+   "sort=",
+   "groups="
+  ],
+  "fllink.skills.style.styled_name": [
+   "group",
+   "name"
+  ],
+  "fllink.skills.style.theme": [],
+  "fllink.style": null,
+  "fllink.style.StyleCommands": null,
+  "fllink.style.StyleCommands.move_mixer_keys": [
+   "steps"
+  ],
+  "fllink.style.StyleCommands.move_mixer_track": [
+   "src",
+   "dst"
+  ],
+  "fllink.style.StyleCommands.sort_mixer": [
+   "order"
+  ],
+  "fllink.style.StyleCommands.style": [
+   "apply=",
+   "rename=",
+   "sort=",
+   "groups="
+  ],
+  "fllink.style.StyleCommands.theme": [],
+  "fllink.style.StyleCommands.unsort_mixer": [
+   "moves"
+  ],
+  "fllink.style.classify": [
+   "*names"
+  ],
+  "fllink.style.plan": [
+   "fl",
+   "rename=",
+   "sort=",
+   "groups="
+  ],
+  "fllink.style.styled_name": [
+   "group",
+   "name"
+  ],
+  "fllink.style.theme": [],
+  "fllink.tap": null,
+  "fllink.tap.PluginTap": null,
+  "fllink.tap.PluginTap.record": [
+   "seconds",
+   "start"
+  ],
+  "fllink.tap.PluginTap.record_stems": [
+   "seconds",
+   "start"
+  ],
+  "fllink.tap.PluginTap.record_tracks": [
+   "tracks",
+   "seconds",
+   "start"
+  ],
+  "fllink.tap.PluginTap.slots": [
+   "tracks"
+  ],
+  "fllink.tap.build": [],
+  "fllink.tap.busy": [
+   "fl",
+   "reason",
+   "seconds=",
+   "keys="
+  ],
+  "fllink.tap.ensure": [
+   "fl",
+   "track=",
+   "info=",
+   "slots="
+  ],
+  "fllink.tap.folder": [],
+  "fllink.tap.install": [
+   "bundle="
+  ],
+  "fllink.tap.open_window": [
+   "fl",
+   "track="
+  ],
+  "fllink.tap.report": [
+   "clip",
+   "where"
+  ],
+  "fllink.tap.set_open_on_job": [
+   "on"
+  ],
+  "fllink.tap.settings": [],
+  "fllink.tap.status": [
+   "**fields"
+  ],
+  "fllink.tap.vst3_dir": [],
+  "fllink.wake": null,
+  "fllink.wake.open_port": [],
+  "fllink.wake.sandboxed": []
+ }
+}

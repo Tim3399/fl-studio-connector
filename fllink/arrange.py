@@ -9,6 +9,7 @@ import uuid
 
 from . import hotkey
 from .bridge import FLError
+from .platforms import current as platform
 
 COLORS = {"rot": 0xE5484D, "orange": 0xF2802B, "gelb": 0xF5D90A, "grün": 0x46A758, "türkis": 0x12A594, "blau": 0x3E7BFA,
           "lila": 0x8E4EC6, "pink": 0xE93D82, "braun": 0xA07553, "grau": 0x7E868C, "weiß": 0xF0F0F0, "schwarz": 0x1C1C1C}
@@ -211,9 +212,8 @@ class ProjectCommands:
         armed = armed_file.is_file() and armed_file.read_text(encoding="utf-8") == self.info()["session"]
         todo = ("Run `fllink install`: FLLinkNotes is missing or too old." if not version or version < 2 else
                 "" if armed else "Ask the user once per FL session: Piano roll > tools menu > Scripts > FLLinkNotes.")
-        if not todo and sys.platform == "darwin":
-            todo = ("On macOS the shortcut needs FL to be allowed to receive keystrokes from FLLink's terminal "
-                    "(System Settings > Privacy > Accessibility) if it fails; else the user runs FLLinkNotes again.")
+        if not todo:
+            todo = platform.KEYSTROKE_HINT
         return {"installed": bool(version), "version": version, "armed": armed, "ready": bool(version and version >= 2 and armed),
                 "todo": todo}
 

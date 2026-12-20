@@ -135,7 +135,7 @@ def plugins() -> str:
                  mime_type="application/json",
                  description="Instrument groups with tag, colour (Apple HIG system colours, dark) and keywords; fl.style().")
 def style_theme() -> str:
-    from .style import theme
+    from .skills.style import theme
     return json.dumps(theme(), ensure_ascii=False, indent=1)
 
 

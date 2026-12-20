@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..effects import SPECS
-from ..sdk import Effect
+from .base import Effect
 from . import register
 
 
