@@ -12,6 +12,9 @@ macos.py and windows.py offer the same names (tests/test_platforms.py checks tha
   press_run_last_script()       Ctrl/Cmd+Alt+Y in FL, only while FL has the keyboard; False if it did not happen
   press_move_mixer_track(left, times)   Alt/Opt+arrow in FL, the same way
   press_clone_channel()         Alt/Opt+C in FL: clones the selected channel (FLLink's ensure_channel)
+  press_browser_search(text)    Ctrl/Cmd+F in FL's focused browser, the text, Enter: FL's own search (Tim)
+  press_next_search_hit()       F3: the next search result
+  press_escape()                Esc: ends the browser search
   bring_fl_to_front()           make FL the window in front (FLLink Tap's "Done" card); False if it did not happen
   KEYSTROKE_HINT                what the user must allow so that the two above work, "" if nothing
   vst3_dir()                    where FL finds VST3 plug-ins

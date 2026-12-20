@@ -1305,6 +1305,9 @@ def rack(fake, monkeypatch):
     fake.browser = [("", -1), ("Generators", -100), ("3x Osc.fst", 4), ("FLEX.fst", 4), ("Kicks", -100),
                     ("22in Kick.wav", 7), ("Snares", -100), ("22in Kick.wav", 7)]
     monkeypatch.setattr("fllink.browser.platform.press_clone_channel", fake.clone)
+    monkeypatch.setattr("fllink.browser.platform.press_browser_search", fake.search)
+    monkeypatch.setattr("fllink.browser.platform.press_next_search_hit", fake.next_hit)
+    monkeypatch.setattr("fllink.browser.platform.press_escape", lambda: fake.log.append("esc") or True)
     monkeypatch.setattr("fllink.browser.time.sleep", lambda s: None)
     return fake
 
@@ -1335,6 +1338,31 @@ def test_ensure_channel_stops_when_enter_hits_another_channel(rack):
     with pytest.raises(FLError, match="Enter changed 0 '808' -> 'FLEX'"):
         rack.fl.ensure_channel("Lead", "FLEX")
     assert rack.chan[2] == "Voc #2"                                              # the clone was not renamed
+
+
+def test_ensure_channel_uses_fl_search_and_loose_names(rack):
+    """Tim: use FL's browser search, not a walk through the whole browser. TR: "3x Osc" vs "3xOsc"."""
+    rack.browser[2] = ("3xOsc.fst", 4)
+    rack.browser += [("Filler", 4)] * 3000                                         # a big library: no walking
+    got = rack.fl.ensure_channel("Bass", "3x Osc")
+    assert got["loaded"] == "3xOsc.fst" and ("search", "3x Osc") in rack.log and "esc" in rack.log
+
+
+def test_browser_empty_view_asks_the_user(rack, monkeypatch):
+    """TR: after a plug-in loaded, the browser sat in the empty TAGS view; FLLink Tap must ask the user, not the LLM."""
+    from fllink import tap
+    cards = []
+    real_busy = tap.busy
+
+    def busy(fl, reason, seconds=None, keys=False, ask=False):
+        cards.append((reason, ask))
+        rack.browser[0] = ("Generators", -100)                                  # the user clicks 'All'
+        return real_busy(fl, reason, seconds, keys, ask)
+    monkeypatch.setattr(tap, "busy", busy)
+    rack.browser = [("", -1)]
+    monkeypatch.setattr("fllink.browser.time.sleep", lambda s: None)
+    rack.fl.browser.listing(timeout=5)
+    assert cards and cards[-1][1] is True and "click 'All'" in cards[-1][0]
 
 
 def test_ensure_channel_unknown_item_changes_nothing(rack):

@@ -333,6 +333,20 @@ class Fake:
             rows[:] = [n for n in rows if not any(n is m for m, _ in marks)]
         self.last_script = "FLLinkNotes"
 
+    def search(self, text):
+        """FL's browser search: the results are the items containing the text; the first one is selected."""
+        self.hits = [i for i, (cap, kind) in enumerate(self.browser) if kind > -100 and text.lower() in cap.lower()]
+        self.log.append(("search", text))
+        if self.hits:
+            self.cursor = self.hits[0]
+        return True
+
+    def next_hit(self):
+        later = [i for i in getattr(self, "hits", []) if i > self.cursor]
+        if later:
+            self.cursor = later[0]
+        return True
+
     def clone(self):
         """Alt+C in the channel rack: a copy of the selected channel right after it."""
         if self.clone_fails:

@@ -17,9 +17,19 @@ FOLDER = -100                           # getFocusedNodeFileType: folders and co
 NEXT, PREV, TAB_RIGHT = 41, 40, 43
 
 
+def _plain(text: str) -> str:
+    """Lower case without spaces and punctuation: "3x Osc" and "3xOsc" are the same item (TR)."""
+    return "".join(ch for ch in text.lower() if ch.isalnum())
+
+
 def _same(caption: str, name: str) -> bool:
-    a, b = caption.strip().lower(), name.strip().lower()
-    return a == b or a.rsplit(".", 1)[0] == b
+    a, b = caption.strip(), name.strip()
+    return _plain(a) == _plain(b) or _plain(a.rsplit(".", 1)[0]) == _plain(b) or _plain(a) == _plain(b.rsplit(".", 1)[0])
+
+
+def _split(item: str) -> tuple[str | None, str]:
+    *folders, name = [p for p in item.replace("\\", "/").split("/") if p]
+    return (folders[-1] if folders else None), name
 
 
 class Browser:
@@ -36,14 +46,83 @@ class Browser:
     def focus(self) -> None:
         self.fl.bridge.batch([("ui.showWindow", [BROWSER]), ("ui.setFocused", [BROWSER])])
 
-    def find(self, item: str, max_steps: int = 5000, step: int = 40) -> tuple[str, int]:
-        """Walk the browser (opening folders on the way) until `item` is selected: a name ("FLEX", "22in Kick.wav")
-        or a path whose last folder must match too ("Kicks/22in Kick.wav"). Tries the other browser tabs when the
-        current one has nothing. Returns (caption, file type); FLError if it is not found."""
-        *folders, name = [p for p in item.replace("\\", "/").split("/") if p]
-        parent = folders[-1] if folders else None
+    def listing(self, timeout: float = 120) -> None:
+        """Make sure the browser lists items. TR: after loading a plug-in it showed the TAGS/favourites view with an
+        empty list, answered ('', -1) and no tab switch got it out. FLLink tries itself (focus, a step, the tabs);
+        if that fails FLLink Tap asks the user and FLLink waits until the browser lists items again."""
         b = self.fl.bridge
         self.focus()
+        if self.selected() != ("", -1):
+            return
+        for op in (("ui.navigateBrowser", NEXT, False), ("ui.navigateBrowserTabs", 0), ("ui.navigateBrowser", NEXT, False),
+                   *[("ui.navigateBrowserTabs", TAB_RIGHT), ("ui.navigateBrowser", NEXT, False)] * 6):
+            b.call(*op)
+            if self.selected() != ("", -1):
+                return
+        from . import tap
+        end = time.monotonic() + timeout
+        with tap.busy(self.fl, "FL's browser shows an empty list. In the browser (left side of FL) click 'All' at "
+                               "the top and select any item in the list. FLLink goes on by itself.", timeout, ask=True):
+            while time.monotonic() < end:
+                time.sleep(0.5)
+                if self.selected() != ("", -1):
+                    return
+        raise FLError("FL's browser showed an empty list and nobody switched it to 'All' although FLLink Tap asked. "
+                      "Nothing was changed; run the step again to ask once more.")
+
+    def find(self, item: str, max_steps: int = 1500, step: int = 40, hits: int = 40) -> tuple[str, int]:
+        """Select `item` in FL's browser: a name ("FLEX", "22in Kick.wav") or a path whose last folder must match too
+        ("Kicks/22in Kick.wav"). First with FL's own search (Ctrl+F, the name, Enter, then F3 through up to `hits`
+        results; Tim: walking the whole browser takes too long), then by walking the browser as a fallback.
+        Returns (caption, file type); FLError if it is not found."""
+        try:
+            return self.search(item, hits)
+        except FLError as e:
+            first = str(e)
+        try:
+            return self.walk(item, max_steps, step)
+        except FLError as e:
+            raise FLError(f"{first} Walking the browser: {e}") from None
+
+    def search(self, item: str, hits: int = 40) -> tuple[str, int]:
+        """FL's browser search: Ctrl+F, the name, Enter; then F3 to the next result until the caption (and folder)
+        match. Needs FL in front (keys)."""
+        parent, name = _split(item)
+        self.listing()
+        if not platform.press_browser_search(name.rsplit(".", 1)[0] if "." in name else name):
+            raise FLError("FL's browser search needs FL in front (keys did not reach it).")
+        time.sleep(0.6)
+        last = None
+        for _ in range(hits):
+            now = self.selected()
+            if _same(now[0], name) and (parent is None or _plain(self.folder_of() or "") == _plain(parent)):
+                return now
+            if now == last and now[0]:                           # F3 does not move any more: no more results
+                break
+            last = now
+            platform.press_next_search_hit()
+            time.sleep(0.15)
+        platform.press_escape()
+        raise FLError(f"FL's browser search found no {item!r} (searched for {name!r}).")
+
+    def folder_of(self, most: int = 60) -> str | None:
+        """The folder the selected item is in: step up to the nearest folder line, then back down."""
+        b = self.fl.bridge
+        up, found = 0, None
+        for up in range(1, most + 1):
+            b.call("ui.navigateBrowser", PREV, False)
+            cap, kind = self.selected()
+            if kind is not None and kind <= FOLDER:
+                found = cap
+                break
+        b.batch([("ui.navigateBrowser", [NEXT, False])] * up)
+        return found
+
+    def walk(self, item: str, max_steps: int = 1500, step: int = 40) -> tuple[str, int]:
+        """Walk the browser (opening folders on the way) until `item` is selected. Slow on a big library."""
+        parent, name = _split(item)
+        b = self.fl.bridge
+        self.listing()
         walked, tabs = 0, 0
         while walked < max_steps:
             if self.selected() == ("", -1):                       # Astra: an empty tab answers ('', -1)
@@ -134,7 +213,7 @@ def ensure_channel(fl, name: str, item: str, source=None, tries: int = 3, settle
         browser.focus()
         target = b.call("channels.selectedChannel", False, 0, True)
         caption = browser.selected()[0]
-        if target != new or not _same(caption, item.replace("\\", "/").split("/")[-1]):
+        if target != new or not _same(caption, _split(item)[1]):
             raise FLError(f"Before Enter: selected channel {target} (wanted {new}), browser on {caption!r}. "
                           f"Stopped; the empty clone {cloned[new][0]!r} is left (delete it or use it).")
         b.call("ui.enter")
@@ -148,6 +227,8 @@ def ensure_channel(fl, name: str, item: str, source=None, tries: int = 3, settle
         changed = [i for i in range(max(len(after), len(cloned)))
                    if i >= len(after) or i >= len(cloned) or after[i] != cloned[i]]
         b.call("channels.showEditor", new, 0, True)
+        browser.focus()                                           # TR: after Enter the browser answered ('', -1)
+        platform.press_escape()                                   # end the search, the browser lists everything again
         if changed != [new]:
             what = ", ".join(f"{i} {cloned[i][0] if i < len(cloned) else '-'!r} -> "
                              f"{after[i][0] if i < len(after) else '-'!r}" for i in changed) or "nothing"

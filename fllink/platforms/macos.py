@@ -49,6 +49,20 @@ def press_clone_channel() -> bool:
     return _keys('keystroke "c" using {option down}')               # Opt+C [not tested live on macOS]
 
 
+def press_browser_search(text: str) -> bool:
+    """Cmd+F in FL's focused browser, the text, Return [not tested live on macOS]."""
+    quoted = text.replace("\\", "\\\\").replace('"', '\\"')
+    return _keys(f'keystroke "f" using {{command down}}\ndelay 0.2\nkeystroke "{quoted}"\nkey code 36')
+
+
+def press_next_search_hit() -> bool:
+    return _keys("key code 99")                                     # F3
+
+
+def press_escape() -> bool:
+    return _keys("key code 53")
+
+
 def bring_fl_to_front() -> bool:
     return _keys("")
 

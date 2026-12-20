@@ -11,7 +11,7 @@ NAME = "windows"
 KEYSTROKE_HINT = ""
 
 _CTRL, _ALT, _Y, _LEFT, _RIGHT = 0x11, 0x12, 0x59, 0x25, 0x27          # virtual keys
-_C = 0x43
+_C, _F, _SHIFT, _ENTER, _F3, _ESC = 0x43, 0x46, 0x10, 0x0D, 0x72, 0x1B
 
 
 class MidiPort:
@@ -144,6 +144,29 @@ def press_run_last_script() -> bool:
 
 def press_clone_channel() -> bool:
     return _keys([(_ALT, 0), (_C, 0), (_C, 2), (_ALT, 2)])                                     # Alt+C
+
+
+def press_browser_search(text: str) -> bool:
+    """Ctrl+F in FL's focused browser (search all folders), the text, Enter. Characters without a key on this
+    keyboard layout are left out."""
+    import ctypes
+    keys = [(_CTRL, 0), (_F, 0), (_F, 2), (_CTRL, 2)]
+    for ch in text:
+        code = ctypes.windll.user32.VkKeyScanW(ord(ch))
+        if code == -1 or code & 0xFFFF == 0xFFFF:
+            continue
+        vk, mods = code & 0xFF, (code >> 8) & 0xFF
+        held = [k for bit, k in ((1, _SHIFT), (2, _CTRL), (4, _ALT)) if mods & bit]
+        keys += [(k, 0) for k in held] + [(vk, 0), (vk, 2)] + [(k, 2) for k in reversed(held)]
+    return _keys(keys + [(_ENTER, 0), (_ENTER, 2)])
+
+
+def press_next_search_hit() -> bool:
+    return _keys([(_F3, 0), (_F3, 2)])                                                        # F3
+
+
+def press_escape() -> bool:
+    return _keys([(_ESC, 0), (_ESC, 2)])
 
 
 def bring_fl_to_front() -> bool:

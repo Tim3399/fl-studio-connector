@@ -292,6 +292,24 @@ def _note_dirs(fl) -> list:
     return found
 
 
+def _ran_since(fl, session: str) -> bool:
+    """Did FLLinkNotes run in this FL session (its state file is newer than the session start)? Then it is FL's last
+    script and the shortcut repeats it, even if that run had nothing to do. The session id is the device script's
+    start time."""
+    try:
+        since = float(session)
+    except (TypeError, ValueError):
+        return False
+    for d in _note_dirs(fl):
+        f = d / "notes_state.json"
+        try:
+            if f.stat().st_mtime >= since:
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def run_notes_script(fl, request: dict, prompt: bool = True, focus: int | None = None) -> dict:
     """Hand a request to the piano-roll script FLLinkNotes and wait for its answer (notes_state.json)."""
     b, rid, start = fl.bridge, uuid.uuid4().hex, time.time()
@@ -321,6 +339,8 @@ def run_notes_script(fl, request: dict, prompt: bool = True, focus: int | None =
 
     state = None
     # The shortcut repeats the LAST script, so it is only safe after ours ran in this FL session.
+    if not (armed.is_file() and armed.read_text(encoding="utf-8") == session) and _ran_since(fl, session):
+        armed.write_text(session, encoding="utf-8")         # the user started it without FLLink waiting (TR)
     if armed.is_file() and armed.read_text(encoding="utf-8") == session:
         with fl.busy("Writing notes (Ctrl+Alt+Y)", seconds=4, keys=True):
             if focus is not None:                # the Tap window that busy() opened took FL's inner focus
@@ -343,21 +363,27 @@ def run_notes_script(fl, request: dict, prompt: bool = True, focus: int | None =
                         time.sleep(0.5)
             if state is None:
                 raise FLError("FLLink could not bring FL to the front to run FLLinkNotes (Ctrl+Alt+Y only reaches the "
-                              "window in front), and nobody clicked into FL. Nothing was changed. Ask the user to "
-                              "click into FL, then run the step again.")
+                              "window in front), and nobody clicked into FL although FLLink Tap asked. Nothing was "
+                              "changed; run the step again to ask once more.")
     if state is None and prompt:
+        # FL's script API cannot start a piano-roll script (no such function in the API; ilmcp.runPRScript exists only
+        # in FL's own assistant, not importable from scripts: TR, 20 Dec 2026). So FLLink Tap asks the user, never
+        # the LLM (Tim), and FLLink goes on by itself as soon as the script answered.
+        from . import tap
         print("\nIn FL: Piano roll > tools menu (wrench) > Scripts > FLLinkNotes, once. After that FLLink runs it "
               "by itself in this FL session.", file=sys.stderr, flush=True)
-        state = wait(fl.notes_timeout)
+        with tap.busy(fl, "Once per FL session: in the open Piano roll click the wrench (tools menu) > Scripts > "
+                          "FLLinkNotes. FLLink goes on by itself.", fl.notes_timeout, ask=True):
+            state = wait(fl.notes_timeout)
     if state is None:
         for d in dirs:
             try:
                 (d / "notes_request.json").write_text("{}", encoding="utf-8")
             except OSError:
                 pass
-        raise FLError("The piano-roll script FLLinkNotes did not run, nothing was changed. Ask the user to start it "
-                      "once: Piano roll > tools menu > Scripts > FLLinkNotes. fl.piano_roll_status() shows the state. "
-                      "(The piano roll script did not run; nothing was changed.)")
+        raise FLError("The piano-roll script FLLinkNotes did not run, nothing was changed. FLLink Tap asked the user "
+                      f"for {fl.notes_timeout:.0f} s to start it (Piano roll > tools menu > Scripts > FLLinkNotes); "
+                      "run the step again to ask once more. (The piano roll script did not run; nothing was changed.)")
     if state.get("error"):
         raise FLError("Piano roll script FLLinkNotes: " + state["error"])
     return state
@@ -390,7 +416,12 @@ class ProjectCommands:
         text = script.read_text(encoding="utf-8") if script.is_file() else ""
         version = int(m[1]) if (m := re.search(r"^VERSION = (\d+)", text, re.M)) else (1 if text else None)
         armed_file = self.bridge.folder / "notes_armed.txt"
-        armed = armed_file.is_file() and armed_file.read_text(encoding="utf-8") == self.info()["session"]
+        session = self.info()["session"]
+        armed = armed_file.is_file() and armed_file.read_text(encoding="utf-8") == session
+        if not armed and version:                # TR: the user ran FLLinkNotes while FLLink was not waiting for it
+            armed = _ran_since(self, session)
+            if armed:
+                armed_file.write_text(session, encoding="utf-8")
         todo = ("Run `fllink install`: FLLinkNotes is missing or too old." if not version or version < 3 else
                 "" if armed else "Ask the user once per FL session: Piano roll > tools menu > Scripts > FLLinkNotes.")
         if not todo:
