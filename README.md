@@ -344,7 +344,8 @@ configuration, and the same runner. `fllink mcp` starts an MCP server over stdio
   `Kick und Bass` or `true peak`, then pass a result's slug or URI to read the full article. Search accepts
   English and German keywords. Articles are written in English.
 - Resource `fllink://knowledge/index` links to the bundled mixing and mastering articles under
-  `fllink://knowledge/<slug>`. To extend the library, add a topic and search terms in `fllink/knowledge.py`.
+  `fllink://knowledge/<slug>`. To extend the library, add a Markdown file with a
+  title and keywords to `fllink/knowledge/articles/`.
   Include a symptom, a listening test, a reversible intervention and a way to check the result.
 - Tool `check_start`: the start check (FLLink Tap must sit in the master's last slot).
 - Resources `fllink://docs/api` (every command and the recommended way to work), `fllink://docs/effects`, and live
