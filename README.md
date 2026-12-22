@@ -251,6 +251,18 @@ p.move_notes("Ch 0", "Kick", pitches=["C5"])                  # move notes to an
 fl.marker(17, "Drop"); fl.select((17, 25)); fl.play(17); fl.stop()
 ```
 
+### Arrangement check
+
+```python
+a = fl.arrangement()          # every clip: track, bar, length in bars, pattern, its channels
+r = fl.check_arrangement()    # names promise bars: "Drums Verse @ 17, 33"; missing, extra and overlapping clips
+fl.why_silent("Bass", 17)     # the first break: no note there, muted playlist track, muted channel, mixer, routing
+```
+
+FL's script API cannot read playlist clips, so these read the saved project file and say so in `source` (file, time
+of the save, and whether FL holds changes that are not saved yet). Mutes, mixer and routing come from FL live. Nothing
+is changed.
+
 ### Channels, instruments, samples and presets
 
 ```python

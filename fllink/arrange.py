@@ -460,6 +460,25 @@ class ProjectCommands:
         from .browser import Browser
         return Browser(self)
 
+    def arrangement(self, file=None) -> dict:
+        """Which pattern lies where on the playlist, from the SAVED project file (FL's API cannot read clips):
+        {"source", "clips": [{"track", "track_name", "bar", "bars", "pattern", "name", "channels"}]}. Reads only;
+        "source" says when the file was saved and whether FL holds newer changes."""
+        from .playlist import arrangement
+        return arrangement(self, file)
+
+    def check_arrangement(self, file=None) -> dict:
+        """Check the playlist against the bars pattern names promise ("Drums Verse @ 17, 33"): missing and extra
+        placements per pattern, and overlapping clips on one track. {"source", "ok", "problems", "patterns"}."""
+        from .playlist import check
+        return check(self, file)
+
+    def why_silent(self, channel, bar: float, file=None) -> dict:
+        """Why `channel` does not sound at `bar`: notes in a clip there (saved file), playlist track mute, channel
+        mute, mixer track mute and fader, routing (live). Stops at the first break: "first_problem"."""
+        from .playlist import why_silent
+        return why_silent(self, channel, bar, file)
+
     def ensure_channel(self, name: str, item: str, source=None) -> dict:
         """fl.ensure_channel("Bass", "3x Osc"): the channel `name`, created if missing by cloning a channel (Alt+C),
         loading `item` from FL's browser into the clone (Enter) and naming it. Every step is checked; on any channel

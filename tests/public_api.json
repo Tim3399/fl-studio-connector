@@ -127,9 +127,15 @@
    "on="
   ],
   "fllink.arrange.ProjectCommands": null,
+  "fllink.arrange.ProjectCommands.arrangement": [
+   "file="
+  ],
   "fllink.arrange.ProjectCommands.browser": null,
   "fllink.arrange.ProjectCommands.channel": [
    "ref"
+  ],
+  "fllink.arrange.ProjectCommands.check_arrangement": [
+   "file="
   ],
   "fllink.arrange.ProjectCommands.ensure_channel": [
    "name",
@@ -160,6 +166,11 @@
    "bars"
   ],
   "fllink.arrange.ProjectCommands.stop": [],
+  "fllink.arrange.ProjectCommands.why_silent": [
+   "channel",
+   "bar",
+   "file="
+  ],
   "fllink.arrange.color": [
    "value"
   ],
@@ -698,6 +709,24 @@
    "folder",
    "python"
   ],
+  "fllink.playlist": null,
+  "fllink.playlist.arrangement": [
+   "fl",
+   "file="
+  ],
+  "fllink.playlist.check": [
+   "fl",
+   "file="
+  ],
+  "fllink.playlist.promised_bars": [
+   "name"
+  ],
+  "fllink.playlist.why_silent": [
+   "fl",
+   "channel",
+   "bar",
+   "file="
+  ],
   "fllink.plugindb": null,
   "fllink.plugindb.effects": [
    "root="
@@ -781,6 +810,9 @@
   "fllink.sdk.FL.add_project_root": [
    "folder"
   ],
+  "fllink.sdk.FL.arrangement": [
+   "file="
+  ],
   "fllink.sdk.FL.browser": null,
   "fllink.sdk.FL.busy": [
    "reason",
@@ -789,6 +821,9 @@
   ],
   "fllink.sdk.FL.channel": [
    "ref"
+  ],
+  "fllink.sdk.FL.check_arrangement": [
+   "file="
   ],
   "fllink.sdk.FL.ensure_channel": [
    "name",
@@ -913,6 +948,11 @@
    "moves"
   ],
   "fllink.sdk.FL.use_fllink_project": [],
+  "fllink.sdk.FL.why_silent": [
+   "channel",
+   "bar",
+   "file="
+  ],
   "fllink.sdk.Multitrack": null,
   "fllink.sdk.Multitrack.summary": [],
   "fllink.sdk.Track": null,

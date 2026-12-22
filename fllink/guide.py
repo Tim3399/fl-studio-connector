@@ -90,6 +90,12 @@ fl.add_project_root("D:/Music")                where the user saves projects, if
 fl.piano_roll_status()                         installed, armed. Notes go through FL's piano-roll script FLLinkNotes;
                                                FL lets only the user start it once per FL session: FLLink Tap asks
                                                them and waits by itself. Just call p.write / p.read.
+fl.arrangement()                               which pattern lies where (from the SAVED file; "source" says when and
+                                               whether FL holds newer changes): track, bar, bars, pattern, channels
+fl.check_arrangement()                         pattern names promise bars ("Drums Verse @ 17, 33"): missing/extra
+                                               placements and overlapping clips; reads only
+fl.why_silent("Bass", 17)                      first break in the chain: notes in a clip there, playlist track mute,
+                                               channel mute, mixer track mute/fader, routing
 fl.playlist_track(1).mute(); fl.marker(17, "Drop"); fl.select((17, 25)); fl.play(17); fl.stop()
 fl.ensure_tap()                   start check: FLLink Tap (records inside FL) must sit in the master's LAST slot.
                                   If it is not ok, recording refuses: tell the user its note (load or drag it there).

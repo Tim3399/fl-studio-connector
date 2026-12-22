@@ -176,7 +176,7 @@ class Fake:
             setTargetFxTrack=target, selectOneChannel=lambda c, g: (setattr(f, "selected", c), f.visible.add(1)),   # FL shows the rack
             setGridBit=lambda i, n, v, g: (steps(i).add if v else steps(i).discard)(n), getGridBit=lambda i, n, g: n in steps(i), getChannelType=lambda c, g: f.ctypes[c],
             selectedChannel=lambda none=False, off=0, g=False: f.selected if f.selected is not None else -1,
-            isChannelSelected=lambda c, g=False: c == f.selected,
+            isChannelSelected=lambda c, g=False: c == f.selected, isChannelMuted=lambda c, g=False: c in getattr(f, "ch_muted", ()),
             showEditor=lambda c, v=-1, g=False: f.log.append(("editor", c, v)),
             setStepParameterByIndex=lambda i, pat, n, k, v, g: f.stepp.__setitem__((pat, i, n, k), v))
         def idle_only():                                 # FL 2026 on Windows: refused while it handles MIDI
@@ -196,7 +196,7 @@ class Fake:
             jumpToPattern=lambda i: setattr(f, "pattern", i), setPatternLength=pat_len,
             getPatternLength=lambda i: f.plen.get(i, 16), clearPattern=lambda i: f.log.append("DIALOG"))
         mod("playlist", trackCount=lambda: 500, getTrackName=lambda i: f.pl.get(i, f"Track {i}"), setTrackName=lambda i, n: f.pl.__setitem__(i, n),
-            getTrackColor=cl["get"], setTrackColor=cl["set"], muteTrack=lambda i, v: f.log.append(("plmute", i, v)), soloTrack=lambda i, v: f.log.append(("plsolo", i, v)))
+            getTrackColor=cl["get"], setTrackColor=cl["set"], muteTrack=lambda i, v: f.log.append(("plmute", i, v)), isTrackMuted=lambda i: i in getattr(f, "pl_muted", ()), soloTrack=lambda i, v: f.log.append(("plsolo", i, v)))
         mod("arrangement", selectionStart=lambda: f.sel[0], selectionEnd=lambda: f.sel[1],
             selectionClear=lambda: setattr(f, "sel", (0, 0)), selectionSet=lambda a, b, *r: setattr(f, "sel", (a, b)),
             addAutoTimeMarker=lambda t, n: f.log.append(("marker", t, n)))
