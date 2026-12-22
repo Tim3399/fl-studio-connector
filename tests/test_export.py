@@ -231,3 +231,19 @@ def test_stems_of_the_whole_song(fake, tmp_path):  # noqa: F811
     out = fake.fl.export(tmp_path / "stems", stems=["Kick"])
     assert out["route"] == "live" and len(fake.passes) == 2
     assert out["files"]["Kick"]["seconds"] == out["files"]["Master"]["seconds"] > 24
+
+
+def test_a_recording_that_stops_waiting_disarms_the_tap(tapped, monkeypatch):
+    """Else FLLink Tap would record the user's next export, and their selection would stay changed."""
+    from fllink.export import offline
+    f, fl = tapped, tapped.fl
+    f.sel = (100, 200)
+
+    def stop(*a, **k):
+        assert f.fx[0][f.slots - 1].values["Offline"] == 1
+        raise KeyboardInterrupt
+    monkeypatch.setattr(offline, "_wait", stop)
+    with pytest.raises(KeyboardInterrupt):
+        fl.listen((1, 13), offline=True)
+    assert f.fx[0][f.slots - 1].values["Offline"] == 0 and f.sel == (100, 200)
+    assert not offline._job_file().exists()

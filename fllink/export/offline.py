@@ -135,7 +135,20 @@ def render(fl, job: dict, timeout: float = 900, start_within: float | None = Non
         text += " Without it FLLink records live when the time is up."
     with tap.busy(fl, text, start_within or timeout, ask=True,
                   confirm=LIVE_BUTTON if start_within is not None else None) as update:
-        meta = _wait(fl, job, base, timeout, start_within, update)
+        try:
+            meta = _wait(fl, job, base, timeout, start_within, update)
+        except NotStarted:
+            raise                                           # disarmed already
+        except BaseException as e:
+            # only a timed-out fl.export stays armed, for fl.export_finish(); else the user's next export would be
+            # recorded and their selection would stay changed
+            if job["path"] is None or not isinstance(e, FLError):
+                try:
+                    disarm(fl, job)
+                    _job_file().unlink(missing_ok=True)
+                except FLError:                             # FL is in its export dialog
+                    pass
+            raise
     if meta.get("overflow"):
         raise FLError("FLLink Tap lost audio during the render. Please export again.")
     rate, channels = int(meta["rate"]), int(meta.get("channels", 2))
@@ -215,7 +228,8 @@ def _wait(fl, job: dict, base: Path, timeout: float, start_within: float | None 
                 ask_end = None
         if now > deadline:
             raise FLError(f"No finished export from FL within {timeout:g} s. Has the user started File > Export? "
-                          "The tap stays armed; call fl.export_finish() again after the export.")
+                          + ("The tap stays armed; call fl.export_finish() again after the export." if job["path"] else
+                             "Record live with offline=False."))
         time.sleep(0.2)
 
 
