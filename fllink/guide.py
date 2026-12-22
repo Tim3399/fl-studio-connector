@@ -85,6 +85,11 @@ fl.deess("Vocals", bars=(17, 25), reduce=5)   de-esser: sets a multiband compres
                                   real-time passes: pick a phrase with sharp S sounds. Check "warnings" and listen
 fl.master_to(lufs=-14, true_peak=-1, bars=(49, 57))   loudness target on the master's limiter, measured per pass,
                                   set back if not reached; use the loudest section, each pass plays in real time
+fl.compare_reference("ref.wav", bars=(49, 57))   the master against a finished song (user's file) at equal loudness:
+                                  mix minus reference per band for level, peaks and width; r["deviations"] lists what
+                                  lies outside the reference's own range. Takes the reference's loudest passage of that
+                                  length, or at=(60, 76) seconds, or at="full"; mix=clip compares without recording.
+                                  First knowledge("reference-song")
 t.add("Distructor", preset="...") with one of fl.presets("Distructor")
 t.send("Reverb Bus", 0.8)         a send (the route to the master stays): reverb, delay; 0.8 is 0 dB
 t.route_to("Drum Bus")            through a group bus INSTEAD of straight to the master (no doubled signal)

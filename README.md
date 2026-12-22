@@ -156,6 +156,7 @@ fllink check                         start check: FLLink Tap must sit in the mas
 fllink plugins limiter               search installed effects
 fllink listen 17-25 --solo Vocals    record a range and measure it
 fllink listen                        the whole song
+fllink reference ref.wav 49-57       compare the master with a finished song
 fllink multitrack 17-25              master and every track alone, with overlaps
 fllink notes 17-25 --file song.flp   notes of a range, from the file, without FL
 fllink learn                         load every effect once and check it (empty project only!)
@@ -298,6 +299,29 @@ The detection compares 4-12 kHz with the range below 3 kHz, so it needs a single
 sibilants. It was checked on synthetic and a few spoken recordings, not on singing. No parameter name of the plug-in is
 known from a running FL yet: FLLink reads them at run time and sorts them by their words. In `fl.deess`, FLLink Tap asks
 the user for whatever does not fit; `t.multiband` leaves it unset and reports it. Not yet tested in a real FL.
+
+### Compare with a reference song
+
+```python
+r = fl.compare_reference("~/Music/ref.wav", bars=(49, 57))    # records bars 49-56, takes the song's loudest passage
+r["deviations"]                                               # what lies outside the reference's own range, largest first
+r["bands"]["bass 60-120"]["level"]                            # mix, reference, difference, the reference's range
+fl.compare_reference("ref.wav", bars=(17, 25), at=(30, 46))   # a passage of the reference, in seconds
+fl.compare_reference("ref2.flac", mix=clip)                   # a clip of fl.listen or a file, no new recording
+```
+
+On the command line: `fllink reference ref.wav 49-57`, or without FL `fllink reference ref.wav --mix mix.wav`.
+
+It reads WAV, FLAC, AIFF, OGG and MP3 up to 15 minutes. Both sides are compared at equal loudness, so a louder master
+does not look better: band levels are relative to each recording's own LUFS, and every difference is mix minus
+reference. For seven bands the answer holds the level, how far the peaks stick out of the mean (density) and side
+versus mid (width), also third octaves, LUFS, true peak, peak to loudness, loudness range and stereo of both.
+
+`reference_range_db` is where 80 % of the reference's 10-second windows lie, so a difference inside it also occurs
+between two passages of that song. `deviations` leaves those out. If the bars are shorter than half the song, FLLink
+takes the song's loudest passage of the same length; `passage` says which. `notes` names a mono reference and a lossy
+file that holds nothing above a frequency. Both come back as clips at equal loudness, stored in FLLink's folder. The
+comparison changes nothing in the project. Tested with generated signals, not yet with a recording from FL.
 
 ### Compression over time (Maximus and other dynamics effects)
 

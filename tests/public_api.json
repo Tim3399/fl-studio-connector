@@ -50,6 +50,12 @@
   "plugins": [
    "search"
   ],
+  "reference": [
+   "--at",
+   "--mix",
+   "bars",
+   "song"
+  ],
   "restore": [
    "name"
   ],
@@ -1464,6 +1470,14 @@
   "fllink.sdk.FL.check_arrangement": [
    "file="
   ],
+  "fllink.sdk.FL.compare_reference": [
+   "file",
+   "bars=",
+   "at=",
+   "mix=",
+   "hear=",
+   "preroll="
+  ],
   "fllink.sdk.FL.copy_bars": [
    "bars",
    "to"
@@ -1956,6 +1970,14 @@
   ],
   "fllink.skills": null,
   "fllink.skills.SkillCommands": null,
+  "fllink.skills.SkillCommands.compare_reference": [
+   "file",
+   "bars=",
+   "at=",
+   "mix=",
+   "hear=",
+   "preroll="
+  ],
   "fllink.skills.SkillCommands.deess": [
    "track",
    "bars",
@@ -2047,6 +2069,29 @@
    "fl",
    "source",
    "key="
+  ],
+  "fllink.skills.reference": null,
+  "fllink.skills.reference.ReferenceCommands": null,
+  "fllink.skills.reference.ReferenceCommands.compare_reference": [
+   "file",
+   "bars=",
+   "at=",
+   "mix=",
+   "hear=",
+   "preroll="
+  ],
+  "fllink.skills.reference.compare": [
+   "mix",
+   "reference",
+   "at="
+  ],
+  "fllink.skills.reference.compare_files": [
+   "mix",
+   "file",
+   "at="
+  ],
+  "fllink.skills.reference.load": [
+   "file"
   ],
   "fllink.skills.style": null,
   "fllink.skills.style.StyleCommands": null,

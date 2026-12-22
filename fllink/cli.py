@@ -135,6 +135,10 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--slot", type=int, help="slot of the effect, from 0; default: the track's Maximus")
     s.add_argument("--bands", help="crossovers in Hz, e.g. 120,5000"); s.add_argument("--out", help="file name of the timeline")
     s.add_argument("--compression", action="store_true", help="Maximus: compare with COMP OFF instead of mix 0")
+    s = sub.add_parser("reference", help="compare the master with a finished song at equal loudness")
+    s.add_argument("song", help="WAV, FLAC, AIFF, OGG or MP3"); s.add_argument("bars", nargs="?", default="full", help="e.g. 17-25")
+    s.add_argument("--at", help="passage of the song in seconds, e.g. 60-75, or full; default: the loudest, or all of it")
+    s.add_argument("--mix", help="compare this audio file instead of recording; works without FL")
     s = sub.add_parser("notes", help="show the notes of a range")
     s.add_argument("bars", nargs="?", default="full"); s.add_argument("--file", help=".flp or .mid; else the open project")
     s = sub.add_parser("run", help="run a Python file with `fl`"); s.add_argument("file")
@@ -186,6 +190,10 @@ def main(argv: list[str] | None = None) -> None:
     if a.cmd == "exec":
         _exec(a)
         return
+    if a.cmd == "reference" and a.mix:                     # two files: works without FL
+        from .skills.reference import compare_files
+        print(json.dumps(compare_files(a.mix, a.song, _at(a.at)), indent=1, ensure_ascii=False))
+        return
     fl = FL()
     if a.cmd == "log":
         _command(fl, a)
@@ -193,6 +201,10 @@ def main(argv: list[str] | None = None) -> None:
     with fl.changes.action("cli", "fllink " + " ".join(argv if argv is not None else sys.argv[1:]),
                            Path(a.file).read_text(encoding="utf-8") if a.cmd == "run" else None):
         _command(fl, a)
+
+
+def _at(text: str | None):
+    return text if text in (None, "full") else tuple(float(x) for x in text.split("-"))
 
 
 def _command(fl: FL, a) -> None:
@@ -249,6 +261,9 @@ def _command(fl: FL, a) -> None:
         print(json.dumps(fl.dynamics(int(a.track) if a.track.isdigit() else a.track, a.slot, bars, bands, a.out,
                                      "compression" if a.compression else None),
                          indent=1, ensure_ascii=False))
+    elif a.cmd == "reference":
+        bars = "full" if a.bars == "full" else tuple(float(x) for x in a.bars.split("-"))
+        print(json.dumps(fl.compare_reference(a.song, bars, _at(a.at), hear=False), indent=1, ensure_ascii=False))
     elif a.cmd == "run":
         exec(compile(Path(a.file).read_text(encoding="utf-8"), a.file, "exec"),
              {"fl": fl, "measure": audio.measure, "difference": audio.difference})

@@ -83,6 +83,7 @@ tap.py ◄── ~/FLLink/tap/take*.f32 ◄── FLLink Tap (VST3 in FL's mixer
 | `fllink/skills/` | Commands that do a whole job in one call. `style.py`: instrument groups, the HIG "system" theme, `fl.style()`, sorting the mixer with Alt+arrow. `SkillCommands` hands every skill to `FL` |
 | `fllink/pitchtrack.py`, `skills/newtone.py` | Pitch of a single voice (YIN) and the NewTone flow: FLLink Tap asks for the clicks, FLLink measures the new clip |
 | `fllink/sibilance.py`, `skills/deess.py`, `fx/multiband.py` | Sibilants of a voice (pure audio), the de-esser loop (record, set, measure, correct) and Fruity Multiband Compressor, whose parameters are sorted by the words in their names at run time |
+| `fllink/skills/reference.py` | `fl.compare_reference`: the mix against a finished song at equal loudness (bands, density, width), judged by the song's own range |
 | `fllink/knowledge/` | Search and `knowledge()`; one Markdown file per article in `articles/` |
 | `fllink/tap.py` | FLLink Tap: build, install, start check, recording, status file for its window |
 | `fllink/changelog.py` | Per-project log of every change made through the bridge |

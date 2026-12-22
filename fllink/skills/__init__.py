@@ -7,11 +7,12 @@ from __future__ import annotations
 
 from .deess import DeessCommands
 from .newtone import TuningCommands
+from .reference import ReferenceCommands
 from .style import StyleCommands
 
 
-class SkillCommands(StyleCommands, TuningCommands, DeessCommands):
+class SkillCommands(StyleCommands, TuningCommands, DeessCommands, ReferenceCommands):
     """Every skill's commands. fllink.sdk.FL inherits them."""
 
 
-__all__ = ["DeessCommands", "SkillCommands", "StyleCommands", "TuningCommands"]
+__all__ = ["DeessCommands", "ReferenceCommands", "SkillCommands", "StyleCommands", "TuningCommands"]
