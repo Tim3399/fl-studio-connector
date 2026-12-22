@@ -134,6 +134,8 @@ def match(control: Control, names: list[str]) -> str | None:
         if _plain(wanted) in by_plain:
             return by_plain[_plain(wanted)]
     for wanted in control.names:
+        if wanted.startswith("="):                             # "=Time": this name only, no loose match
+            continue
         words = [_plain(w) for w in wanted.split() if _plain(w)]
         hits = [n for n in names if _in_order(words, [_plain(x) for x in re.split(r"[\s/_-]+", n)])]
         if len(hits) == 1:
@@ -206,6 +208,13 @@ class EffectCommands:
         Give "band": 1..7 to change that band only. Bands not mentioned stay as they are."""
         fx = self._bare("Fruity Parametric EQ 2", new, mix)
         return fx.bands(bands)                            # fllink/fx/parametric_eq2.py
+
+    def gross_beat(self, time_slot: int | None = None, volume_slot: int | None = None, preset: str | None = None,
+                   mix: float | None = None, new: bool = False, **values):
+        """Gross Beat: time_slot and volume_slot 1..36, preset= one of fl.presets("Gross Beat") (loads a new instance),
+        time_mix and volume_mix 0..100, attack and release in ms, tension -100..100."""
+        from .fx.gross_beat import command
+        return command(self, time_slot, volume_slot, preset, mix, new, **values)
 
     def _bare(self, plugin: str, new: bool, mix: float | None):
         same = [] if new else [f for f in self.fx if f.plugin.lower() == plugin.lower()]

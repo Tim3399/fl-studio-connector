@@ -504,6 +504,14 @@
    "_kind=",
    "**values"
   ],
+  "fllink.effects.EffectCommands.gross_beat": [
+   "time_slot=",
+   "volume_slot=",
+   "preset=",
+   "mix=",
+   "new=",
+   "**values"
+  ],
   "fllink.effects.EffectCommands.limiter": [
    "_kind=",
    "**values"
@@ -630,6 +638,62 @@
   "fllink.fx.compressor.Compressor.spec": null,
   "fllink.fx.compressor.Compressor.threshold": [
    "db"
+  ],
+  "fllink.fx.gross_beat": null,
+  "fllink.fx.gross_beat.GrossBeat": null,
+  "fllink.fx.gross_beat.GrossBeat.bypass": [],
+  "fllink.fx.gross_beat.GrossBeat.current": [],
+  "fllink.fx.gross_beat.GrossBeat.get": [
+   "name"
+  ],
+  "fllink.fx.gross_beat.GrossBeat.mix": [
+   "level"
+  ],
+  "fllink.fx.gross_beat.GrossBeat.names": [],
+  "fllink.fx.gross_beat.GrossBeat.params": [
+   "search="
+  ],
+  "fllink.fx.gross_beat.GrossBeat.set": [
+   "name",
+   "value"
+  ],
+  "fllink.fx.gross_beat.GrossBeat.setup": [
+   "**values"
+  ],
+  "fllink.fx.gross_beat.GrossBeat.slots": [
+   "time=",
+   "volume=",
+   "timeout="
+  ],
+  "fllink.fx.gross_beat.GrossBeat.smoothing": [
+   "attack=",
+   "release=",
+   "tension="
+  ],
+  "fllink.fx.gross_beat.GrossBeat.spec": null,
+  "fllink.fx.gross_beat.GrossBeat.time_mix": [
+   "percent"
+  ],
+  "fllink.fx.gross_beat.GrossBeat.time_slot": [
+   "slot"
+  ],
+  "fllink.fx.gross_beat.GrossBeat.volume_mix": [
+   "percent"
+  ],
+  "fllink.fx.gross_beat.GrossBeat.volume_slot": [
+   "slot"
+  ],
+  "fllink.fx.gross_beat.command": [
+   "track",
+   "time_slot=",
+   "volume_slot=",
+   "preset=",
+   "mix=",
+   "new=",
+   "**values"
+  ],
+  "fllink.fx.gross_beat.slot_offset": [
+   "texts"
   ],
   "fllink.fx.known": [],
   "fllink.fx.limiter": null,
@@ -1262,6 +1326,14 @@
    "width="
   ],
   "fllink.sdk.Track.fx": null,
+  "fllink.sdk.Track.gross_beat": [
+   "time_slot=",
+   "volume_slot=",
+   "preset=",
+   "mix=",
+   "new=",
+   "**values"
+  ],
   "fllink.sdk.Track.info": [],
   "fllink.sdk.Track.limiter": [
    "_kind=",

@@ -1,0 +1,139 @@
+"""Gross Beat: choose its time and volume slots by number, set the knobs next to them.
+
+From FL's manual (Gross Beat, Time Settings, Volume Settings): 36 time slots, 36 volume slots, the knobs Time 0..100 %,
+Volume 0..100 %, ATT 0..500 ms, REL 0..1000 ms, TNS -100..100 %. The manual does not say how the plug-in names its
+parameters or shows a slot to scripts, and nothing here was read from a running FL. So a slot counts as set only if
+Gross Beat's own display proves it; otherwise FLLink Tap asks the user to click the slot.
+"""
+from __future__ import annotations
+
+import re
+
+from ..effects import Control, Spec, match
+from . import register
+from .base import Effect
+
+SLOTS = 36
+_SLOT = {"time": Control(("Time slot", "Time preset")), "volume": Control(("Volume slot", "Vol slot", "Volume preset"))}
+
+
+def slot_offset(texts: list[str]) -> int | None:
+    """What to add to a position 0..35 to get the number the display shows for it: 1 if it counts from 1, 0 if from 0.
+    None unless every one of the texts carries its own number, so "1/2 beat" or "3 %" never passes for a slot."""
+    for offset in (1, 0):
+        if all(str(k + offset) in re.findall(r"\d+", t) for k, t in enumerate(texts)):
+            return offset
+    return None
+
+
+@register
+class GrossBeat(Effect):
+    plugin = "Gross Beat"
+    # "=Time" matches only a parameter called exactly that: loosely, it would also fit "Time slot"
+    spec = Spec("Gross Beat", {
+        "time_mix": Control(("Time mix", "=Time"), "%"), "volume_mix": Control(("Volume mix", "=Volume"), "%"),
+        "attack": Control(("=ATT", "Attack"), "ms"), "release": Control(("=REL", "Release"), "ms"),
+        "tension": Control(("=TNS", "Tension"), "+-%"),
+    })
+    commands = ("slots(time=1..36, volume=1..36), time_slot(n), volume_slot(n), current(), time_mix(percent), "
+                "volume_mix(percent), smoothing(attack=ms, release=ms, tension=-100..100)")
+
+    def time_slot(self, slot: int) -> GrossBeat:
+        """Play time slot 1..36 (scratch, stutter, half speed: what it does depends on the loaded preset)."""
+        return self.slots(time=slot)
+
+    def volume_slot(self, slot: int) -> GrossBeat:
+        """Play volume slot 1..36 (gates, sidechain shapes: what it does depends on the loaded preset)."""
+        return self.slots(volume=slot)
+
+    def slots(self, time: int | None = None, volume: int | None = None, timeout: float | None = None) -> GrossBeat:
+        """Choose the time slot, the volume slot or both. .report says what Gross Beat now shows, or that the user
+        clicked the slot because its display does not prove the number."""
+        wanted = {k: n for k, n in (("time", time), ("volume", volume)) if n is not None}
+        for kind, n in wanted.items():
+            if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= SLOTS:
+                raise ValueError(f"{kind} slot is a whole number from 1 to {SLOTS}, not {n!r}")
+        shown = {kind: self._choose(kind, n) for kind, n in wanted.items()}
+        for kind, row in shown.items():                       # with "Link slots" on, one choice moves the other
+            if row and self.get(row["name"])["display"] != row["display"]:
+                self.report.pop(f"{kind}_slot", None)
+                self.problems[f"{kind}_slot"] = ("choosing the other slot moved it: 'Link slots' seems to be on in "
+                                                 "Gross Beat, which plays the same number for time and volume")
+        by_hand = {kind: wanted[kind] for kind, row in shown.items() if row is None}
+        if by_hand:
+            self._ask(by_hand, timeout)
+        return self
+
+    def current(self) -> dict:
+        """The slot parameters as Gross Beat shows them now, only read: {"time": {name, value, display}, "volume": ...}.
+        None where FLLink finds no single parameter for the slot."""
+        found = {kind: match(control, self.names()) for kind, control in _SLOT.items()}
+        return {kind: self.get(name) if name else None for kind, name in found.items()}
+
+    def time_mix(self, percent: float) -> GrossBeat:
+        """The Time knob: 0 leaves the timing alone, 100 is the full time envelope. Better than mix() for the time
+        effect, because dry and shifted sound together phase."""
+        return self.setup(time_mix=percent)
+
+    def volume_mix(self, percent: float) -> GrossBeat:
+        """The Volume knob: 0 leaves the level alone, 100 is the full volume envelope."""
+        return self.setup(volume_mix=percent)
+
+    def smoothing(self, attack: float | None = None, release: float | None = None,
+                  tension: float | None = None) -> GrossBeat:
+        """ATT 0..500 ms, REL 0..1000 ms and TNS -100..100: softer edges of the volume envelope, against clicks."""
+        return self.setup(attack=attack, release=release, tension=tension)
+
+    def _choose(self, kind: str, slot: int) -> dict | None:
+        """Set the slot parameter and read it back. None, with the old value back, if the display proves nothing."""
+        key = f"{kind}_slot"
+        self.report.pop(key, None)
+        self.problems.pop(key, None)
+        name = match(_SLOT[kind], self.names())
+        if name is None:
+            return None
+        i = self._index(name)
+        before, xs = self._read(i), [k / (SLOTS - 1) for k in range(SLOTS)]
+        done = False
+        try:
+            for fast in (True, False):                        # False: plug-ins that show a value one callback later
+                texts = self._probe(i, xs, fast)
+                if slot_offset(texts) is None:
+                    continue
+                row = self._write(i, xs[slot - 1])
+                if row["display"] == texts[slot - 1]:
+                    done = True
+                    self.report[key] = row["display"]
+                    return row
+            return None
+        finally:
+            if not done:
+                self._write(i, before["value"])
+
+    def _ask(self, wanted: dict[str, int], timeout: float | None) -> None:
+        from .. import tap
+        self.fl.bridge.call("mixer.focusEditor", self.track.index, self.slot)
+        colour = {"time": "green", "volume": "orange"}
+        steps = " and ".join(f"{kind} slot {n} ({colour[kind]})" for kind, n in wanted.items())
+        tap.ask_until(self.fl, f"In Gross Beat on mixer track {self.track.index} ('{self.track.name}', slot "
+                               f"{self.slot + 1}), click {steps}, then click Done.", lambda: None,
+                      timeout or self.fl.ask_timeout, what=f"choosing {steps} in Gross Beat", confirm="Done")
+        for kind, n in wanted.items():
+            self.report[f"{kind}_slot"] = f"{n} (chosen by the user, not readable by script)"
+
+
+def command(track, time_slot: int | None = None, volume_slot: int | None = None, preset: str | None = None,
+            mix: float | None = None, new: bool = False, **values) -> GrossBeat:
+    """t.gross_beat(...): see effects.EffectCommands.gross_beat."""
+    unknown = set(values) - set(GrossBeat.spec.controls)
+    if unknown:
+        raise TypeError(f"gross_beat does not know {sorted(unknown)}. Possible: {sorted(GrossBeat.spec.controls)}")
+    if mix is not None and not 0 <= mix <= 1:
+        raise ValueError("mix is the slot's share from 0 to 1")
+    fx = track._bare(GrossBeat.plugin, new, mix) if preset is None else track.add(GrossBeat.plugin, preset=preset)
+    if preset is not None:
+        fx.added = True
+        if mix is not None:
+            fx.mix(mix)
+    fx.setup(**values)
+    return fx.slots(time=time_slot, volume=volume_slot)

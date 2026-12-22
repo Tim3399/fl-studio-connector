@@ -56,6 +56,9 @@ returns the plug-in again, so calls chain; print(fx) shows what FL now displays 
                                   high shelf
   t.limiter().ceiling(-1)         Fruity Limiter: ceiling, gain, attack, release, compressor(threshold=, ratio=, ...)
   t.compressor().threshold(-18).ratio(4)   Fruity Compressor: threshold, ratio, attack, release, gain, knee
+  t.gross_beat(time_slot=5, volume_slot=3)   Gross Beat: slots 1..36, time_mix=, volume_mix= 0..100, attack=, release=
+                                  ms, tension=; preset= one of fl.presets("Gross Beat"). What a slot does depends on
+                                  the preset: listen. FLLink Tap asks the user for a slot FL cannot confirm.
   fx.setup(name=value, ...)       several controls of a known plug-in at once
 fl.master_to(lufs=-14, true_peak=-1, bars=(49, 57))   loudness target on the master's limiter, measured per pass,
                                   set back if not reached; use the loudest section, each pass plays in real time

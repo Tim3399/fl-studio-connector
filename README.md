@@ -188,6 +188,12 @@ knows well have their own class in [`fllink/fx/`](fllink/fx) with commands in re
 FL's plug-in name: `ParametricEQ2.band(3, freq=250, gain=-2, q=1.2)`, `Limiter.ceiling(-1)`,
 `Compressor.threshold(-18).ratio(4)`. A new one is a module there with a subclass decorated `@register`.
 
+**Gross Beat** (time and volume effects): `t.gross_beat(time_slot=5, volume_slot=3, time_mix=100, release=20)` picks two
+of its 36 + 36 slots and sets its knobs; `preset="..."` loads one of `fl.presets("Gross Beat")`, which decides what the
+slots do. A slot counts as set only if Gross Beat's own display shows its number; otherwise the old slot comes back and
+FLLink Tap asks the user to click the slot. Not tested live yet: the parameter names follow the manual's labels.
+Scripts cannot draw the envelopes.
+
 For EQ, FLLink uses **Fruity Parametric EQ 2** as an insert effect (`t.parametric_eq`), not the mixer track's built-in
 3-band EQ. `t.eq()` still sets the built-in EQ, but the guide tells models to use it only when the user asks for it.
 
