@@ -882,7 +882,7 @@ class FL(ProjectCommands, SkillCommands):
         files = sorted(folder.glob("*.wav"))
         if not files:
             raise ValueError(f"No .wav files in {folder}")
-        shared = os.path.commonprefix([f.stem for f in files]) if len(files) > 1 else ""
+        shared = os.path.commonprefix([f.stem for f in files]) if len(files) > 1 else ""  # noqa: RUF071 - text prefix
         shared = shared[: max(shared.rfind(c) for c in "_- ") + 1]          # cut the song name at a separator only
         i = self.info()
         per_bar = i["ppb"] / i["ppq"] * 60 / i["tempo"]
