@@ -630,6 +630,7 @@ public:
 		// hands off: while FLLink presses keys or records, a large warning covers the lower half
 		errorCard = CRect ();
 		doneCard = CRect ();
+		confirmButton = CRect ();
 		if (busyActive (t))
 			drawBusy (dc, t);
 		else if (doneShown (t))
@@ -694,6 +695,19 @@ public:
 		{
 			if (startConnector ())
 				startedAt = now ();
+			invalid ();
+			event.consumed = true;
+		}
+		else if (!confirmButton.isEmpty () && confirmButton.pointInside (event.mousePosition))
+		{
+			// The user says the step is done (FLLink cannot see it itself, e.g. a choice inside a plug-in window).
+			// FLLink reads tap/confirm.txt; it holds the card's start time, so an old click never counts.
+			std::error_code ec;
+			std::filesystem::path file = fllinkDir () / "tap" / "confirm.txt";
+			std::filesystem::create_directories (file.parent_path (), ec);
+			std::ofstream f (file, std::ios::binary | std::ios::trunc);
+			f << std::fixed << busySince;
+			confirmedSince = busySince;
 			invalid ();
 			event.consumed = true;
 		}
@@ -932,6 +946,17 @@ private:
 		dc->setFont (mono, 17, kBoldFace);
 		dc->setFontColor (ink);
 		dc->drawString (left_.c_str (), CRect (left, barTop, right, barTop + 22), kLeftText);
+		if (busyAsk && !busyConfirm.empty ())
+		{
+			// a white button on the blue card: the user clicks it when the step is done
+			bool sent = confirmedSince == busySince;
+			CRect b (right - 150, barTop - 6, right, barTop + 22);
+			rounded (dc, b, 8, sent ? CColor (255, 255, 255, 120) : CColor (255, 255, 255));
+			dc->setFont (kSystemFont, 15, kBoldFace);
+			dc->setFontColor (Theme::blue);
+			dc->drawString (sent ? "Checking..." : busyConfirm.c_str (), b, kCenterText);
+			confirmButton = b;
+		}
 	}
 
 	static std::string join (const std::vector<std::string>& parts)
@@ -1046,6 +1071,7 @@ private:
 		busyKeys = field (busy, "keys") == "true";
 		busyReason = field (busy, "reason");
 		busyAsk = field (busy, "ask") == "true";
+		busyConfirm = field (busy, "confirm");
 		busyHeld = false;
 		if (!busy.empty () && batchSince > 0)
 			busyBatch = batchSince;
@@ -1095,7 +1121,9 @@ private:
 	std::string lastError;                     // the failed job's whole answer, shown in the red card
 	double errorDismissed = 0;                 // lastEnded of the error the user closed
 	int errorScroll = 0;                       // first line shown
-	CRect errorCard, doneCard;
+	CRect errorCard, doneCard, confirmButton;
+	std::string busyConfirm;                   // label of the "I did it" button on the blue card, "" for none
+	double confirmedSince = 0;                 // the card (busySince) the user clicked it for
 	double finishedEnded = 0, finishedSeconds = 0, doneDismissed = 0;   // connector.json "finished": the "Done" card
 	int finishedTasks = 0, finishedFailed = 0;
 	bool slotKnown = false, slotOk = false;

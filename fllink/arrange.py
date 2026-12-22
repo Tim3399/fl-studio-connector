@@ -539,6 +539,14 @@ class ProjectCommands:
                 if not drums.search(part["channel"]) for s, p, ln, v in part["notes"]]
         return notetools.estimate_key(rows, top)
 
+    def sidechain(self, source, target, bars=(1, 5), threshold: float = -24, ratio: float = 4, attack: float = 1,
+                  release: float = 120, min_db: float = 1.5, timeout: float | None = None) -> dict:
+        """`target` ducks under `source` (fl.sidechain("Kick", "Bass")): a silent route source -> target, Fruity
+        Limiter's compressor on the target, FLLink Tap asks the user to pick the SIDECHAIN input, then FLLink records
+        `bars` and measures the ducking. {"ducking_db", "hits", "ok", ...}; FLError if it stays below min_db."""
+        from .sidechain import sidechain
+        return sidechain(self, source, target, bars, threshold, ratio, attack, release, min_db, timeout)
+
     def ensure_playlist_track(self, name: str, color=None) -> PlaylistTrack:
         """The playlist track `name`: the existing one, else the first free track (after every named track and every
         track with clips in the saved file) renamed to `name`. color="#ff8800" colours it."""

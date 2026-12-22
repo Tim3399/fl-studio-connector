@@ -204,6 +204,7 @@ t.waveshaper(pre=60, wet=30)
 t.distructor(preset="...")
 t.overdrive(drive=20, output=80)
 t.limiter(ceiling=-1); t.soft_clipper(threshold=-3)
+fl.sidechain("Kick", "Bass", bars=(17, 21))   # silent route + limiter compressor; Tap asks for the SC input; measured
 ```
 
 Whatever FL does not accept is listed in the answer under `NICHT EINGESTELLT` (not set). Plug-ins that show no values
@@ -430,7 +431,8 @@ log follows the project across renames and machines. Without a tap the id is the
 - Scripts cannot start a piano-roll script or an export; the user does that once, asked by FLLink Tap.
 - The WaveShaper's curve and Distructor's modules can only be set through presets.
 - `restore` also brings back names and colours, but not notes and not markers.
-- You choose a compressor's sidechain input in the plug-in window.
+- The SIDECHAIN input of Fruity Limiter is chosen in its window: `fl.sidechain` asks the user in FLLink Tap and
+  then measures the ducking.
 - `set("Name", "-18 dB")` needs a plug-in that shows its values; otherwise use raw values 0..1. While searching, the
   control jumps back and forth for a moment.
 - A range is computed with the current tempo. With tempo changes in the song, its length is off.

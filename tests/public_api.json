@@ -219,6 +219,17 @@
   "fllink.arrange.ProjectCommands.select": [
    "bars"
   ],
+  "fllink.arrange.ProjectCommands.sidechain": [
+   "source",
+   "target",
+   "bars=",
+   "threshold=",
+   "ratio=",
+   "attack=",
+   "release=",
+   "min_db=",
+   "timeout="
+  ],
   "fllink.arrange.ProjectCommands.stop": [],
   "fllink.arrange.ProjectCommands.why_silent": [
    "channel",
@@ -1043,6 +1054,17 @@
   "fllink.sdk.FL.select": [
    "bars"
   ],
+  "fllink.sdk.FL.sidechain": [
+   "source",
+   "target",
+   "bars=",
+   "threshold=",
+   "ratio=",
+   "attack=",
+   "release=",
+   "min_db=",
+   "timeout="
+  ],
   "fllink.sdk.FL.snapshot": [
    "name="
   ],
@@ -1218,6 +1240,36 @@
    "track",
    "timeout="
   ],
+  "fllink.sidechain": null,
+  "fllink.sidechain.ducking_db": [
+   "source",
+   "target",
+   "rate"
+  ],
+  "fllink.sidechain.measure": [
+   "fl",
+   "s",
+   "t",
+   "bars"
+  ],
+  "fllink.sidechain.onsets": [
+   "source",
+   "rate",
+   "rise_db=",
+   "floor_db="
+  ],
+  "fllink.sidechain.sidechain": [
+   "fl",
+   "source",
+   "target",
+   "bars=",
+   "threshold=",
+   "ratio=",
+   "attack=",
+   "release=",
+   "min_db=",
+   "timeout="
+  ],
   "fllink.skills": null,
   "fllink.skills.SkillCommands": null,
   "fllink.skills.SkillCommands.move_mixer_keys": [
@@ -1337,7 +1389,8 @@
    "done",
    "timeout=",
    "every=",
-   "what="
+   "what=",
+   "confirm="
   ],
   "fllink.tap.build": [],
   "fllink.tap.busy": [
@@ -1345,8 +1398,10 @@
    "reason",
    "seconds=",
    "keys=",
-   "ask="
+   "ask=",
+   "confirm="
   ],
+  "fllink.tap.confirmed": [],
   "fllink.tap.ensure": [
    "fl",
    "track=",

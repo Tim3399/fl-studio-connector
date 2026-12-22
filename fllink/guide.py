@@ -167,7 +167,8 @@ How to work
    files, use your ear for balance, masking, harshness and feel; audio may reach you as mono at a reduced rate.
 4. EQ with Fruity Parametric EQ 2 (t.parametric_eq), never the mixer track's built-in EQ (t.eq); leave the built-in
    EQ as the user set it. Plugins cannot be reordered by script and load into the next free slot, so plan a chain's order before adding it.
-5. A compressor's sidechain input can only be chosen in the plugin window: ask the user to do it.
+5. Sidechain ducking: fl.sidechain("Kick", "Bass", bars=(17, 21)). FLLink routes, sets up the limiter, FLLink Tap
+   asks the user for the one choice inside the plug-in window, and FLLink measures the ducking.
 6. Channels, samples and presets: fl.ensure_channel("Bass", "3x Osc") and ch.load("Pluck.fst") (FL's browser,
    checked). Arrange with fl.copy_bars/duplicate_bars (whole sections, checked) and fl.place_pattern (asks the
    user via FLLink Tap); check with fl.check_arrangement().

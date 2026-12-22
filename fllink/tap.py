@@ -137,12 +137,14 @@ UNKNOWN_LIMIT = 600             # a warning without a known end disappears after
 
 
 @contextmanager
-def busy(fl, reason: str, seconds: float | None = None, keys: bool = False, ask: bool = False):
+def busy(fl, reason: str, seconds: float | None = None, keys: bool = False, ask: bool = False,
+         confirm: str | None = None):
     """While the block runs, FLLink Tap's window comes to the front and shows a large warning not to use mouse and
     keyboard, with the reason and the time left. keys=True: FLLink presses shortcuts in FL (Alt+arrow in the mixer),
     so any key the user presses lands in the same place. Yields update(reason=None, seconds=None) to change the text or
     restart the countdown. Nested blocks show the inner one and restore the outer one afterwards.
-    ask=True turns it around: FLLink waits for the USER to do the step in `reason` (a blue card "Your turn in FL")."""
+    ask=True turns it around: FLLink waits for the USER to do the step in `reason` (a blue card "Your turn in FL").
+    confirm="Done" adds a button with that label to the blue card; a click writes tap/confirm.txt (see confirmed)."""
     global _busy
     outer = _busy
 
@@ -151,6 +153,8 @@ def busy(fl, reason: str, seconds: float | None = None, keys: bool = False, ask:
         now = time.time()
         _busy = {"reason": text, "since": round(now, 1), "keys": bool(keys or (outer or {}).get("keys")),
                  "until": round(now + secs, 1) if secs else None, "ask": bool(ask)}
+        if confirm:
+            _busy["confirm"] = confirm
         status(busy=_busy)
 
     show(reason, seconds)
@@ -178,14 +182,29 @@ def busy(fl, reason: str, seconds: float | None = None, keys: bool = False, ask:
 _busy: dict | None = None
 
 
-def ask_until(fl, steps: str, done, timeout: float = 300, every: float = 0.5, what: str = "this step"):
+def confirmed() -> bool:
+    """Did the user click the button of the blue card that shows now? tap/confirm.txt holds the card's start."""
+    if not _busy:
+        return False
+    try:
+        return abs(float((folder() / "confirm.txt").read_text(encoding="utf-8")) - _busy["since"]) < 0.05
+    except (OSError, ValueError):
+        return False
+
+
+def ask_until(fl, steps: str, done, timeout: float = 300, every: float = 0.5, what: str = "this step",
+              confirm: str | None = None):
     """The general way for a step FLLink cannot do itself (Tim: never the LLM's job): FLLink Tap shows the user
     `steps` on a blue card, FLLink checks done() every `every` seconds and goes on by itself as soon as it returns
-    something true, which is returned. After `timeout` seconds without it: FLError saying FLLink asked."""
+    something true, which is returned. After `timeout` seconds without it: FLError saying FLLink asked.
+    confirm="Done": for a step FLLink cannot see (a choice inside a plug-in window) the card gets a button, and a
+    click counts as done (returns True); the caller then checks the result itself."""
     from .bridge import FLError
     end = time.monotonic() + timeout
-    with busy(fl, steps, timeout, ask=True):
+    with busy(fl, steps, timeout, ask=True, confirm=confirm):
         while True:
+            if confirm and confirmed():
+                return True
             try:
                 got = done()
             except Exception:                    # a check that fails now may pass in a moment
