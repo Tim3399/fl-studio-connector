@@ -1,4 +1,5 @@
 """A small stand-in for FL Studio: the API modules, with 26.2's delayed read-back, and an audio engine."""
+import copy
 import math
 import sys
 import time
@@ -125,7 +126,12 @@ class Fake:
         self.fx = {0: {}, 2: {0: Plugin("Fruity Limiter")}}
         self.strict_idle = self.in_idle = False
         self.gens = {}
-        self.plen = {}                                   # pattern lengths in steps; FL caps at 512 (32 bars), as seen live
+        # Pattern lengths in FL's unit. The manual says beats, FLLink 0.6 took 16th steps: nobody proved either in a
+        # running FL, so tests run with both. FL caps at 512 of them, as seen live.
+        self.plen, self.per_beat = {}, 1
+        self.clone_shifts = False    # the manual: Clone puts the copy right behind the pattern (the others move up)
+        self.add_fails_at = None     # the piano roll's nth addNote raises
+        self.focus_stuck = None      # FL window that keeps the focus whatever a script asks for
         self.slots, self.modern, self.play_time = 25, modern, 0
         self.fx_off, self.passes, self.title, self.changed = set(), [], 'FL Studio 2026', 0
         self.loaded, self.colors, self.chan, self.pats, self.pl, self.steps = [], {}, ["808", "Voc"], {1: "Intro"}, {}, {}
@@ -140,7 +146,7 @@ class Fake:
         self.roll = None             # channel the piano roll shows: the one selected when it was last opened (TR)
         self.cvol, self.cpan, self.cpitch, self.ch_muted, self.ch_solo, self.tempo = {}, {}, {}, set(), set(), 120000
         self.pl_clips = None         # playlist clips (start, pattern, length, track) in ticks, saved into the .flp
-        self.flp_patterns, self.pl_undo, self.clipboard, self.saves = None, [], [], 0
+        self.flp_patterns, self.pl_undo, self.pl_redo, self.clipboard, self.saves = None, [], None, [], 0
         self.view, self.view_off = 1, 0    # bar at the playlist's left edge, where Ctrl+V lands; off: FL counts differently
         self.markers = []            # (tick, name, None) saved into the .flp
         self.sep, self.polarity = {}, set()
@@ -202,7 +208,7 @@ class Fake:
 
         mod("midi", __file__=str(f.tmp / "FL" / "Shared" / "Python" / "Lib" / "midi.py"), FPT_Save=92, FPT_SaveNew=93)
         mod("general", getProjectTitle=lambda: "Mein: Song", getChangedFlag=lambda: f.changed, getVersion=lambda: 45, getRecPPB=lambda: f.ppb, getRecPPQ=lambda: 96,
-            undoUp=lambda: f.undo_up(), undoDown=lambda: f.log.append("redo"))
+            undoUp=lambda: f.undo_up(), undoDown=lambda: f.redo())
         def target(c, t, g): f.targets[c] = t; f.log.append(("link", c, t))
         mod("channels", channelCount=lambda g: len(f.chan), getTargetFxTrack=lambda c, g: f.targets[c], getChannelName=lambda c, g: f.chan[c],
             setChannelName=lambda c, n, g: f.chan.__setitem__(c, n), getChannelColor=cc["get"], setChannelColor=cc["set"],
@@ -228,8 +234,19 @@ class Fake:
             f.pats.__setitem__(i, n) if n else f.pats.pop(i, None)
 
         def clone_pattern(i=None):
-            new = max([*f.pats, f.pattern, 2]) + 1         # pattern 2 is never default in this fake
+            new = i + 1 if f.clone_shifts else max([*f.pats, f.pattern, 2]) + 1    # 2 is never default in this fake
+
+            def up(n): return n + 1 if f.clone_shifts and n >= new else n
+            f.pats = {up(n): v for n, v in f.pats.items()}
+            f.plen = {up(n): v for n, v in f.plen.items()}
+            f.colors = {(k, up(n) if k == "pattern" else n): v for (k, n), v in f.colors.items()}
+            f.scores = {(up(p), c): v for (p, c), v in f.scores.items()}
+            f.steps = {(up(p), c): v for (p, c), v in f.steps.items()}
             f.pats[new] = f"{f.pats.get(i, f'Pattern {i}')} #2"
+            for (p, c), notes in list(f.scores.items()):
+                if p == i: f.scores[new, c] = [copy.copy(n) for n in notes]
+            for (p, c), on in list(f.steps.items()):
+                if p == i: f.steps[new, c] = set(on)
             f.pattern = new
         def pat_len(i, n):
             idle_only()
@@ -238,7 +255,7 @@ class Fake:
         mod("patterns", patternMax=lambda: 999, patternNumber=lambda: f.pattern, getPatternName=lambda i: f.pats.get(i, f"Pattern {i}"),
             setPatternName=pat_name, isPatternDefault=lambda i: i != 2, getPatternColor=cp["get"], setPatternColor=cp["set"],
             jumpToPattern=lambda i: setattr(f, "pattern", i), setPatternLength=pat_len,
-            getPatternLength=lambda i: f.plen.get(i, 16), clearPattern=lambda i: f.log.append("DIALOG"),
+            getPatternLength=lambda i: f.plen.get(i, 4 * f.per_beat), clearPattern=lambda i: f.log.append("DIALOG"),
             clonePattern=clone_pattern)
         mod("playlist", trackCount=lambda: 500, getTrackName=lambda i: f.pl.get(i, f"Track {i}"), setTrackName=lambda i, n: f.pl.__setitem__(i, n),
             getTrackColor=cl["get"], setTrackColor=cl["set"], muteTrack=lambda i, v: f.log.append(("plmute", i, v)), isTrackMuted=lambda i: i in getattr(f, "pl_muted", ()), soloTrack=lambda i, v: f.log.append(("plsolo", i, v)))
@@ -262,7 +279,8 @@ class Fake:
             c = f.selected if f.enter_hits is None else f.enter_hits
             f.chan[c] = cap.rsplit(".", 1)[0]
             f.ctypes[c] = 0 if kind == 7 else 2
-        mod("ui", getProgTitle=lambda: f.title, launchAudioEditor=launch, setFocused=lambda w: (f.log.append(("focus", w)), setattr(f, "focused", w)),
+        mod("ui", getProgTitle=lambda: f.title, launchAudioEditor=launch, setFocused=lambda w: (f.log.append(("focus", w)), setattr(f, "focused", w if f.focus_stuck is None else f.focus_stuck)),
+            getFocused=lambda w: getattr(f, "focused", None) == w,
             getFocusedFormCaption=lambda: f.caption(),
             showWindow=lambda w: (f.log.append(("show", w)), w == 3 and w not in f.visible and setattr(f, "roll", f.selected),
                                   f.visible.add(w)),
@@ -337,7 +355,7 @@ class Fake:
             if flag == 3:
                 return x["presets"][x["cur"]] if x["presets"] else ""
             return ""
-        mod("plugins", isValid=lambda t, s, g: chk(t, s) is not None, getPluginName=lambda t, s, u, g: chk(t, s).name,
+        mod("plugins", isValid=lambda t, s, g: bool(gen(t)["params"]) if s == -1 else chk(t, s) is not None, getPluginName=lambda t, s, u, g: gen(t).get("name", "Synth") if s == -1 else chk(t, s).name,
             getParamCount=pcount, getParamName=pname, getParamValue=pval, setParamValue=setp, getParamValueString=pstr,
             getPresetCount=lambda t, s=-1, g=False: len(gen(t)["presets"]), nextPreset=next_preset, getName=get_name)
         return M
@@ -370,7 +388,7 @@ class Fake:
         ch = self.roll_stuck if self.roll_stuck is not None else self.roll if self.roll is not None else self.selected
         _f, rows = self, self.scores.setdefault((self.pattern, ch), [])
         class Note:
-            def __init__(n): n.number, n.time, n.length, n.velocity, n.pan, n.color, n.slide, n.porta, n.muted, n.release, n.fcut, n.fres, n.pitchofs = 60, 0, 96, .8, .5, 0, False, False, False, .5, .5, .5, 0
+            def __init__(n): n.number, n.time, n.length, n.velocity, n.pan, n.color, n.slide, n.porta, n.muted, n.release, n.fcut, n.fres, n.pitchofs, n.group, n.repeats = 60, 0, 96, .8, .5, 0, False, False, False, .5, .5, .5, 0, 0, 0
         grid = self.steps.setdefault((self.pattern, ch), set())
         marks = []                                        # the note objects themselves: id() of a deleted one
         for step in sorted(grid):                         # step-sequencer steps are notes in the piano roll too
@@ -378,10 +396,18 @@ class Fake:
             n.time, n.length = step * 24 + self.stepp.get((self.pattern, ch, step, 7), 0), 24
             n.number = self.stepp.get((self.pattern, ch, step, 0), 60)
             marks.append((n, step)); rows.append(n)
+        added = []
+
+        def add(n):
+            added.append(n)
+            if len(added) == self.add_fails_at:
+                raise MemoryError("FL has enough")
+            rows.append(n)
+
         class Score:
             PPQ = 96
             noteCount = property(lambda s: len(rows))
-            getNote, addNote, deleteNote = staticmethod(lambda i: rows[i]), staticmethod(rows.append), staticmethod(rows.pop)
+            getNote, addNote, deleteNote = staticmethod(lambda i: rows[i]), staticmethod(lambda n: add(n)), staticmethod(rows.pop)
         m = types.ModuleType("flpianoroll"); m.score, m.Note = Score(), Note
         src = (self.tmp / "user/FL Studio/Settings/Piano roll scripts/FLLinkNotes.pyscript").read_text(encoding="utf-8")
         sys.modules["flpianoroll"] = m
@@ -418,6 +444,9 @@ class Fake:
 
     def press_edit(self, action):
         """FL's playlist keys on the time selection of every track (the model FLLink expects; live untested)."""
+        if self.focused != 2:                            # FL's keys go to the focused window: these are notes
+            for rows in self.scores.values(): rows.clear()
+            return True
         s, e = self.sel
         inside = [c for c in self.pl_clips if s <= c[0] < e]
         self.log.append(("edit", action, s, e))
@@ -433,8 +462,15 @@ class Fake:
             self.pl_clips = [c for c in self.pl_clips if c not in inside]
         return True
 
+    def redo(self):
+        self.log.append("redo")
+        if self.pl_redo is not None:
+            self.pl_clips, self.pl_redo = self.pl_redo, None
+
     def undo_up(self):
+        self.log.append("undo")
         if self.pl_undo:
+            self.pl_redo = self.pl_clips
             self.pl_clips = self.pl_undo.pop()
             return 0
         if getattr(self, "undo", None):

@@ -9,11 +9,11 @@ import json
 
 import flpianoroll as flp
 
-VERSION = 4
+VERSION = 5
 OWN = r"@@OWN@@"            # this script's folder, filled in by `fllink install`
 BASE = r"@@BASE@@"          # the controller script's folder
 FLOATS = ("velocity", "pan", "release", "fcut", "fres")
-INTS = ("color", "pitchofs")
+INTS = ("color", "pitchofs", "group", "repeats")     # the last two only where this FL has them
 FLAGS = ("slide", "porta", "muted")
 
 
@@ -50,6 +50,31 @@ def build(row):
             if row.get(key) is not None and hasattr(n, key):
                 setattr(n, key, kind(row[key]))
     return n
+
+
+def swap(rows, replace):
+    """Put the notes in, replacing the others if asked. If FL fails half way, the earlier notes come back."""
+    old = read_notes()
+    new = [build(row) for row in rows]              # fails before anything is deleted
+    try:
+        if replace:
+            wipe()
+        for n in new:
+            flp.score.addNote(n)
+    except Exception as e:
+        wipe()
+        for row in old:
+            flp.score.addNote(build(row))
+        raise RuntimeError("%s: %s. The earlier notes were put back." % (type(e).__name__, e))
+
+
+def wipe():
+    for i in range(flp.score.noteCount - 1, -1, -1):
+        flp.score.deleteNote(i)
+
+
+def places(rows):
+    return sorted((int(round(r["start"] * flp.score.PPQ)), int(r["pitch"])) for r in rows)
 
 
 def find_request():
@@ -111,13 +136,17 @@ def apply(form=None):
             return
     try:
         state["before"] = read_notes()
+        # The notes FLLink knows to be there (read a moment ago, or from the saved file). Others mean another channel
+        # or pattern, or somebody edited them meanwhile: change nothing.
+        if request.get("expect") is not None and places(state["before"]) != places(request["expect"]):
+            state["error"] = ("wrong notes: the piano roll holds %d notes that are not the %d FLLink expects (%s). It "
+                              "shows another channel or pattern, or the notes were edited meanwhile. Nothing was changed."
+                              % (len(state["before"]), len(request["expect"]), request.get("source", "read before")))
+            say(state["error"])
+            write_state(folder, state)
+            return
         if "notes" in request:
-            new = [build(row) for row in request["notes"]]      # fails before anything is deleted
-            if request.get("replace"):
-                for i in range(flp.score.noteCount - 1, -1, -1):
-                    flp.score.deleteNote(i)
-            for n in new:
-                flp.score.addNote(n)
+            swap(request["notes"], request.get("replace"))
         state["notes"] = read_notes()
     except Exception as e:
         state["error"] = "%s: %s" % (type(e).__name__, e)

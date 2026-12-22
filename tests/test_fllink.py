@@ -101,7 +101,7 @@ def test_effects_with_units(fake):
     assert fake.fl.track("Master").limiter(ceiling=-1, comp_ratio=.5).report == {"ceiling": "-1.0dB", "comp_ratio": "1:2.0"}
     e = t.emphasis(input=6, amount=40, mode="transient", hardness=3, ceiling=-1, true_peak=True, oversampling="4x")
     assert e.report["mode"] == "Transient" and e.report["ceiling"] == "-1.0 dB [Output ceiling]" and e.report["true_peak"] == "On"
-    assert t.emphasizer(amount=30, input=3, hard=False).report == {"amount": "Rohwert 0.300 (Reglerstellung)", "input": "3.0 dB", "hard": "Soft"}
+    assert t.emphasizer(amount=30, input=3, hard=False).report == {"amount": "raw value 0.300 (knob position)", "input": "3.0 dB", "hard": "Soft"}
     assert t.chorus(delay=12, depth=40, stereo=90, cross_type="HP", wet_only=True).problems == {}
     assert t.overdrive(drive=20, output=80).fl is fake.fl and t.waveshaper(pre=50, wet=30).problems == {}
     assert t.soft_clipper(threshold=-3, post=100).report["post"] == "100%"
@@ -212,7 +212,7 @@ def test_steps_and_playlist_range(fake):
     p = fake.fl.pattern("Beat", create=True)
     assert p.steps("808", "x...x... | x...x.x.") == "x...x...x...x.x." and fake.pattern == p.index
     p.length(bars=2)
-    assert ("length", p.index, 32) in fake.log
+    assert ("length", p.index, 8) in fake.log
     fake.fl.select((17, 25))                                   # markers: tests/test_playlist.py
     assert fake.sel == (6144, 9216)
     fake.fl.play(5); assert fake.playing and fake.loop == 1 and fake.pos == 1536
@@ -1183,12 +1183,30 @@ def test_offline_export_waits_and_keeps_job(fake, tmp_path):
     assert offline._job_file().is_file()
 
 
-def test_pattern_length_read_back(fake):
+@pytest.mark.parametrize("per_beat", [1, 4])
+def test_pattern_length_read_back(fake, per_beat):
     """Astra: 124 bars came back as 512 steps (32 bars) without a word. Now the cap is reported."""
     p = fake.fl.pattern("Len", create=True)
-    assert p.length(8) == {"wanted": 8, "bars": 8.0, "steps": 128}
-    got = p.length(124)
-    assert got["bars"] == 32 and "Split" in got["warning"]
+    fake.per_beat = per_beat
+    got = p.length(8)
+    assert got.pop("unit").endswith("seen on an unused pattern")
+    assert got == {"wanted": 8, "bars": 8.0, "steps": 128} and fake.plen[p.index] == 32 * per_beat
+    got = p.length(200)
+    assert got["bars"] == 128 / per_beat and "Split" in got["warning"]
+
+
+def test_pattern_length_unit_from_the_saved_notes(fake, tmp_path, monkeypatch):
+    """FL reads 0 for unused patterns (nobody knows): patterns that end with their last note's bar tell the unit."""
+    import flp_maker
+    from fllink.arrange import length_unit
+    file = tmp_path / "U.flp"
+    file.write_bytes(flp_maker.flp([], {1: ("Intro", [flp_maker.note(384, 0, 96, 60)])}))      # 2 bars
+    monkeypatch.setenv("FLLINK_PROJECT", str(file))
+    fake.mods["patterns"].getPatternLength = lambda i: {1: 32}.get(i, 0)
+    assert length_unit(fake.fl) == (4, "16th steps, seen on patterns of the saved project")
+    del fake.fl._pattern_unit
+    fake.mods["patterns"].getPatternLength = lambda i: {1: 7}.get(i, 0)
+    assert length_unit(fake.fl)[0] == 1 and "not provable" in length_unit(fake.fl)[1]
 
 
 def test_cli_output_survives_cp1252(monkeypatch):
@@ -1268,14 +1286,14 @@ def test_move_notes_between_channels(fake):
     assert got == {"moved": 2, "kept": 1, "target_now": 2}
     assert [n["pitch"] for n in p.read("808")] == [62] and {n["pitch"] for n in p.read("Voc")} == {60}
     assert p.move_notes("808", "Voc", pitches=["C5"])["moved"] == 0          # second run: nothing doubled
-    real = p.write
+    real = p._write
 
-    def lossy(channel, notes, replace=True):                                 # the target loses a note
-        out = real(channel, notes, replace)
+    def lossy(channel, notes, replace=True, expect=None):                    # the target loses a note
+        out = real(channel, notes, replace, expect)
         return {**out, "notes": [{**n, "pan": 0.1} if n["pitch"] == 62 else n for n in out["notes"]]} \
             if channel == "Voc" else out                                      # pan changed on the way
 
-    p.write = lossy
+    p._write = lossy
     with pytest.raises(FLError, match="NOT changed"):
         p.move_notes("808", "Voc")
     assert [n["pitch"] for n in p.read("808")] == [62]
@@ -1523,8 +1541,8 @@ def test_notes_stop_when_another_channel_is_selected_too(fake, monkeypatch):
 def test_notes_refuse_an_old_piano_roll_script(fake):
     from fllink import paths
     script = paths.piano_roll_dir() / "FLLinkNotes.pyscript"
-    script.write_text(script.read_text(encoding="utf-8").replace("VERSION = 4", "VERSION = 3"), encoding="utf-8")
-    with pytest.raises(FLError, match=r"version 3, FLLink needs 4.*fllink install"):
+    script.write_text(script.read_text(encoding="utf-8").replace("VERSION = 5", "VERSION = 4"), encoding="utf-8")
+    with pytest.raises(FLError, match=r"version 4, FLLink needs 5.*fllink install"):
         fake.fl.pattern("Intro").read("808")
 
 

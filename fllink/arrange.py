@@ -3,15 +3,18 @@ from __future__ import annotations
 
 import json
 import re
+import struct
 import sys
 import time
 import uuid
+from collections import Counter
+from contextlib import contextmanager
 
 from . import hotkey
 from .bridge import FLError
 from .platforms import current as platform
 
-NOTES_VERSION = 4                # FLLinkNotes.pyscript this FLLink needs (v4 checks the channel's steps)
+NOTES_VERSION = 5                # FLLinkNotes.pyscript this FLLink needs (v5 checks the notes it expects)
 
 COLORS = {"red": 0xE5484D, "orange": 0xF2802B, "yellow": 0xF5D90A, "green": 0x46A758, "teal": 0x12A594, "blue": 0x3E7BFA,
           "purple": 0x8E4EC6, "pink": 0xE93D82, "brown": 0xA07553, "gray": 0x7E868C, "white": 0xF0F0F0, "black": 0x1C1C1C}
@@ -60,8 +63,16 @@ def note_key(n: dict) -> tuple:
     return (n["pitch"], round(n["start"] * 96), round(n["length"] * 96),
             *(round(n.get(k, d) * 1000) for k, d in (("velocity", .8), ("pan", .5), ("release", .5),
                                                      ("fcut", .5), ("fres", .5))),
-            *(int(n.get(k, 0)) for k in ("color", "pitchofs")),
+            *(int(n.get(k, 0)) for k in ("color", "pitchofs", "repeats")),
             *(bool(n.get(k, False)) for k in ("slide", "porta", "muted")))
+
+
+def param_numbers(b, channel: int) -> list[int]:
+    """Parameter numbers of a channel's instrument, without the 144 MIDI slots FL adds to every VST (as link.params
+    does for effects). Empty for a channel without a plug-in, such as a sample."""
+    if not b.call("plugins.isValid", channel, -1, True):
+        return []
+    return [i for i in range(b.call("plugins.getParamCount", channel, -1, True)) if not 4096 <= i < 4240]
 
 
 class Labelled:
@@ -138,15 +149,16 @@ class Channel(Labelled):
 
     def params(self) -> list[dict]:
         """The generator's parameters: index, name, value (0..1) and FL's text with unit."""
-        b = self.fl.bridge
-        n = b.call("plugins.getParamCount", self.index, -1, True)
-        ops = []
-        for i in range(n):
-            ops += [("plugins.getParamName", [i, self.index, -1, True]), ("plugins.getParamValue", [i, self.index, -1, True]),
-                    ("plugins.getParamValueString", [i, self.index, -1, True])]
-        got = b.batch(ops) if ops else []
-        return [{"index": i, "name": got[3 * i], "value": got[3 * i + 1], "text": got[3 * i + 2]}
-                for i in range(n) if got[3 * i]]
+        b, c, out = self.fl.bridge, self.index, []
+        numbers = param_numbers(b, c)
+        for at in range(0, len(numbers), 100):                     # a VST has 4240: never all in one FL callback
+            page = numbers[at: at + 100]
+            got = b.batch([op for i in page for op in (("plugins.getParamName", [i, c, -1, True]),
+                                                       ("plugins.getParamValue", [i, c, -1, True]),
+                                                       ("plugins.getParamValueString", [i, c, -1, True]))])
+            out += [{"index": i, "name": got[3 * k], "value": got[3 * k + 1], "text": got[3 * k + 2]}
+                    for k, i in enumerate(page) if got[3 * k]]
+        return out
 
     # ---- the channel's own mixer settings (channel rack), read back after every write ----
     def volume(self, db: float | None = None, value: float | None = None) -> dict:
@@ -158,6 +170,7 @@ class Channel(Labelled):
                 raise ValueError("value is 0..1")
             b.call("channels.setChannelVolume", i, float(value), 0, True)
         elif db is not None:
+            was = b.call("channels.getChannelVolume", i, False, True)
             lo, hi = 0.0, 1.0
             for _ in range(18):                                    # FL's curve is monotonic: bisect on its dB
                 mid = (lo + hi) / 2
@@ -168,8 +181,10 @@ class Channel(Labelled):
                     hi = mid
             b.call("channels.setChannelVolume", i, hi, 0, True)
         v, d = b.batch([("channels.getChannelVolume", [i, False, True]), ("channels.getChannelVolume", [i, True, True])])
-        if db is not None and abs(d - db) > 0.1 and d > -100:
-            raise FLError(f"Channel {self.name!r}: FL set {d:.2f} dB, not {db:g} dB (its range ends there).")
+        if value is None and db is not None and abs(d - db) > 0.1 and d > -100:
+            b.call("channels.setChannelVolume", i, was, 0, True)
+            raise FLError(f"Channel {self.name!r}: FL reaches {d:.2f} dB, not {db:g} dB (its range ends there). The "
+                          "volume is as before.")
         return {"value": round(v, 4), "db": round(d, 2)}
 
     def pan(self, value: float | None = None) -> float:
@@ -239,6 +254,9 @@ class Generator(_generator_base()):
                                                      ("plugins.getParamValueString", [i, c, -1, True])])
         return {"name": name, "value": round(value, 4), "display": display}
 
+    def _raw(self, i: int) -> float:
+        return self.fl.bridge.call("plugins.getParamValue", i, self.track.index, -1, True)
+
     def _write(self, i: int, value: float) -> dict:
         self.fl.bridge.call("plugins.setParamValue", float(value), i, self.track.index, -1, 0, True)
         return self._read(i)
@@ -270,41 +288,61 @@ class Pattern(Labelled):
         """Set the length (FL 2026.1 or newer) and read it back. FL may keep a different length than asked (Astra on
         Windows: 124 bars came back as 512, which is 32 bars). Then "warning" says so: split the part into patterns
         of at most "bars" bars and place them one after another. Returns {"wanted", "bars", "steps"[, "warning"]}."""
-        i = self.fl.info()
-        per_bar = i["ppb"] / i["ppq"] * 4                    # 16th steps per bar
-        wanted = round(bars * per_bar)
+        i, (per_beat, proof) = self.fl.info(), length_unit(self.fl)
+        per_bar = i["ppb"] / i["ppq"] * per_beat             # in FL's unit
+        wanted = max(1, round(bars * per_bar))
         b = self.fl.bridge
         b.call("patterns.setPatternLength", self.index, wanted)
         got = b.call("patterns.getPatternLength", self.index)
-        out = {"wanted": bars, "bars": got / per_bar, "steps": got}
+        out = {"wanted": bars, "bars": got / per_bar, "steps": got * 4 // per_beat, "unit": proof}
         if got != wanted:
-            out["warning"] = (f"Pattern {self.name!r}: asked for {bars:g} bars ({wanted} steps), FL keeps {got} steps "
-                              f"({got / per_bar:g} bars). Notes past that end do not play. Split the part into patterns "
-                              f"of at most {got / per_bar:g} bars.")
+            out["warning"] = (f"Pattern {self.name!r}: asked for {bars:g} bars, FL keeps {got / per_bar:g} bars. Notes "
+                              "past that end do not play. Split the part into patterns of at most "
+                              f"{got / per_bar:g} bars.")
+        elif abs(got / per_bar - bars) > 1e-6:
+            out["warning"] = f"Pattern {self.name!r}: FL sets whole {'beats' if per_beat == 1 else 'steps'} only."
         return out
 
     def clone(self, name: str | None = None) -> Pattern:
         """A copy of this pattern with all its notes (FL's clonePattern; FL closes the piano roll for it), renamed
         to `name`. For a variation of a part: clone, then change the copy. Repeats of the same part are placements
         of ONE pattern, not clones."""
-        b = self.fl.bridge
-        before = {i for i, _, _ in b.call("link.project")["patterns"]}
-        b.call("patterns.clonePattern", self.index)
-        after = {i: n for i, n, _ in b.call("link.project")["patterns"]}
-        here = b.call("patterns.patternNumber")
-        new = sorted(set(after) - before) or ([here] if here not in before else [])
-        if len(new) != 1:
-            raise FLError(f"FL's clone of pattern {self.name!r} cannot be told apart (new patterns: {new}). "
-                          "Check the pattern list.")
-        copy = Pattern(self.fl, new[0], after.get(new[0], ""))
+        copy, _ = self._clone()
         return copy.rename(name) if name else copy
+
+    def _clone(self) -> tuple[Pattern, bool]:
+        """(the copy, did the patterns behind it move up by one number). FL's manual: Clone "makes a copy of the
+        selected pattern after it", so the highest new number may be an old pattern that moved. FLLink compares the
+        whole list and stops rather than take an old pattern for the copy."""
+        b = self.fl.bridge
+        self._go()
+        before = _pattern_rows(b)
+        b.call("patterns.clonePattern", self.index)
+        _mark_changed(self.fl)
+        after, here = _pattern_rows(b), b.call("patterns.patternNumber")
+        found = {}
+        for k in after:
+            rest = {i: r for i, r in after.items() if i != k}
+            if k not in before and rest == before:
+                found[k] = False
+            elif k > self.index and {i - (i > k): r for i, r in rest.items()} == before:
+                found[k] = True
+        for guess in (here, self.index + 1):                       # FL shows the copy, or put it right behind
+            if len(found) > 1 and guess in found:
+                found = {guess: found[guess]}
+        if len(found) != 1:
+            raise FLError(f"FL's clone of pattern {self.name!r} cannot be told apart from the other patterns, so "
+                          f"FLLink touched none of them (patterns now: {sorted(after)}). Check the pattern list.")
+        (new, moved), = found.items()
+        return Pattern(self.fl, new, b.call("patterns.getPatternName", new)), moved
 
     def steps(self, channel, grid: str) -> str:
         """Step sequencer, one step a 16th: 16 steps a bar in 4/4, 12 in 3/4 (fl.time_signature() says how many):
         steps("Kick", "x...x...x...x..."). "|" and spaces are only for reading. Needs no script run."""
         ch = self.fl.channel(channel).index
         cells = [c for c in grid if not c.isspace() and c != "|"]
-        self.fl.bridge.call("patterns.jumpToPattern", self.index)
+        self._go()
+        _mark_changed(self.fl)
         for at in range(0, len(cells), 64):
             self.fl.bridge.batch([("channels.setGridBit", [ch, at + n, int(c in "xX1"), True])
                                   for n, c in enumerate(cells[at: at + 64])])
@@ -314,7 +352,14 @@ class Pattern(Labelled):
     def write(self, channel, notes: list, replace: bool = True) -> dict:
         """Put notes in the channel's piano roll. replace=False adds to what is there.
         Returns {"notes": now, "before": previous notes}; write(channel, before) undoes it."""
-        found = self._run(channel, {"notes": [note(n) for n in notes], "replace": replace})
+        return self._write(channel, notes, replace)
+
+    def _write(self, channel, notes: list, replace: bool = True, expect: list | None = None) -> dict:
+        """write(), but only if the piano roll still holds the notes `expect` (what FLLink read just before)."""
+        request = {"notes": [note(n) for n in notes], "replace": replace}
+        if expect is not None:
+            request.update(expect=[{"pitch": n["pitch"], "start": n["start"]} for n in expect], source="read before")
+        found = self._run(channel, request)
         log = getattr(self.fl, "changes", None)
         if log:
             log.record([("pianoroll.write", [self.index, self.fl.channel(channel).name, len(found["notes"]),
@@ -359,7 +404,7 @@ class Pattern(Labelled):
         if isinstance(before, list) and sorted(map(key, got)) != sorted(map(key, [*before, *move])):
             raise FLError(f"Pattern {self.name!r}: {target!r} now holds {len(got)} notes, expected "
                           f"{len(before)} + {len(move)}. The source {source!r} was NOT changed; check the piano roll.")
-        left = self.write(source, keep, replace=True)["notes"]
+        left = self._write(source, keep, expect=src)["notes"]
         if sorted(map(key, left)) != sorted(map(key, keep)):
             raise FLError(f"Pattern {self.name!r}: {source!r} holds {len(left)} notes after the move, expected "
                           f"{len(keep)}. Check it; the moved notes are on {target!r}.")
@@ -367,15 +412,14 @@ class Pattern(Labelled):
 
     # ---- note tools: read, change, write, check; "before" undoes it with p.write(channel, r["before"]) ----
     def _rework(self, channel, change, what: str) -> dict:
-        from collections import Counter
         before = self.read(channel)
         want = change(before)
         changed = sum((Counter(map(note_key, want)) - Counter(map(note_key, before))).values())
         if not changed:
             return {"changed": 0, "notes": before, "before": before}
-        got = self.write(channel, want, replace=True)["notes"]
+        got = self._write(channel, want, expect=before)["notes"]
         if Counter(map(note_key, got)) != Counter(map(note_key, want)):
-            self.write(channel, before, replace=True)
+            self._write(channel, before, expect=got)
             raise FLError(f"Pattern {self.name!r}, {channel!r}: after {what} FL holds other notes than written; "
                           "FLLink wrote the earlier notes back.")
         return {"changed": changed, "notes": got, "before": before}
@@ -406,7 +450,6 @@ class Pattern(Labelled):
         a clone with the other channels' notes removed, checked note by note against this pattern. This pattern is
         not changed, nor the playlist: "placements" lists where it lies, to put the parts there instead
         (fl.place_pattern) and then delete its clips. Which channels have notes comes from the saved file."""
-        from collections import Counter
 
         from . import score
         from .playlist import _source
@@ -416,31 +459,48 @@ class Pattern(Labelled):
         song = score.read_flp(file)
         chans = sorted({n[1] for n in song.patterns.get(self.index, {"notes": []})["notes"]})
         live = {i: n for i, n, _ in self.fl.bridge.call("link.project")["channels"]}
-        used = [live.get(c, song.channels.get(c, {}).get("name") or f"Channel {c}") for c in chans]
-        if len(used) < 2:
+        label = {c: live.get(c, song.channels.get(c, {}).get("name") or f"Channel {c}") for c in chans}
+        used = list(label.values())
+        if len(chans) < 2:
             return {"split": False, "channels": used, "patterns": [], "placements": placed,
                     "note": "Notes of one channel or none: nothing to split."}
-        original = {c: self.read(c) for c in used}
-        parts = []
-        for c in used:
-            copy = self.clone((names or {}).get(c) or f"{self.name} | {c}")
-            for other in used:
+
+        def same(a, b):
+            return Counter(map(note_key, a)) == Counter(map(note_key, b))
+        original = {c: self.read(c) for c in chans}                # by number: names may occur twice
+        parts: list[dict] = []
+        for c in chans:
+            copy, moved = self._clone()
+            if moved:                                              # FL put the copy in between
+                for x in parts:
+                    x["pattern"] += x["pattern"] >= copy.index
+            made = [x["pattern"] for x in parts] + [copy.index]
+            wrong = [label[o] for o in chans if not same(copy.read(o), original[o])]
+            if wrong:                                              # before the first change: is it the copy at all?
+                raise FLError(f"Split of {self.name!r}: pattern {copy.index} does not hold the same notes for {wrong}, "
+                              f"so FLLink did not touch it. {self.name!r} is unchanged; check patterns {made}.")
+            copy.rename((names or {}).get(label[c]) or f"{self.name} | {label[c]}")
+            for other in chans:
                 if other != c:
-                    copy.write(other, [])
-            got = {o: copy.read(o) for o in used}
-            if Counter(map(note_key, got[c])) != Counter(map(note_key, original[c])) or any(
-                    got[o] for o in used if o != c):
+                    copy._write(other, [], expect=original[other])
+            got = {o: copy.read(o) for o in chans}
+            if not same(got[c], original[c]) or any(got[o] for o in chans if o != c):
                 raise FLError(f"Split of {self.name!r}: the copy {copy.name!r} (pattern {copy.index}) does not hold "
-                              f"exactly the notes of {c!r}. {self.name!r} is unchanged; check or delete "
-                              f"{[x['pattern'] for x in parts] + [copy.index]}.")
-            parts.append({"pattern": copy.index, "name": copy.name, "channel": c, "notes": len(got[c])})
+                              f"exactly the notes of {label[c]!r}. {self.name!r} is unchanged; check or delete {made}.")
+            parts.append({"pattern": copy.index, "name": copy.name, "channel": label[c], "notes": len(got[c])})
         return {"split": True, "channels": used, "patterns": parts, "placements": placed}
 
     def key(self, channels=None, top: int = 3) -> list[dict]:
         """The likely keys of this pattern's notes (all channels with notes, or `channels`), read in the piano roll:
         [{"key": "A minor", "score": 0.83}, ...]."""
         from . import notetools
-        names = channels or [r[1] for r in self.fl.bridge.call("link.project")["channels"]]
+        b = self.fl.bridge
+        if channels:
+            names = channels
+        else:                                                      # audio clips (4) and automation (5) have no notes
+            count = b.call("channels.channelCount", True)
+            kinds = b.batch([("channels.getChannelType", [i, True]) for i in range(count)])
+            names = [i for i, k in enumerate(kinds) if k not in (4, 5)]
         notes = [n for c in names for n in self.read(c)]
         return notetools.estimate_key(notes, top)
 
@@ -469,9 +529,16 @@ class Pattern(Labelled):
         b.batch([("channels.selectOneChannel", [ch.index, True]), ("ui.hideWindow", [3])])
         time.sleep(self.fl.roll_reopen_wait)
         b.batch([("ui.showWindow", [3]), ("ui.setFocused", [3])])
-        n = b.call("patterns.getPatternLength", self.index)
-        bits = b.batch([("channels.getGridBit", [ch.index, s, True]) for s in range(n)]) if n else []
+        n = b.call("patterns.getPatternLength", self.index) * 4 // length_unit(self.fl)[0]      # 16th steps
+        bits = []
+        for at in range(0, n, 256):
+            bits += b.batch([("channels.getGridBit", [ch.index, s, True]) for s in range(at, min(n, at + 256))])
         request = {**request, "steps": [s for s, on in enumerate(bits) if on]}
+        if "expect" not in request and (saved := self._saved_notes(ch.index)) is not None:
+            request.update(expect=saved, source="the saved project file, which FL reports as unchanged; if they are "
+                                                "right, save the project once and repeat")
+        if "notes" in request:
+            _mark_changed(self.fl)
         try:
             state = run_notes_script(self.fl, request, focus=3, check=lambda: self._roll_shows(ch))
         finally:
@@ -480,6 +547,22 @@ class Pattern(Labelled):
         if state.get("version", NOTES_VERSION) < NOTES_VERSION:
             raise FLError("FLLinkNotes answered as an old version. Run `fllink install` and restart FL.")
         return {"notes": state["notes"], "before": state["before"]}
+
+    def _saved_notes(self, channel: int) -> list[dict] | None:
+        """This pattern's notes of the channel from the saved file: proof of which channel the piano roll shows. None
+        unless FL reports no unsaved change and FLLink changed no pattern since the file was saved."""
+        from . import score
+        try:
+            file, unsaved = self.fl._project_file()
+            if unsaved or file.stat().st_mtime <= _changed_at(self.fl):
+                return None
+            song = score.read_flp(file)
+        except (OSError, ValueError, IndexError, KeyError, FLError, struct.error):
+            return None
+        p = song.patterns.get(self.index)
+        if p is None or p["name"] != self.name:
+            return None
+        return [{"start": n[0] / song.ppq, "pitch": n[3]} for n in p["notes"] if n[1] == channel]
 
     def _roll_shows(self, ch) -> None:
         """Raise FLError unless FL's focused window is the piano roll, exactly `ch` is selected (the piano roll shows
@@ -514,6 +597,62 @@ class Pattern(Labelled):
             time.sleep(0.2)
         raise FLError(f"FL did not switch to pattern {self.name!r} ({self.index}); it stays on pattern "
                       f"{b.call('patterns.patternNumber')}. Nothing was changed. (Is the song playing in song mode?)")
+
+
+def _pattern_rows(b) -> dict[int, tuple]:
+    """{number: (name, colour, length)} of the used patterns; FL's default names follow the number, so they are None."""
+    rows = b.call("link.project")["patterns"]
+    sizes = b.batch([("patterns.getPatternLength", [i]) for i, _, _ in rows]) if rows else []
+    return {i: (None if n == f"Pattern {i}" else n, c, size) for (i, n, c), size in zip(rows, sizes)}
+
+
+def length_unit(fl) -> tuple[int, str]:
+    """(FL's pattern length units per beat, how FLLink knows). FL's manual says beats (1); FLLink 0.6 took 16th steps
+    (4). An unused pattern has FL's default length of one bar, and a pattern without a length of its own ends with the
+    bar of its last note, so reading them tells. Reads only. If they say nothing, the manual counts."""
+    known = getattr(fl, "_pattern_unit", None)
+    if known is None:
+        b, i = fl.bridge, fl.info()
+        bar = i["ppb"] / i["ppq"]                                  # beats
+        used = {p for p, _, _ in b.call("link.project")["patterns"]}
+        free = [p for p in range(b.call("patterns.patternMax"), 0, -1) if p not in used][:3]
+        read = b.batch([("patterns.getPatternLength", [p]) for p in free]) if free else []
+        found = {{4: 1, bar: 1, 16: 4, 4 * bar: 4}.get(n) for n in read}
+        how = "an unused pattern"
+        if len(found) != 1 or None in found:
+            found, how = _units_from_file(fl, used, bar), "patterns of the saved project"
+        if len(found) != 1:
+            return 1, f"beats by FL's manual; not provable here (unused patterns read {read})"
+        unit = found.pop()
+        known = fl._pattern_unit = (unit, f"{'beats' if unit == 1 else '16th steps'}, seen on {how}")
+    return known
+
+
+def _units_from_file(fl, used: set, bar: float) -> set:
+    from . import score
+    try:
+        song = score.read_flp(fl._project_file()[0])
+    except (OSError, ValueError, IndexError, struct.error):
+        return set()
+    ends = {n: max(x[0] + x[2] for x in p["notes"]) / song.ppq for n, p in song.patterns.items()
+            if p["notes"] and n in used}
+    sizes = fl.bridge.batch([("patterns.getPatternLength", [n]) for n in ends]) if ends else []
+    return {unit for end, size in zip(ends.values(), sizes) for unit in (1, 4) if size == -(-end // bar) * bar * unit}
+
+
+def _mark_changed(fl) -> None:
+    """Remember that FLLink changes patterns now: a project file saved earlier proves nothing about notes any more."""
+    try:
+        (fl.bridge.folder / "patterns_changed.txt").write_text(str(time.time()), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _changed_at(fl) -> float:
+    try:
+        return float((fl.bridge.folder / "patterns_changed.txt").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0.0
 
 
 def _note_dirs(fl) -> list:
@@ -707,16 +846,21 @@ class ProjectCommands:
         if bpm is not None:
             if not 10 <= bpm <= 522:
                 raise ValueError("FL's tempo is 10..522 BPM")
-            ok = False
-            for args in ((round(bpm * 1000), True), (float(bpm), False)):     # units differ between FL versions
-                try:
-                    b.call("mixer.setCurrentTempo", *args)
-                except FLError:
-                    break
-                if abs(b.call("mixer.getCurrentTempo") / 1000 - bpm) < 0.01:
-                    ok = True
-                    break
+            before = b.call("mixer.getCurrentTempo") / 1000
+
+            def put(to: float) -> bool:
+                for args in ((round(to * 1000), True), (float(to), False)):   # units differ between FL versions
+                    try:
+                        b.call("mixer.setCurrentTempo", *args)
+                    except FLError:
+                        continue
+                    if abs(b.call("mixer.getCurrentTempo") / 1000 - to) < 0.01:
+                        return True
+                return False
+            ok = put(bpm)
             if not ok:
+                if abs(b.call("mixer.getCurrentTempo") / 1000 - before) >= 0.01:
+                    put(before)                                    # a try in the wrong unit may end at 10 or 522 BPM
                 from . import tap
                 tap.ask_until(self, f"Set the song tempo in FL to {bpm:g} BPM (the tempo box in the toolbar).",
                               lambda: abs(b.call("mixer.getCurrentTempo") / 1000 - bpm) < 0.01, self.ask_timeout,
@@ -775,14 +919,18 @@ class ProjectCommands:
                 return {"swing": None, "raw": before, "via": g, "checked": True,
                         "note": "FL's raw value; its scale is not known yet."}
             for s in put:
-                for raw in (percent / 100, round(percent * 1.28), round(percent)):   # 0..1, 0..128, 0..100
+                def keeps(raw, s=s, g=g) -> bool:
                     try:
                         b.call(s, raw)
                         got = b.call(g)
                     except FLError:
-                        break
-                    if isinstance(got, (int, float)) and abs(got - raw) <= max(abs(raw) * 0.01, 0.002):
-                        return {"swing": percent, "raw": got, "via": s, "checked": True}
+                        return False
+                    return isinstance(got, (int, float)) and abs(got - raw) <= 0.002
+                # the scale first, with values only one scale keeps: 100 % of 0..1 would pass as 1 of 0..128
+                top = next((t for t, probe in ((1, 0.5), (128, 128), (100, 100)) if keeps(probe)), None)
+                raw = top and (percent / 100 if top == 1 else round(percent / 100 * top))
+                if top and keeps(raw):
+                    return {"swing": percent, "raw": b.call(g), "via": s, "checked": True}
                 try:
                     b.call(s, before)                              # nothing matched: as it was
                 except FLError:
@@ -801,12 +949,23 @@ class ProjectCommands:
         b = self.bridge
         if b.call("transport.isPlaying"):
             raise FLError("FL is playing. tempo_at() reads while stopped; fl.stop() first.")
-        was = b.call("transport.getSongPos", 2)
+        with self._stopped_at(bar):
+            return round(b.call("mixer.getCurrentTempo") / 1000, 3)
+
+    @contextmanager
+    def _stopped_at(self, bar: float):
+        """The song position at `bar`, in song mode (in pattern mode it would be the pattern's); both put back."""
+        b = self.bridge
+        was, pattern = b.call("transport.getSongPos", 2), b.call("transport.getLoopMode") != 1
         try:
+            if pattern:
+                b.call("transport.setLoopMode")
             b.call("transport.setSongPos", self._ticks(bar), 2)
             time.sleep(self.tempo_wait)
-            return round(b.call("mixer.getCurrentTempo") / 1000, 3)
+            yield
         finally:
+            if pattern and b.call("transport.getLoopMode") == 1:
+                b.call("transport.setLoopMode")
             b.call("transport.setSongPos", was, 2)
 
     def tempo_changes(self, changes: dict, timeout: float | None = None) -> dict:
@@ -1014,9 +1173,13 @@ class ProjectCommands:
         now = self.markers()
         if any(abs(m["bar"] - bar) < 1e-3 and m["name"] == name for m in now) and len(now) == len(have) + 1:
             return {"marker": name, "bar": bar, "added": True}
+        text = f"FL did not add the marker {name!r} at bar {bar:g} as asked (markers now: {now}). "
+        if now == have:                                          # an undo would take back the user's last step
+            raise FLError(text + "Nothing was changed.")
         self.bridge.call("general.undoUp")
-        raise FLError(f"FL did not add the marker {name!r} at bar {bar:g} as asked (markers now: {now}). "
-                      "FLLink undid the step.")
+        _clips(self)
+        raise FLError(text + ("FLLink undid the step." if self.markers() == have else
+                              "FLLink's undo did not remove it: check the markers."))
 
     def select(self, bars: tuple[float, float] | None) -> None:
         """Select a range in the playlist, which playback then loops. None clears it."""

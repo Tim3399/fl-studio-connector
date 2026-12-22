@@ -88,8 +88,8 @@ def quantize(notes: list[dict], step="1/16", strength: float = 1.0, ends: bool =
         start = _snap(max(0.0, n["start"] + (_nearest(n["start"], g) - n["start"]) * strength))
         length = n["length"]
         if ends and length > 0:
-            length = max(g, _nearest(n["start"] + length, g) - start)
-        out.append({**n, "start": start, "length": _snap(length)})
+            length = _snap(max(g, _nearest(n["start"] + length, g) - start))
+        out.append({**n, "start": start, "length": length})
     return out
 
 

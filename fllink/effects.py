@@ -167,7 +167,7 @@ def apply(fx, spec: Spec, values: dict) -> None:
 
 def _set(fx, name: str, unit: str, value) -> str:
     def shown(row):
-        return row["display"] or f"Rohwert {row['value']:.3f}"
+        return row["display"] or f"raw value {row['value']:.3f}"
 
     if isinstance(value, str):
         return shown(fx.set(name, value))
@@ -183,7 +183,7 @@ def _set(fx, name: str, unit: str, value) -> str:
             return shown(fx.set(name, f"{value:g} %"))         # some knobs go beyond 100 %
         if value > 100:
             raise ValueError(f"{value} is outside {low} to 100")
-        return shown(fx.set(name, (value - low) / (100 - low))) + " (Reglerstellung)"
+        return shown(fx.set(name, (value - low) / (100 - low))) + " (knob position)"
     return shown(fx.set(name, f"{value:g} {unit}".strip()))
 
 
@@ -250,7 +250,7 @@ class EffectCommands:
             if row["display"] == f"{steps}:0":
                 fx.report["time"] = note
             else:
-                fx.problems["time"] = f"FL zeigt {row['display']!r} statt '{steps}:0'"
+                fx.problems["time"] = f"FL shows {row['display']!r} instead of '{steps}:0'"
         elif time is not None:
             apply(fx, SPECS["delay"], {"time": time})
         return fx

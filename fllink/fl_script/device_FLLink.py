@@ -276,6 +276,7 @@ def OnMidiMsg(event):
     if cmd.get("id") == _last_id:
         return                               # repeated wake-up: never run a command twice
     _last_id = cmd.get("id")
+    _pending = None                          # the host gave up on it and reported a failure: never run it late
     results, left = _run(cmd.get("ops", []))
     if left:
         _pending = (_last_id, results, left)  # OnIdle answers

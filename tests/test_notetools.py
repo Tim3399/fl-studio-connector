@@ -59,14 +59,12 @@ def test_pattern_tool_writes_back_when_fl_keeps_other_notes(fake, monkeypatch): 
     p = fake.fl.pattern("Intro")
     _arm(fake)
     p.write("808", [("C5", 0, 1)])
-    real = p.write
+    real = p._write
 
-    def lossy(channel, notes, replace=True):
-        out = real(channel, notes, replace)
-        if notes and notes[0]["pitch"] != 60:                              # FL drops the transposed note
-            out = {**out, "notes": []}
-        return out
-    monkeypatch.setattr(p, "write", lossy)
+    def lossy(channel, notes, replace=True, expect=None):
+        lost = notes and notes[0]["pitch"] != 60                           # FL drops the transposed note
+        return real(channel, [] if lost else notes, replace, expect)
+    monkeypatch.setattr(p, "_write", lossy)
     with pytest.raises(FLError, match="wrote the earlier notes back"):
         p.transpose("808", 2)
     assert [x["pitch"] for x in p.read("808")] == [60]
