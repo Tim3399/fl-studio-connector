@@ -15,6 +15,7 @@ import json
 import math
 import time
 from collections import Counter, namedtuple
+from contextlib import contextmanager
 
 from . import score, sections
 from .bridge import FLError
@@ -226,8 +227,10 @@ class _Job:
         self.whole[item] = max(have, key=lambda n: (have[n], n)) if have else None
         size = [self.whole[item] or 0, math.ceil(end - E)]
         if item[0] == "pattern":
+            from .arrange import length_unit
             i = self.fl.info()
-            size.append(self.fl.bridge.call("patterns.getPatternLength", item[1]) / (i["ppb"] / i["ppq"] * 4))
+            size.append(self.fl.bridge.call("patterns.getPatternLength", item[1])
+                        / (i["ppb"] / i["ppq"] * length_unit(self.fl)[0]))
         elif not have:
             size.append(64)                                # an audio clip of unknown length: leave plenty of room
         self.lengths[item] = max(*size, 0.25)
@@ -293,7 +296,7 @@ class _Job:
         mine = self.helpers(clips)
         if mine:
             first, last = min(c["bar"] for c in mine), max(c["bar"] + c["bars"] for c in mine)
-            others = [c for c in clips if c not in mine and c["bar"] < last - E and c["bar"] + c["bars"] > first + E]
+            others = [c for c in clips if c not in mine and c["bar"] < last - E and c["bar"] + c["bars"] > math.floor(first) + E]
             try:
                 if others:
                     raise sections.NotAsExpected("other clips lie between the helpers", True)
@@ -396,6 +399,16 @@ def _copy(fl, c: Copy, clips: list[dict], broken: set) -> bool:
     return False
 
 
+@contextmanager
+def _one_backup(fl):
+    """The backup holds the project from before the first step, not from between two copies."""
+    fl._backup = sections.backup(fl)
+    try:
+        yield
+    finally:
+        fl._backup = None
+
+
 def arrange(fl, plan: dict, dry: bool = False, timeout: float | None = None) -> dict:
     job = _Job(fl, plan, dry, timeout)
     todo = job.missing(job.clips)
@@ -405,7 +418,7 @@ def arrange(fl, plan: dict, dry: bool = False, timeout: float | None = None) -> 
         return {"dry": True, "clips": len(job.want), "already": len(job.want) - len(todo), **shown, "reused": reused}
     asked, copied, broken, start = [], [], set(), len(todo)
     clips = job.clips
-    with fl.busy(f"Arranging {start} clips on the playlist", keys=True):
+    with _one_backup(fl), fl.busy(f"Arranging {start} clips on the playlist", keys=True):
         for _ in range(6):                                 # clicks, copies; again if FL did something else
             todo = job.missing(clips)
             if not todo:

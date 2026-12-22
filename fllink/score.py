@@ -21,6 +21,7 @@ class Song:
     patterns: dict[int, dict] = field(default_factory=dict)      # number -> {"name", "notes"}
     clips: list[dict] = field(default_factory=list)
     markers: list[dict] = field(default_factory=list)            # first arrangement: {"tick", "name", "signature"}
+    arrangements: int = 1                                        # clips and markers are the first one's
     time_signature: tuple[int, int] = (4, 4)
     warnings: list[str] = field(default_factory=list)
 
@@ -107,6 +108,7 @@ def read_flp(path: str | Path) -> Song:
                 pattern["notes"].append((tick, ch, length, pitch, round(raw[p + 21] / 128, 2), bool(flags & 0x8000)))
         elif key == 99:
             arrangement, channel, pattern = number, None, None
+            song.arrangements += first is not None
             first = number if first is None else first
         elif key == 148 and first is not None and arrangement == first:
             signature = number >= 0x08000000                     # pyflp TimeMarkerType.Signature
@@ -118,7 +120,7 @@ def read_flp(path: str | Path) -> Song:
             song.markers[-1]["signature"][key - 33] = number
         elif key == 233:
             channel = pattern = None
-            if arrangement == 0 and not song.clips and raw:
+            if (first is None or arrangement == first) and not song.clips and raw:
                 try:
                     song.clips = _clips(raw)
                 except ValueError as e:

@@ -104,6 +104,69 @@ def test_an_unexpected_playlist_change_is_undone(edits, monkeypatch):
     assert _where(edits) == before
 
 
+def test_keys_without_effect_undo_nothing(edits, monkeypatch):
+    """An undo here would take back the user's own last step."""
+    monkeypatch.setattr("fllink.sections.platform.press_edit", lambda action: True)
+    before = _where(edits)
+    with pytest.raises(FLError, match="did not take the keys"):
+        edits.fl.delete_bars((1, 5))
+    assert _where(edits) == before and "undo" not in edits.log
+    r = edits.fl.delete_bars((40, 44))                     # nothing there: no key at all
+    assert r["changed"] == [] and "note" in r
+
+
+def test_an_undo_that_hit_something_else_is_redone(edits, monkeypatch):
+    real = edits.press_edit
+
+    def wrong(action):
+        real(action)
+        edits.pl_undo[-1] = [(0, 3, BAR, 9)]               # FL's undo leads elsewhere
+        edits.pl_clips = edits.pl_clips[1:]
+        return True
+    monkeypatch.setattr("fllink.sections.platform.press_edit", wrong)
+    with pytest.raises(FLError, match="did not bring the playlist back"):
+        edits.fl.duplicate_bars((1, 5))
+    assert "redo" in edits.log
+
+
+def test_no_key_goes_to_another_window(edits):
+    edits.scores[1, 0] = ["a note"]
+    edits.focus_stuck = 3
+    with pytest.raises(FLError, match="does not focus its playlist"):
+        edits.fl.delete_bars((1, 5))
+    assert edits.scores[1, 0] == ["a note"] and edits.sel == (0, 0)
+
+
+def test_no_key_without_the_time_selection(edits):
+    """FL's manual: with nothing selected Delete and Ctrl+B act on ALL clips."""
+    edits.mods["arrangement"].selectionSet = lambda *a: None
+    with pytest.raises(FLError, match="ALL clips"):
+        edits.fl.delete_bars((1, 5))
+    assert not any(e[0] == "edit" for e in edits.log if isinstance(e, tuple))
+
+
+def test_the_project_from_before_a_playlist_step_is_kept(edits):
+    from fllink import paths, score
+    edits.fl.delete_bars((1, 5))
+    kept = paths.session_dir() / "backups" / "Edit.flp.before"
+    assert len(score.read_flp(kept).clips) == 3 and len(edits.fl.arrangement()["clips"]) == 1
+
+
+def test_playlist_steps_need_a_readable_file_with_one_arrangement(edits, monkeypatch):
+    from fllink import score
+    real = score.read_flp
+    for change, text in (({"arrangements": 2}, "2 arrangements"), ({"warnings": ["Unknown format"]}, "cannot read"),
+                         ({"beats_per_bar": 3}, "beats per bar")):
+        def odd(path, change=change):
+            song = real(path)
+            song.__dict__.update(change)
+            return song
+        monkeypatch.setattr(score, "read_flp", odd)
+        with pytest.raises(FLError, match=text):
+            edits.fl.delete_bars((1, 5))
+    assert not any(e[0] == "edit" for e in edits.log if isinstance(e, tuple))
+
+
 def test_ensure_playlist_track_takes_the_next_free_one(edits):
     fl = edits.fl
     edits.pl[4] = "Vocals"
@@ -179,38 +242,72 @@ def test_tempo_changes_asks_for_the_points_and_checks_them(edits, monkeypatch):
         edits.fl.tempo_changes({17: 140})
 
 
-def test_split_by_channel_makes_one_checked_pattern_per_channel(fake, tmp_path, monkeypatch):  # noqa: F811
-    from fllink.arrange import Pattern
-    kick, snare = flp_maker.note(0, 0, 96, 60), flp_maker.note(BAR, 1, 96, 62)
+@pytest.fixture(params=[False, True], ids=["appended", "inserted"])
+def split(fake, tmp_path, monkeypatch, request):  # noqa: F811 - pytest fixture
+    """A drum pattern of two channels, with another pattern behind it that must never change."""
+    fake.clone_shifts = request.param
+    fake.ctypes = [0, 0]
     file = tmp_path / "Split.flp"
     fake.pl_clips = [(0, 1, 2 * BAR, 1), (8 * BAR, 1, 2 * BAR, 1)]
-    fake.flp_patterns = {1: ("Drums", [kick, snare])}
-    fake.pats = {1: "Drums"}
-    file.write_bytes(flp_maker.flp(fake.pl_clips, fake.flp_patterns))
+    fake.flp_patterns = {1: ("Drums", [flp_maker.note(0, 0, 96, 60), flp_maker.note(BAR, 1, 96, 62)]),
+                         2: ("Bass", [flp_maker.note(0, 1, 96, 40)])}
+    fake.pats = {1: "Drums", 2: "Bass"}
+    file.write_bytes(flp_maker.flp([], {1: ("Drums", []), 2: ("Bass", [])}))
     fake.project = file
     monkeypatch.setenv("FLLINK_PROJECT", str(file))
-    rolls = {(1, "808"): [{"pitch": 60, "start": 0, "length": 1}], (1, "Voc"): [{"pitch": 62, "start": 4, "length": 1}]}
-    monkeypatch.setattr(Pattern, "read", lambda self, ch: list(rolls.get((self.index, ch), [])))
+    fake.run_notes_script()                                              # the user started FLLinkNotes once
+    (fake.fl.bridge.folder / "notes_armed.txt").write_text(fake.fl.info()["session"])
+    fl = fake.fl
+    fl.pattern("Drums").write("808", [(60, 0, 1)])
+    fl.pattern("Drums").write("Voc", [(62, 4, 1)])
+    fl.pattern("Bass").write("Voc", [(40, 0, 1)])
+    fl.save()
+    return fake
 
-    def write(self, ch, notes, replace=True):
-        rolls[(self.index, ch)] = list(notes)
-    monkeypatch.setattr(Pattern, "write", write)
-    orig_clone = Pattern.clone
 
-    def clone(self, name=None):
-        c = orig_clone(self, name)
-        for (i, ch), n in list(rolls.items()):
-            if i == self.index:
-                rolls[(c.index, ch)] = list(n)
-        return c
-    monkeypatch.setattr(Pattern, "clone", clone)
-    r = fake.fl.pattern("Drums").split_by_channel(names={"Voc": "Snare"})
+def _notes(f):
+    return {(f.pats.get(p, p), c): [n.number for n in rows] for (p, c), rows in f.scores.items() if rows}
+
+
+def test_split_by_channel_makes_one_checked_pattern_per_channel(split):
+    r = split.fl.pattern("Drums").split_by_channel(names={"Voc": "Snare"})
     assert r["split"] and r["placements"] == [1, 9]
     assert [(p["name"], p["channel"], p["notes"]) for p in r["patterns"]] == [("Drums | 808", "808", 1), ("Snare", "Voc", 1)]
-    assert rolls[(1, "808")] and rolls[(1, "Voc")]                       # the original is unchanged
-    monkeypatch.setattr(Pattern, "write", lambda self, ch, notes, replace=True: None)   # FL keeps the other notes
+    assert [split.pats[p["pattern"]] for p in r["patterns"]] == ["Drums | 808", "Snare"]     # still right after a shift
+    assert _notes(split) == {("Drums", 0): [60], ("Drums", 1): [62], ("Bass", 1): [40], ("Drums | 808", 0): [60],
+                             ("Snare", 1): [62]}
+
+
+def test_split_by_channel_stops_when_fl_keeps_the_other_notes(split, monkeypatch):
+    from fllink.arrange import Pattern
+    monkeypatch.setattr(Pattern, "_write", lambda self, *a, **k: None)
+    before = _notes(split)
     with pytest.raises(FLError, match="unchanged"):
-        fake.fl.pattern("Drums").split_by_channel()
+        split.fl.pattern("Drums").split_by_channel()
+    assert before.items() <= _notes(split).items()
+
+
+def test_a_clone_that_cannot_be_told_apart_is_never_touched(split):
+    real = split.mods["patterns"].clonePattern
+
+    def and_more(i):                                                     # FL changed another pattern as well
+        real(i)
+        split.pats[7] = "Surprise"
+    split.mods["patterns"].clonePattern = and_more
+    before = _notes(split)
+    with pytest.raises(FLError, match="cannot be told apart"):
+        split.fl.pattern("Drums").split_by_channel()
+    assert before.items() <= _notes(split).items()
+
+
+def test_the_piano_roll_must_hold_the_saved_notes(split):
+    """FL reports no unsaved change, so the saved file says what the right piano roll holds; another channel's roll
+    has other notes. FLLink then changes nothing."""
+    split.roll_stuck = 1                                                 # FL keeps showing Voc
+    before = _notes(split)
+    with pytest.raises(FLError, match=r"wrong notes.*Nothing was changed"):
+        split.fl.pattern("Drums").write("808", [(72, 0, 1)])
+    assert _notes(split) == before
 
 
 def test_check_song_reports_gaps_mutes_and_the_recording(song, tmp_path, monkeypatch):

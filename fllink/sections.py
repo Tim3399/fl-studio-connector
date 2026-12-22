@@ -10,9 +10,12 @@ first; if the clips land some whole bars off, it undoes the paste, corrects the 
 """
 from __future__ import annotations
 
+import shutil
 import time
 from collections import Counter
+from pathlib import Path
 
+from . import paths
 from .bridge import FLError
 from .platforms import current as platform
 
@@ -32,9 +35,43 @@ def _key(c: dict) -> tuple:
 
 
 def _clips(fl) -> list[dict]:
+    """The playlist's clips after a save. Raises where the saved file cannot prove what FL's keys do."""
     from .playlist import arrangement
     fl.save()
-    return arrangement(fl)["clips"]
+    a = arrangement(fl)
+    if a["source"].get("warnings"):
+        raise FLError(f"FLLink cannot read the playlist in the saved project ({'; '.join(a['source']['warnings'])}), so "
+                      "it cannot check a playlist step and does none.")
+    if a["arrangements"] > 1:
+        raise FLError(f"The project has {a['arrangements']} arrangements. FLLink reads only the first one and cannot see "
+                      "which one FL shows, so it changes no playlist here.")
+    i = fl.info()
+    if abs(i["ppb"] / i["ppq"] - a["beats_per_bar"]) > 1e-6:
+        raise FLError(f"FL counts {i['ppb'] / i['ppq']:g} beats per bar, the saved project {a['beats_per_bar']:g}. FLLink "
+                      "would hit the wrong bars, so it changes no playlist here.")
+    return a["clips"]
+
+
+def backup(fl) -> Path:
+    """A copy of the project as it was saved before FLLink's keys change the playlist, in FLLink's own folder (one per
+    project, replaced by the next step): to check a step FLLink must save it, right or wrong."""
+    held = getattr(fl, "_backup", None)                # fl.arrange keeps the state before its first step
+    if held:
+        return held
+    file = fl._project_file()[0]
+    folder = paths.session_dir() / "backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    return Path(shutil.copy2(file, folder / f"{file.name}.before"))
+
+
+def _count(clips: list[dict]) -> Counter:
+    return Counter(map(_key, clips))
+
+
+def inserted(before: list, after: list) -> int | None:
+    """Where one row was added to a list that is otherwise the same; None if anything else changed."""
+    hits = [k for k in range(len(after)) if after[:k] + after[k + 1:] == before]
+    return hits[-1] if hits else None
 
 
 def _inside(c: dict, first: float, last: float) -> bool:
@@ -52,15 +89,30 @@ def scroll_to(fl, bar: float, track: int | None = None) -> None:
     fl.bridge.batch(ops)
 
 
+def _focused(fl, tries: int = 10) -> bool:
+    """Is the playlist FL's focused window? FL's edit keys go to the focused one: Delete in the piano roll would
+    delete notes."""
+    b = fl.bridge
+    for _ in range(tries):
+        on, caption = b.batch([("ui.getFocused", [PLAYLIST]), ("ui.getFocusedFormCaption", [])])
+        if on or (caption or "").lower().startswith("playlist"):
+            return True
+        b.batch([("ui.showWindow", [PLAYLIST]), ("ui.setFocused", [PLAYLIST])])
+        time.sleep(0.1)
+    return False
+
+
 def _press(fl, key: str) -> None:
     """One of FL's edit keys in the playlist. If FL is not in front, FLLink Tap asks for one click into FL."""
+    if not _focused(fl):
+        raise FLError(f"FL does not focus its playlist, so FLLink did not press the key for {key!r}: it would have gone "
+                      "to another window.")
     if platform.press_edit(key):
         return
     from . import tap
 
     def again():
-        fl.bridge.call("ui.setFocused", PLAYLIST)
-        return platform.press_edit(key)
+        return _focused(fl, 2) and platform.press_edit(key)
     tap.ask_until(fl, "Click once on FL's title bar: FL must be in front so that FLLink can press its playlist keys. "
                       f"{platform.KEYSTROKE_HINT}".strip(), again, fl.ask_timeout, what="bringing FL to the front")
 
@@ -82,30 +134,43 @@ def _edit(fl, what: str, first: float, last: float, keys: list[str], expect, at:
     with fl.busy(f"{what} (FL's playlist keys; FLLink saves before and after to check)", keys=True):
         before = _clips(fl)
         want = expect(before)
+        old, should = _count(before), _count(want)
+        if old == should:                              # no clip there: a key could only hit something else
+            return {"done": what, "clips": len(before), "changed": [], "note": "No clip starts in these bars."}
+        kept = backup(fl)
+        ends = [fl._ticks(first), fl._ticks(last)]
         b.batch([("ui.showWindow", [PLAYLIST]), ("ui.setFocused", [PLAYLIST]), ("arrangement.selectionClear", []),
-                 ("arrangement.selectionSet", [fl._ticks(first), fl._ticks(last), False, True, False])])
-        for k in keys:
-            if k == "goto":
-                b.batch([("transport.setSongPos", [fl._ticks(at), 2]), ("arrangement.selectionClear", [])])
-                scroll_to(fl, at + getattr(fl, "_paste_shift", 0))
-            else:
-                _press(fl, k)
-            time.sleep(fl.edit_wait)
-        b.call("arrangement.selectionClear")
+                 ("arrangement.selectionSet", [*ends, False, True, False])])
+        try:
+            if b.batch([("arrangement.selectionStart", []), ("arrangement.selectionEnd", [])]) != ends:
+                raise FLError(f"{what}: FL did not take the time selection. Without one its keys act on ALL clips, so "
+                              "FLLink pressed none. Nothing was changed.")
+            for k in keys:
+                if k == "goto":
+                    b.batch([("transport.setSongPos", [fl._ticks(at), 2]), ("arrangement.selectionClear", [])])
+                    scroll_to(fl, at + getattr(fl, "_paste_shift", 0))
+                else:
+                    _press(fl, k)
+                time.sleep(fl.edit_wait)
+        finally:
+            b.call("arrangement.selectionClear")
         after = _clips(fl)
-        if Counter(map(_key, after)) == Counter(map(_key, want)):
-            return {"done": what, "clips": len(after),
-                    "changed": sorted(Counter(map(_key, after)) - Counter(map(_key, before)))}
-        got, should = Counter(map(_key, after)), Counter(map(_key, want))
+        got = _count(after)
+        if got == should:
+            return {"done": what, "clips": len(after), "changed": sorted((got - old).elements(), key=repr)}
+        if got == old:                                 # an undo now would take back the user's last step
+            raise NotAsExpected(f"{what}: FL's playlist did not take the keys {keys}; it is as before.", True)
         b.call("general.undoUp")                       # take FL's step back, then check it is gone
         time.sleep(fl.edit_wait)
-        back = _clips(fl)
-        undone = Counter(map(_key, back)) == Counter(map(_key, before))
-        raise NotAsExpected(f"{what}: FL's playlist did not change as expected (unexpected: {sorted(got - should)[:6]}, "
-                      f"missing: {sorted(should - got)[:6]}; key: track, bar, bars, pattern, channel). "
-                      + ("FLLink undid the step; the playlist is as before." if undone else
-                         "FLLink's undo did not bring the playlist back: check it, FL's undo history (Ctrl+Z) has the "
-                         "step."), undone, _landed(Counter(map(_key, before)), got, should))
+        back = _count(_clips(fl))
+        if back not in (old, got):                     # that was not FLLink's step: give it back
+            b.call("general.undoDown")
+        raise NotAsExpected(f"{what}: FL's playlist did not change as expected (unexpected: "
+                            f"{sorted((got - should), key=repr)[:6]}, missing: {sorted((should - got), key=repr)[:6]}; "
+                            "key: track, bar, bars, pattern, channel). "
+                            + ("FLLink undid the step; the playlist is as before." if back == old else
+                               "FLLink's undo did not bring the playlist back: check it, FL's undo history (Ctrl+Z) "
+                               f"has the step. The project as it was before: {kept}"), back == old, _landed(old, got, should))
 
 
 def duplicate(fl, bars: tuple[float, float]) -> dict:
@@ -218,7 +283,7 @@ def place_pattern(fl, pattern, bar: float, track, timeout: float | None = None) 
                       f"FL has selected the pattern and marked bar {bar:g}; click there with the pencil. FLLink sees "
                       "it by itself.", done, timeout or fl.ask_timeout, every=2, what=f"placing {p.name!r}")
     new = next(c for c in found if _has([c], bar, t.index, pattern=p.index))
-    other = sorted(Counter(map(_key, found)) - Counter(map(_key, before)) - Counter([_key(new)]))
+    other = sorted((_count(found) - _count(before) - Counter([_key(new)])).elements(), key=repr)
     b.call("arrangement.selectionClear")
     return {"placed": True, "already": False, "other_changes": other}
 
@@ -235,24 +300,21 @@ def ensure_automation(fl, name: str, what: str, timeout: float | None = None) ->
     from . import tap
     b = fl.bridge
 
-    def autos():
+    def channels():
         n = b.call("channels.channelCount", True)
         rows = b.batch([op for i in range(n) for op in (("channels.getChannelName", [i, True]),
                                                          ("channels.getChannelType", [i, True]))])
-        return [(i, rows[2 * i]) for i in range(n) if rows[2 * i + 1] == AUTOMATION]
-    have = autos()
-    hit = [i for i, n in have if n.lower() == name.lower()]
+        return list(zip(rows[::2], rows[1::2]))
+    have = channels()
+    hit = [i for i, (n, kind) in enumerate(have) if kind == AUTOMATION and n.lower() == name.lower()]
     created = not hit
     if hit:
         index = hit[0]
     else:
-        old = {i for i, _ in have}
-        count = b.call("channels.channelCount", True)
-
         def new_one():
-            now = autos()
-            fresh = [i for i, _ in now if i >= count or i not in old]
-            return fresh[0] + 1 if fresh else None          # +1: channel 0 is a valid answer
+            now = channels()
+            at = inserted(have, now)                        # FL may put it between the others
+            return at + 1 if at is not None and now[at][1] == AUTOMATION else None      # +1: channel 0 is an answer
         index = tap.ask_until(fl, f"Create an automation clip for {what} in FL: right-click that control > "
                                   f"'Create automation clip'. FLLink names it '{name}' and goes on by itself.",
                               new_one, timeout or fl.ask_timeout, every=1, what=f"creating the automation {name!r}") - 1

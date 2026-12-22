@@ -14,6 +14,7 @@ from pathlib import Path
 from .. import pitchtrack, plugindb, paths, score
 from ..audio import Clip
 from ..bridge import FLError
+from ..sections import inserted
 
 PLUGIN = "NewTone"
 AUDIO_CLIP = 4                                  # midi.CT_AudioClip
@@ -107,8 +108,7 @@ def newtone(fl, channel, key: str | None = None, within: float = 15, timeout: fl
     ch = fl.channel(channel)
     wait = timeout or fl.ask_timeout
     b = fl.bridge
-    known = _audio_channels(fl)
-    if ch.index not in known:
+    if ch.index not in _audio_channels(fl):
         raise FLError(f"Channel {ch.name!r} is not an audio clip. NewTone edits recorded audio; correct an "
                       "instrument's notes with fl.pattern(...).fit_scale.")
     file = _sample(fl, ch.index)
@@ -137,12 +137,22 @@ def newtone(fl, channel, key: str | None = None, within: float = 15, timeout: fl
         ask(f"In NewTone, drag these notes up or down ({at // PER_CARD + 1} of {-(-len(moves) // PER_CARD)}): {rows}. "
             "Then click Done.", every=0.5, confirm="Done", what="moving notes in NewTone")
 
+    def channels():
+        n = b.call("channels.channelCount", True)
+        rows = b.batch([op for i in range(n) for op in (("channels.getChannelName", [i, True]),
+                                                         ("channels.getChannelType", [i, True]))])
+        return list(zip(rows[::2], rows[1::2]))
+    known = channels()
+
     def fresh():
-        new = [i for i in _audio_channels(fl) if i not in known]
-        return new[0] + 1 if new else None                  # +1: channel 0 is a valid answer
+        now = channels()
+        at = inserted(known, now)                           # FL may put it between the others
+        return at + 1 if at is not None and now[at][1] == AUDIO_CLIP else None      # +1: channel 0 is an answer
     index = ask("In NewTone, select nothing and click 'Send to playlist' (Edit menu: Send to playlist as audio clip). "
                 "FLLink sees the new audio clip by itself.", fresh, every=1,
                 what="sending the corrected audio to the playlist") - 1
+    if index <= ch.index:
+        ch = fl.channel(ch.index + 1)                       # it moved up
     new = fl.channel(index)
     new.rename(f"{ch.name} tuned")
     saved = _saved(fl)
