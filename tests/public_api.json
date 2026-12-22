@@ -9,6 +9,13 @@
    "--write"
   ],
   "doctor": [],
+  "dynamics": [
+   "--bands",
+   "--out",
+   "--slot",
+   "bars",
+   "track"
+  ],
   "exec": [
    "--purpose",
    "-m",
@@ -468,6 +475,49 @@
   "fllink.connector.workspaces": [],
   "fllink.connector.write_shims": [
    "box="
+  ],
+  "fllink.dynamics": null,
+  "fllink.dynamics.align": [
+   "dry",
+   "wet",
+   "rate",
+   "most="
+  ],
+  "fllink.dynamics.behind": [
+   "rows",
+   "track",
+   "slot"
+  ],
+  "fllink.dynamics.measure": [
+   "fl",
+   "track",
+   "slot=",
+   "bars=",
+   "bands=",
+   "file=",
+   "off=",
+   "preroll="
+  ],
+  "fllink.dynamics.picture": [
+   "result",
+   "title="
+  ],
+  "fllink.dynamics.save": [
+   "result",
+   "path",
+   "title="
+  ],
+  "fllink.dynamics.split": [
+   "bands="
+  ],
+  "fllink.dynamics.timeline": [
+   "dry",
+   "wet",
+   "rate",
+   "bands=",
+   "start_bar=",
+   "seconds_per_bar=",
+   "resting="
   ],
   "fllink.effects": null,
   "fllink.effects.Control": null,
@@ -1210,6 +1260,15 @@
   ],
   "fllink.sdk.FL.duplicate_bars": [
    "bars"
+  ],
+  "fllink.sdk.FL.dynamics": [
+   "track=",
+   "slot=",
+   "bars=",
+   "bands=",
+   "file=",
+   "off=",
+   "preroll="
   ],
   "fllink.sdk.FL.ensure_automation": [
    "name",

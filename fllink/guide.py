@@ -65,6 +65,11 @@ returns the plug-in again, so calls chain; print(fx) shows what FL now displays 
   t.pitcher(key="A minor")        Pitcher: key (all scales of p.fit_scale), notes(["A", "C", "E"]), allowed(), speed,
                                   fine_tune, formant. Key unknown: fl.key() lists likely ones from the notes
   fx.setup(name=value, ...)       several controls of a known plug-in at once
+fl.dynamics("Master", bars=(49, 57), bands=(120, 5000))   how much the track's Maximus reduces, when, in which band
+                                  (slot=3 for any other effect; bands = its crossovers in Hz, ask the user). Two passes,
+                                  with it and at mix 0; summary, moments, per bar, timeline files CSV/SVG/JSON. change_db
+                                  holds gain and saturation too; reduction_db is "at least". off={"<param>": value}
+                                  switches parameters (COMP OFF of each band, see fx.params()) for compression alone
 fl.master_to(lufs=-14, true_peak=-1, bars=(49, 57))   loudness target on the master's limiter, measured per pass,
                                   set back if not reached; use the loudest section, each pass plays in real time
 t.add("Distructor", preset="...") with one of fl.presets("Distructor")
