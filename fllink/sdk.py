@@ -61,6 +61,20 @@ class Track(EffectCommands, Labelled):
     def mute(self, on: bool = True) -> None:
         self.fl.bridge.call("mixer.muteTrack", self.index, int(on))
 
+    def stereo(self, separation: float | None = None) -> float:
+        """The mixer track's stereo separation: -1 fully mono (centred), 0 unchanged, 1 fully separated. Read back."""
+        if separation is not None:
+            if not -1 <= separation <= 1:
+                raise ValueError("separation is -1 (mono) .. 1 (wide)")
+            self.fl.bridge.call("mixer.setTrackStereoSep", self.index, float(separation))
+        return round(self.fl.bridge.call("mixer.getTrackStereoSep", self.index), 4)
+
+    def polarity(self, inverted: bool | None = None) -> bool:
+        """Invert the track's polarity (phase) or read it. Read back."""
+        if inverted is not None:
+            self.fl.bridge.call("mixer.revTrackPolarity", self.index, bool(inverted))
+        return bool(self.fl.bridge.call("mixer.isTrackRevPolarity", self.index))
+
     def eq(self, band: int, gain: float | None = None, freq: float | None = None, width: float | None = None) -> dict:
         """FL's built-in mixer EQ. band 0 low, 1 mid, 2 high; gain -18..18 dB, freq 10..16000 Hz, width 0..1.
         For EQ work use t.parametric_eq (Fruity Parametric EQ 2) instead; this is only for when the user asks for it."""

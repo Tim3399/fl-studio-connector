@@ -122,6 +122,7 @@ class Fake:
         self.pl_clips = None         # playlist clips (start, pattern, length, track) in ticks, saved into the .flp
         self.flp_patterns, self.pl_undo, self.clipboard, self.saves = None, [], [], 0
         self.markers = []            # (tick, name, None) saved into the .flp
+        self.sep, self.polarity = {}, set()
         self.roll_stuck = None       # channel the piano roll keeps showing even after a reopen (FL misbehaving)
         system = tmp / "FL" / "Data" / "System"
         system.mkdir(parents=True)
@@ -279,6 +280,9 @@ class Fake:
                   "setTrackNumber": lambda t, flags=0: setattr(f, "mixer_sel", t),
                   "focusEditor": lambda t, s: f.log.append(("editor", t, s)),
                   "getPluginMixLevel": lambda t, s: chk(t, s).mix, "setPluginMixLevel": lambda t, s, v: setattr(chk(t, s), "mix", v)}
+        mx.update(getTrackStereoSep=lambda t: f.sep.get(t, 0.0), setTrackStereoSep=lambda t, v, pick=0: f.sep.__setitem__(t, v),
+                  isTrackRevPolarity=lambda t: t in f.polarity,
+                  revTrackPolarity=lambda t, v=False: (f.polarity.add if v else f.polarity.discard)(t))
         if f.modern: mx["getSlotCount"] = lambda t: f.slots
         mod("mixer", **mx)
         if not f.modern: f.slots = 10

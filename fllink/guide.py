@@ -41,6 +41,7 @@ fl.plugins("comp")                installed effects whose name contains the word
 fl.instruments("osc"); fl.samples("kick", measure=True)   installed instruments; samples with length, LUFS, bands
 t = fl.track("Vocals")            by name or mixer index; "Master" is 0
 t.volume(db=-6) / t.volume(change=-1.5) / t.pan(-0.2) / t.mute(True)
+t.stereo(-0.3); t.polarity(True)  stereo separation (-1 mono .. 1 wide) and polarity of a mixer track, read back
 t.eq(band, gain=, freq=, width=)  FL's built-in 3-band mixer EQ. Do NOT use it for EQ work: use t.parametric_eq
                                   (Fruity Parametric EQ 2) below. Only when the user asks for the mixer EQ.
 fx = t.add("Fruity Limiter")      loads a plugin into the NEXT free slot

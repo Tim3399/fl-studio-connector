@@ -66,3 +66,11 @@ def test_instruments_and_samples_are_listed_and_measured(fake):  # noqa: F811
     assert [r["item"] for r in rows] == ["Kicks/22in Kick.wav"] and rows[0]["seconds"] == 0.5
     assert rows[0]["lufs"] is not None and "bands_db" in rows[0]
     assert fake.fl.samples("snare") == []
+
+
+def test_mixer_track_stereo_separation_and_polarity(fake):  # noqa: F811
+    t = fake.fl.track(1)
+    assert t.stereo(-0.5) == -0.5 and t.stereo() == -0.5
+    assert t.polarity(True) is True and t.polarity(False) is False
+    with pytest.raises(ValueError):
+        t.stereo(2)

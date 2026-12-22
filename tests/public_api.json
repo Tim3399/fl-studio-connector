@@ -1265,6 +1265,9 @@
    "new=",
    "mix="
   ],
+  "fllink.sdk.Track.polarity": [
+   "inverted="
+  ],
   "fllink.sdk.Track.rename": [
    "name"
   ],
@@ -1279,6 +1282,9 @@
   "fllink.sdk.Track.soft_clipper": [
    "_kind=",
    "**values"
+  ],
+  "fllink.sdk.Track.stereo": [
+   "separation="
   ],
   "fllink.sdk.Track.stereo_enhancer": [
    "width=",

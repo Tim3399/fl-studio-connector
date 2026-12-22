@@ -174,6 +174,7 @@ comp.set("Gain", "3 dB")                # finds the setting that shows "3 dB"
 comp.set("Gain", 0.58)                  # raw value 0..1
 before = fl.listen(bars=(17, 25))       # bar 17 up to the start of bar 25
 v.volume(change=-1.5)
+v.stereo(-0.3); v.polarity(True)        # stereo separation (-1 mono .. 1 wide) and polarity, read back
 fl.ab(before, fl.listen(bars=(17, 25))) # both at equal loudness, plus the measured difference
 ```
 
