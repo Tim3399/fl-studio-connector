@@ -85,6 +85,15 @@ class Plugin:
                     **{f"Bypass {n}": choice("Off", "On") for n in NOTES},
                     "Correction speed": none, "Fine tune": lin(-100, 100, " cents", 0), "Gender": none,
                     "Formant": choice("Off", "On"), "MIDI": lambda v: "On" if v > .5 else "Off"},
+        # Names invented (the manual's labels), NOT seen in a running FL
+        "Fruity Multiband Compressor": {
+            "Limiter": choice("Off", "On"), "Filter type": choice("IIR", "FIR"), "Speed": none,
+            "Lowpass upper limit": exp(20, 2000, " Hz"), "Midband lower limit": exp(20, 2000, " Hz"),
+            "Midband upper limit": exp(1000, 20000, " Hz"), "Highpass lower cutoff": exp(1000, 20000, " Hz"),
+            **{f"{b} band {k}": f for b in ("Low", "Mid", "High") for k, f in {
+                "state": choice("Bypass", "Active", "Muted"), "threshold": lin(-60, 0, " dB"), "ratio": lin(1, 30, ":1"),
+                "knee": lin(0, 100, "%", 0), "attack": exp(.1, 100, " ms", 1), "release": exp(10, 1000, " ms"),
+                "gain": lin(-17, 17, " dB")}.items()}},
         "NewTone": {},
         "FLLink Tap": {"Record": none, "Take": none, "Track": none, "Project": none, "Offline": none},
         "FLLink Stems": {"Record": none, "Take": none, "Track": none, "Project": none, "Offline": none},

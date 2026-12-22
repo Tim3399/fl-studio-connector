@@ -611,6 +611,14 @@
    "new=",
    "**values"
   ],
+  "fllink.effects.EffectCommands.multiband": [
+   "low=",
+   "mid=",
+   "high=",
+   "crossovers=",
+   "mix=",
+   "new="
+  ],
   "fllink.effects.EffectCommands.overdrive": [
    "_kind=",
    "**values"
@@ -917,6 +925,63 @@
   "fllink.fx.maximus.role": [
    "name",
    "display"
+  ],
+  "fllink.fx.multiband": null,
+  "fllink.fx.multiband.MultibandCompressor": null,
+  "fllink.fx.multiband.MultibandCompressor.band": [
+   "which",
+   "threshold=",
+   "ratio=",
+   "knee=",
+   "attack=",
+   "release=",
+   "gain="
+  ],
+  "fllink.fx.multiband.MultibandCompressor.bypass": [],
+  "fllink.fx.multiband.MultibandCompressor.compresses": [],
+  "fllink.fx.multiband.MultibandCompressor.compression_off": [],
+  "fllink.fx.multiband.MultibandCompressor.crossovers": [
+   "low=",
+   "high="
+  ],
+  "fllink.fx.multiband.MultibandCompressor.get": [
+   "name"
+  ],
+  "fllink.fx.multiband.MultibandCompressor.layout": [],
+  "fllink.fx.multiband.MultibandCompressor.mix": [
+   "level"
+  ],
+  "fllink.fx.multiband.MultibandCompressor.mute": [
+   "on="
+  ],
+  "fllink.fx.multiband.MultibandCompressor.names": [],
+  "fllink.fx.multiband.MultibandCompressor.neutral": [
+   "*which"
+  ],
+  "fllink.fx.multiband.MultibandCompressor.params": [
+   "search="
+  ],
+  "fllink.fx.multiband.MultibandCompressor.set": [
+   "name",
+   "value"
+  ],
+  "fllink.fx.multiband.MultibandCompressor.setup": [
+   "**values"
+  ],
+  "fllink.fx.multiband.command": [
+   "track",
+   "low=",
+   "mid=",
+   "high=",
+   "crossovers=",
+   "mix=",
+   "new="
+  ],
+  "fllink.fx.multiband.is_deesser": [
+   "fx"
+  ],
+  "fllink.fx.multiband.sort_names": [
+   "names"
   ],
   "fllink.fx.parametric_eq2": null,
   "fllink.fx.parametric_eq2.ParametricEQ2": null,
@@ -1393,6 +1458,15 @@
    "bars",
    "to"
   ],
+  "fllink.sdk.FL.deess": [
+   "track",
+   "bars",
+   "reduce=",
+   "freq=",
+   "slot=",
+   "passes=",
+   "timeout="
+  ],
   "fllink.sdk.FL.delete_bars": [
    "bars"
   ],
@@ -1550,6 +1624,10 @@
   "fllink.sdk.FL.select": [
    "bars"
   ],
+  "fllink.sdk.FL.sibilance": [
+   "source",
+   "bars="
+  ],
   "fllink.sdk.FL.sidechain": [
    "source",
    "target",
@@ -1686,6 +1764,14 @@
    "new=",
    "**values"
   ],
+  "fllink.sdk.Track.multiband": [
+   "low=",
+   "mid=",
+   "high=",
+   "crossovers=",
+   "mix=",
+   "new="
+  ],
   "fllink.sdk.Track.mute": [
    "on="
   ],
@@ -1793,6 +1879,35 @@
    "track",
    "timeout="
   ],
+  "fllink.sibilance": null,
+  "fllink.sibilance.band": [
+   "spec",
+   "lo",
+   "hi"
+  ],
+  "fllink.sibilance.compare": [
+   "dry",
+   "wet",
+   "rate",
+   "lo",
+   "hi"
+  ],
+  "fllink.sibilance.find": [
+   "x",
+   "rate",
+   "start_bar=",
+   "seconds_per_bar="
+  ],
+  "fllink.sibilance.level": [
+   "x",
+   "rate",
+   "lo",
+   "hi"
+  ],
+  "fllink.sibilance.spectrum": [
+   "x",
+   "rate"
+  ],
   "fllink.sidechain": null,
   "fllink.sidechain.ducking_db": [
    "source",
@@ -1825,6 +1940,15 @@
   ],
   "fllink.skills": null,
   "fllink.skills.SkillCommands": null,
+  "fllink.skills.SkillCommands.deess": [
+   "track",
+   "bars",
+   "reduce=",
+   "freq=",
+   "slot=",
+   "passes=",
+   "timeout="
+  ],
   "fllink.skills.SkillCommands.move_mixer_keys": [
    "steps"
   ],
@@ -1837,6 +1961,10 @@
    "key=",
    "within=",
    "timeout="
+  ],
+  "fllink.skills.SkillCommands.sibilance": [
+   "source",
+   "bars="
   ],
   "fllink.skills.SkillCommands.sort_mixer": [
    "order"
@@ -1854,6 +1982,31 @@
   ],
   "fllink.skills.SkillCommands.unsort_mixer": [
    "moves"
+  ],
+  "fllink.skills.deess": null,
+  "fllink.skills.deess.DeessCommands": null,
+  "fllink.skills.deess.DeessCommands.deess": [
+   "track",
+   "bars",
+   "reduce=",
+   "freq=",
+   "slot=",
+   "passes=",
+   "timeout="
+  ],
+  "fllink.skills.deess.DeessCommands.sibilance": [
+   "source",
+   "bars="
+  ],
+  "fllink.skills.deess.deess": [
+   "fl",
+   "track",
+   "bars",
+   "reduce=",
+   "freq=",
+   "slot=",
+   "passes=",
+   "timeout="
   ],
   "fllink.skills.newtone": null,
   "fllink.skills.newtone.TuningCommands": null,

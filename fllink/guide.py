@@ -64,6 +64,8 @@ returns the plug-in again, so calls chain; print(fx) shows what FL now displays 
                                   confirm the setting: listen before and after
   t.pitcher(key="A minor")        Pitcher: key (all scales of p.fit_scale), notes(["A", "C", "E"]), allowed(), speed,
                                   fine_tune, formant. Key unknown: fl.key() lists likely ones from the notes
+  t.multiband(low={"threshold": -24, "ratio": 3, "attack": 10, "release": 120, "gain": 0}, high={...},
+              crossovers=(200, 4000))   Fruity Multiband Compressor; fx.band("mid", ratio=2), fx.neutral("low")
   fx.setup(name=value, ...)       several controls of a known plug-in at once
 t.maximus(low={"pre": 3, "attack": 5, "release": 120}, high={"post": -1}, crossovers=(120, 5000), low_cut=25)
                                   Maximus per band low/mid/high/master: pre, post (dB), attack, release, release2,
@@ -76,6 +78,11 @@ fl.dynamics("Master", bars=(49, 57))   how much the track's Maximus reduces, whe
                                   and at mix 0; summary, moments, per bar, timeline files CSV/SVG/JSON. change_db holds
                                   gain and saturation too; reduction_db is "at least". off="compression" compares with
                                   COMP OFF: the compression alone, prefer it for Maximus
+fl.sibilance("Vocals", bars=(17, 25))   sharp S sounds of a single voice: bar, length, frequency, vs_voice_db (near
+                                  or above 0: as loud as the singing). Also takes a clip or a file
+fl.deess("Vocals", bars=(17, 25), reduce=5)   de-esser: sets a multiband compressor on the sibilants' range and measures
+                                  until they drop by reduce dB; freq=6000 or (5000, 9000) sets the range. Up to 5
+                                  real-time passes: pick a phrase with sharp S sounds. Check "warnings" and listen
 fl.master_to(lufs=-14, true_peak=-1, bars=(49, 57))   loudness target on the master's limiter, measured per pass,
                                   set back if not reached; use the loudest section, each pass plays in real time
 t.add("Distructor", preset="...") with one of fl.presets("Distructor")

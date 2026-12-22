@@ -271,6 +271,34 @@ word must say one band and one control, no second parameter may claim the same, 
 Whatever is not clear is not set and is listed with the reason. Maximus has no threshold or ratio knob; both are points of
 the curve in its window. Drive the curve with `pre`, or load a preset (`t.maximus(preset="...")`).
 
+### Sibilants (de-esser) and multiband compression
+
+```python
+r = fl.sibilance("Vocals", bars=(17, 25))     # every sharp S: bar, length, level against the voice, frequency
+fl.deess("Vocals", bars=(17, 25), reduce=5)   # tame them by about 5 dB, checked by measurement
+fl.deess("Vocals", bars=(17, 25), freq=(5000, 9000))   # only this range; freq=6000: everything above it
+t.multiband(low={"threshold": -24, "ratio": 3, "attack": 10, "release": 120}, high={"threshold": -28, "ratio": 2},
+            crossovers=(200, 4000))           # bands left out pass uncompressed in a new instance
+fl.dynamics("Vocals", slot=3, bars=(17, 25), off="compression")   # what it compresses, per band over time
+```
+
+FL has no de-esser of its own. Image-Line recommends Fruity Multiband Compressor or Maximus for the job, because
+compression acts only while an S is too loud, where an EQ dulls the whole track
+([article](https://www.image-line.com/fl-studio-news/de-essing-options-in-fl-studio)). FLLink uses Fruity Multiband
+Compressor: its high band from a frequency upward, or its mid band for a narrow range; the other bands stay at 1:1.
+
+`fl.deess` records the track solo, finds the sibilants and picks the frequency from them (or takes `freq`). It sets the
+compressor, records again and corrects the threshold until the sibilants drop by `reduce` within 1 dB, in up to four
+real-time passes. If there are no sibilants, no plug-in is loaded. The answer also says whether the voice between the
+sibilants lost brightness (`voice_highs_db`, with a warning). If the sibilants drop by less than half of `reduce`,
+FLLink sets everything back and stops with an error. A second call reuses the de-esser; a multiband compressor used for
+other work is left alone. Effects behind the de-esser are off while measuring and can bring sibilants back.
+
+The detection compares 4-12 kHz with the range below 3 kHz, so it needs a single voice: cymbals and full mixes look like
+sibilants. It was checked on synthetic and a few spoken recordings, not on singing. No parameter name of the plug-in is
+known from a running FL yet: FLLink reads them at run time and sorts them by their words. In `fl.deess`, FLLink Tap asks
+the user for whatever does not fit; `t.multiband` leaves it unset and reports it. Not yet tested in a real FL.
+
 ### Compression over time (Maximus and other dynamics effects)
 
 ```python

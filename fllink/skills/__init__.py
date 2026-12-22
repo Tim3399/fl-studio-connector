@@ -5,12 +5,13 @@ class to SkillCommands below. Keep the logic in plain functions of the module, s
 """
 from __future__ import annotations
 
+from .deess import DeessCommands
 from .newtone import TuningCommands
 from .style import StyleCommands
 
 
-class SkillCommands(StyleCommands, TuningCommands):
+class SkillCommands(StyleCommands, TuningCommands, DeessCommands):
     """Every skill's commands. fllink.sdk.FL inherits them."""
 
 
-__all__ = ["SkillCommands", "StyleCommands", "TuningCommands"]
+__all__ = ["DeessCommands", "SkillCommands", "StyleCommands", "TuningCommands"]

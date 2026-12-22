@@ -262,6 +262,14 @@ class EffectCommands:
         from .fx.soundgoodizer import on_track
         return on_track(self, mode, amount, mix, new)
 
+    def multiband(self, low: dict | None = None, mid: dict | None = None, high: dict | None = None,
+                  crossovers: tuple[float, float] | None = None, mix: float | None = None, new: bool = False):
+        """Fruity Multiband Compressor: low={"threshold": -24, "ratio": 3, "attack": 10, "release": 120, "gain": 2,
+        "knee": 50}, same for mid and high; crossovers=(200, 4000) in Hz. In a new instance bands left out pass
+        uncompressed. Never takes over a de-esser set by fl.deess."""
+        from .fx.multiband import command
+        return command(self, low, mid, high, crossovers, mix, new)
+
     def pitcher(self, key: str | None = None, **values):
         """Pitcher. key='A minor' (every scale of p.fit_scale) picks the notes it corrects to."""
         from .fx.pitcher import tune
