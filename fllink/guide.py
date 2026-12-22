@@ -153,6 +153,7 @@ How to work
 6. Channels, samples and presets: fl.ensure_channel("Bass", "3x Osc") and ch.load("Pluck.fst") (FL's browser,
    checked). Pattern clips on the playlist cannot be placed by script yet; check fl.project() first.
    Do not write notes or rename anything unless the task asks for it. p.write returns the earlier notes.
+   Reuse patterns: one pattern per distinct idea, placed again where it repeats; never a copy with the same notes.
 7. Put reverb and delay on their own send tracks (dry=0, wet=100). Stereo widening by delay or phase harms mono:
    check c.stats["stereo"] afterwards. Keep everything below about 120 Hz mono.
 8. Master last. Ask for the loudness target if the user gave none. Finish with fl.listen("full") and list
