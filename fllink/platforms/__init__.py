@@ -15,6 +15,7 @@ macos.py and windows.py offer the same names (tests/test_platforms.py checks tha
   press_browser_search(text)    Ctrl/Cmd+F in FL's focused browser, the text, Enter: FL's own search (Tim)
   press_next_search_hit()       F3: the next search result
   press_escape()                Esc: ends the browser search
+  press_edit(action)            FL's edit keys in the focused window: duplicate, copy, paste, delete (playlist sections)
   bring_fl_to_front()           make FL the window in front (FLLink Tap's "Done" card); False if it did not happen
   KEYSTROKE_HINT                what the user must allow so that the two above work, "" if nothing
   vst3_dir()                    where FL finds VST3 plug-ins

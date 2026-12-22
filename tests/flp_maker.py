@@ -20,7 +20,9 @@ def _text(s: str) -> bytes:
 
 
 def clip(start: int, pattern: int, length: int, track: int) -> bytes:
-    head = struct.pack("<IHHIHH", start, 20480, 20480 + pattern, length, 500 - track, 0)
+    """pattern < 0: a channel clip (audio or automation) of channel -pattern - 1."""
+    item = 20480 + pattern if pattern >= 0 else -pattern - 1
+    head = struct.pack("<IHHIHH", start, 20480, item, length, 500 - track, 0)
     return head + b"\x78\x00\x40\x00\x40\x64\x80\x80" + struct.pack("<II", 0, length) + bytes(28)
 
 

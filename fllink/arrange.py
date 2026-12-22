@@ -451,6 +451,7 @@ class ProjectCommands:
     """Mixed into FL."""
     notes_timeout = 120
     roll_reopen_wait = 0.5           # TR: hideWindow(3), ~0.5 s, showWindow(3) makes the piano roll take the selection
+    edit_wait = 0.5                  # after each playlist edit key
     ask_timeout = 300                    # how long FLLink Tap asks the user for a step FLLink cannot do itself
     run_last_script = staticmethod(hotkey.run_last_script)
 
@@ -478,6 +479,42 @@ class ProjectCommands:
         mute, mixer track mute and fader, routing (live). Stops at the first break: "first_problem"."""
         from .playlist import why_silent
         return why_silent(self, channel, bar, file)
+
+    def ensure_playlist_track(self, name: str, color=None) -> PlaylistTrack:
+        """The playlist track `name`: the existing one, else the first free track (after every named track and every
+        track with clips in the saved file) renamed to `name`. color="#ff8800" colours it."""
+        from .sections import ensure_track
+        return ensure_track(self, name, color)
+
+    def duplicate_bars(self, bars: tuple[float, float]) -> dict:
+        """Duplicate every track's clips that start in bars (17, 25) to right after them (bars 25-33): FL's Ctrl+B on
+        the time selection. Saves before and after and checks the playlist; anything unexpected is undone."""
+        from .sections import duplicate
+        return duplicate(self, bars)
+
+    def copy_bars(self, bars: tuple[float, float], to: float) -> dict:
+        """Copy every track's clips that start in bars (17, 25) so that bar 17 lands on `to`: Ctrl+C, Ctrl+V. Checked
+        like duplicate_bars."""
+        from .sections import copy
+        return copy(self, bars, to)
+
+    def delete_bars(self, bars: tuple[float, float]) -> dict:
+        """Delete every track's clips that start in bars (17, 25): Delete on the time selection. Checked like
+        duplicate_bars."""
+        from .sections import delete
+        return delete(self, bars)
+
+    def place_pattern(self, pattern, bar: float, track, timeout: float | None = None) -> dict:
+        """Pattern on playlist track `track` (number or name) at `bar`. FL's API cannot place clips: FLLink selects
+        the pattern, shows the bar, FLLink Tap asks the user to click there, and FLLink checks the saved file."""
+        from .sections import place_pattern
+        return place_pattern(self, pattern, bar, track, timeout)
+
+    def ensure_automation(self, name: str, what: str, timeout: float | None = None) -> dict:
+        """The automation clip `name` for `what` ("the Cutoff knob of 'Bass'"): FLLink Tap asks the user to create it
+        (right-click > Create automation clip), FLLink names it and checks that it is on the playlist."""
+        from .sections import ensure_automation
+        return ensure_automation(self, name, what, timeout)
 
     def ensure_channel(self, name: str, item: str, source=None) -> dict:
         """fl.ensure_channel("Bass", "3x Osc"): the channel `name`, created if missing by cloning a channel (Alt+C),

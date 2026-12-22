@@ -12,6 +12,7 @@ KEYSTROKE_HINT = ""
 
 _CTRL, _ALT, _Y, _LEFT, _RIGHT = 0x11, 0x12, 0x59, 0x25, 0x27          # virtual keys
 _C, _F, _SHIFT, _ENTER, _F3, _ESC = 0x43, 0x46, 0x10, 0x0D, 0x72, 0x1B
+_B, _V, _DELETE = 0x42, 0x56, 0x2E
 
 
 class MidiPort:
@@ -144,6 +145,16 @@ def press_run_last_script() -> bool:
 
 def press_clone_channel() -> bool:
     return _keys([(_ALT, 0), (_C, 0), (_C, 2), (_ALT, 2)])                                     # Alt+C
+
+
+def press_edit(action: str) -> bool:
+    """FL's edit keys in the focused window: duplicate (Ctrl+B), copy (Ctrl+C), paste (Ctrl+V), delete (Delete)."""
+    key = {"duplicate": _B, "copy": _C, "paste": _V}.get(action)
+    if action == "delete":
+        return _keys([(_DELETE, 0), (_DELETE, 2)])
+    if key is None:
+        raise ValueError(f"unknown edit action {action!r}")
+    return _keys([(_CTRL, 0), (key, 0), (key, 2), (_CTRL, 2)])
 
 
 def press_browser_search(text: str) -> bool:

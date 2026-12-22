@@ -49,6 +49,17 @@ def press_clone_channel() -> bool:
     return _keys('keystroke "c" using {option down}')               # Opt+C [not tested live on macOS]
 
 
+def press_edit(action: str) -> bool:
+    """FL's edit keys: duplicate (Cmd+B), copy (Cmd+C), paste (Cmd+V), delete (forward delete)
+    [not tested live on macOS]."""
+    if action == "delete":
+        return _keys("key code 117")
+    key = {"duplicate": "b", "copy": "c", "paste": "v"}.get(action)
+    if key is None:
+        raise ValueError(f"unknown edit action {action!r}")
+    return _keys(f'keystroke "{key}" using {{command down}}')
+
+
 def press_browser_search(text: str) -> bool:
     """Cmd+F in FL's focused browser, the text, Return [not tested live on macOS]."""
     quoted = text.replace("\\", "\\\\").replace('"', '\\"')

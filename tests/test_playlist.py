@@ -2,6 +2,7 @@
 import flp_maker
 import pytest
 from test_fllink import fake  # noqa: F401 - the fixture
+from fllink.bridge import FLError
 
 BAR = 4 * 96                                                   # ticks per bar at PPQ 96, 4/4
 
@@ -57,3 +58,87 @@ def test_why_silent_walks_the_chain(song):
     song.ch_muted = set()
     song.mutes.add(song.targets[0])
     assert f"Mixer track {song.targets[0]} is muted" in fl.why_silent("808", 1)["first_problem"]
+
+
+@pytest.fixture
+def edits(fake, tmp_path, monkeypatch):  # noqa: F811 - pytest fixture
+    file = tmp_path / "Edit.flp"
+    fake.pl_clips = [(0, 1, 2 * BAR, 1), (2 * BAR, 2, 2 * BAR, 2), (8 * BAR, 3, BAR, 1)]
+    fake.flp_patterns = {1: ("Drums", []), 2: ("Bass", []), 3: ("Fill", [])}
+    fake.pats = {1: "Drums", 2: "Bass", 3: "Fill"}
+    file.write_bytes(flp_maker.flp(fake.pl_clips, fake.flp_patterns))
+    fake.project = file
+    monkeypatch.setenv("FLLINK_PROJECT", str(file))
+    monkeypatch.setattr("fllink.sections.platform.press_edit", fake.press_edit)
+    fake.fl.edit_wait = 0.01
+    return fake
+
+
+def _where(f):
+    return sorted((c["bar"], c["track"], c["name"]) for c in f.fl.arrangement()["clips"])
+
+
+def test_duplicate_copy_and_delete_bars_are_checked(edits):
+    fl = edits.fl
+    r = fl.duplicate_bars((1, 5))
+    assert len(r["changed"]) == 2 and (5, 1, "Drums") in _where(edits) and (7, 2, "Bass") in _where(edits)
+    fl.copy_bars((1, 3), to=17)
+    assert (17, 1, "Drums") in _where(edits)
+    fl.delete_bars((5, 9))
+    assert _where(edits) == [(1, 1, "Drums"), (3, 2, "Bass"), (9, 1, "Fill"), (17, 1, "Drums")]
+    assert any(e[0] == "edit" for e in edits.log if isinstance(e, tuple))
+
+
+def test_an_unexpected_playlist_change_is_undone(edits, monkeypatch):
+    def wrong(action):                                     # FL does something else than the key should do
+        edits.pl_undo.append(list(edits.pl_clips))
+        edits.pl_clips = edits.pl_clips[1:]
+        return True
+    monkeypatch.setattr("fllink.sections.platform.press_edit", wrong)
+    before = _where(edits)
+    with pytest.raises(FLError, match=r"did not change as expected.*FLLink undid the step"):
+        edits.fl.duplicate_bars((1, 5))
+    assert _where(edits) == before
+
+
+def test_ensure_playlist_track_takes_the_next_free_one(edits):
+    fl = edits.fl
+    edits.pl[4] = "Vocals"
+    t = fl.ensure_playlist_track("Drums Bus", color="#ff8800")
+    assert t.index == 5 and edits.pl[5] == "Drums Bus"              # after the named track 4 and the clips on 1, 2
+    assert fl.ensure_playlist_track("drums bus").index == 5
+    edits.pl[6] = "Vocals"
+    with pytest.raises(FLError, match="2 playlist tracks are named 'Vocals'"):
+        fl.ensure_playlist_track("Vocals")
+
+
+def test_place_pattern_asks_the_user_and_checks_the_saved_file(edits):
+    import threading
+    fl = edits.fl
+    fl.ask_timeout = 10
+    assert fl.place_pattern("Drums", 1, 1)["already"]
+
+    def user_clicks():                                     # the user follows FLLink Tap's card
+        edits.pl_clips = [*edits.pl_clips, (16 * BAR, 2, 2 * BAR, 3)]
+        edits.changed = 1
+    threading.Timer(0.3, user_clicks).start()
+    r = fl.place_pattern("Bass", 17, 3)
+    assert r["placed"] and r["other_changes"] == [] and edits.pattern == 2
+    assert (17, 3, "Bass") in _where(edits)
+
+
+def test_ensure_automation_waits_for_the_new_clip_and_names_it(edits):
+    import threading
+    fl = edits.fl
+    fl.ask_timeout = 10
+
+    def user_creates():
+        edits.chan.append("Cutoff")
+        edits.ctypes.append(5)
+        edits.targets.append(0)
+        edits.pl_clips = [*edits.pl_clips, (0, -3, 8 * BAR, 4)]          # FL puts the clip of channel 2 there
+        edits.changed = 1
+    threading.Timer(0.3, user_creates).start()
+    r = fl.ensure_automation("Bass Cutoff", "the Cutoff knob of 'Bass'")
+    assert r == {"index": 2, "name": "Bass Cutoff", "created": True, "in_playlist": True}
+    assert fl.ensure_automation("bass cutoff", "x")["created"] is False

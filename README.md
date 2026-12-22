@@ -259,6 +259,24 @@ r = fl.check_arrangement()    # names promise bars: "Drums Verse @ 17, 33"; miss
 fl.why_silent("Bass", 17)     # the first break: no note there, muted playlist track, muted channel, mixer, routing
 ```
 
+Arranging, with what FL offers:
+
+```python
+fl.ensure_playlist_track("Drums", "#ff3b30")          # existing, else the next free track, named and coloured
+fl.duplicate_bars((17, 25))                           # every track's clips in bars 17-24, again from bar 25
+fl.copy_bars((1, 9), to=33); fl.delete_bars((41, 45))
+fl.place_pattern("Drums Verse", 17, "Drums")          # FLLink Tap asks the user to click there; FLLink checks
+fl.ensure_automation("Bass Cutoff", "the Cutoff knob of 'Bass'")   # FLLink Tap asks; FLLink names and checks it
+```
+
+FL's script API cannot place, copy or delete clips or create automation clips. Whole sections go with FL's own keys
+on a time selection (Ctrl+B, Ctrl+C/V, Delete; FL must be in front): FLLink saves before and after, compares the
+playlist in the saved file with what the step should give, and undoes it with FL's undo if anything else changed.
+A single pattern at a given place, and a new automation clip, need a click: FLLink prepares FL (pattern selected, bar
+marked), FLLink Tap asks the user, and FLLink checks the result by itself. These steps save the project.
+Not yet tested live: the keys on a time selection, where FL pastes, and whether FL puts a new automation clip on the
+playlist by itself.
+
 FL's script API cannot read playlist clips, so these read the saved project file and say so in `source` (file, time
 of the save, and whether FL holds changes that are not saved yet). Mutes, mixer and routing come from FL live. Nothing
 is changed.
@@ -400,7 +418,8 @@ log follows the project across renames and machines. Without a tap the id is the
 ## Limits
 
 - Scripts cannot move plug-ins to another slot. `restore` sets plug-ins added since the snapshot to mix 0.
-- Scripts cannot place, move or delete pattern clips in the playlist. You do that by hand.
+- Scripts cannot place, move or delete pattern clips or create automation clips. FLLink copies, duplicates and
+  deletes whole sections with FL's keys and asks the user (FLLink Tap) for single clips and automation clips.
 - Scripts cannot delete channels. Channels are added and loaded only through FL's own keys and browser
   (`ensure_channel`, `load`), with FL in front.
 - Patterns: FL 26.1 keeps at most 32 bars per pattern (asked for 124, it kept 32). `length()` reads back what FL kept

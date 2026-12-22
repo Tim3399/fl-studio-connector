@@ -1,0 +1,213 @@
+"""Playlist sections and tracks: what FL's script API cannot do, done with FL's own keys and checked.
+
+FL's API can set the playlist's time selection but cannot place, copy or delete clips. FL's own keys can, on the
+selected time range of every track: Ctrl+B duplicates it to the right, Ctrl+C / Ctrl+V copy it, Delete removes it.
+FLLink saves the project before and after and compares the playlist in the saved file with what the step should
+give (FL's API cannot read clips). Anything else that changed is undone with FL's undo and reported.
+[Live untested: Ctrl+B / Ctrl+V / Delete on a time selection, where FL pastes, undo of these steps.]
+"""
+from __future__ import annotations
+
+import time
+from collections import Counter
+
+from .bridge import FLError
+from .platforms import current as platform
+
+PLAYLIST = 2                                   # ui window number of the playlist
+
+
+def _key(c: dict) -> tuple:
+    return (c["track"], round(c["bar"], 3), round(c["bars"], 3), c.get("pattern"), c.get("channel"))
+
+
+def _clips(fl) -> list[dict]:
+    from .playlist import arrangement
+    fl.save()
+    return arrangement(fl)["clips"]
+
+
+def _inside(c: dict, first: float, last: float) -> bool:
+    return first - 1e-6 <= c["bar"] < last - 1e-6
+
+
+def _edit(fl, what: str, first: float, last: float, keys: list[str], expect, at: float | None = None) -> dict:
+    if not 1 <= first < last:
+        raise ValueError("bars=(first, last) with 1 <= first < last; last is the first bar NOT included")
+    b = fl.bridge
+    with fl.busy(f"{what} (FL's playlist keys; FLLink saves before and after to check)", keys=True):
+        before = _clips(fl)
+        want = expect(before)
+        b.batch([("ui.showWindow", [PLAYLIST]), ("ui.setFocused", [PLAYLIST]), ("arrangement.selectionClear", []),
+                 ("arrangement.selectionSet", [fl._ticks(first), fl._ticks(last), False, True, False])])
+        for k in keys:
+            if k == "goto":
+                b.batch([("transport.setSongPos", [fl._ticks(at), 2]), ("arrangement.selectionClear", []),
+                         ("arrangement.selectionSet", [fl._ticks(at), fl._ticks(at + last - first), False, True,
+                                                       False])])
+            elif not platform.press_edit(k):
+                raise FLError(f"FL did not take the key for {k!r}: FL must be in front. Nothing was changed.")
+            time.sleep(fl.edit_wait)
+        b.call("arrangement.selectionClear")
+        after = _clips(fl)
+        if Counter(map(_key, after)) == Counter(map(_key, want)):
+            return {"done": what, "clips": len(after),
+                    "changed": sorted(Counter(map(_key, after)) - Counter(map(_key, before)))}
+        got, should = Counter(map(_key, after)), Counter(map(_key, want))
+        b.call("general.undoUp")                       # take FL's step back, then check it is gone
+        time.sleep(fl.edit_wait)
+        back = _clips(fl)
+        undone = Counter(map(_key, back)) == Counter(map(_key, before))
+        raise FLError(f"{what}: FL's playlist did not change as expected (unexpected: {sorted(got - should)[:6]}, "
+                      f"missing: {sorted(should - got)[:6]}; key: track, bar, bars, pattern, channel). "
+                      + ("FLLink undid the step; the playlist is as before." if undone else
+                         "FLLink's undo did not bring the playlist back: check it, FL's undo history (Ctrl+Z) has the "
+                         "step."))
+
+
+def duplicate(fl, bars: tuple[float, float]) -> dict:
+    """Duplicate the clips that start in bars (first, last) on every track to right after `last` (Ctrl+B)."""
+    first, last = bars
+    span = last - first
+
+    def expect(before):
+        return before + [{**c, "bar": c["bar"] + span} for c in before if _inside(c, first, last)]
+    return _edit(fl, f"Duplicating bars {first:g}-{last:g}", first, last, ["duplicate"], expect)
+
+
+def copy(fl, bars: tuple[float, float], to: float) -> dict:
+    """Copy the clips that start in bars (first, last) on every track so that `first` lands on bar `to`
+    (Ctrl+C, then Ctrl+V at `to`). Clips already at the target stay."""
+    first, last = bars
+    if to < 1:
+        raise ValueError("to is a bar number >= 1")
+
+    def expect(before):
+        return before + [{**c, "bar": c["bar"] - first + to} for c in before if _inside(c, first, last)]
+    return _edit(fl, f"Copying bars {first:g}-{last:g} to bar {to:g}", first, last, ["copy", "goto", "paste"], expect,
+                 at=to)
+
+
+def delete(fl, bars: tuple[float, float]) -> dict:
+    """Delete the clips that start in bars (first, last) on every track (Delete on the time selection)."""
+    first, last = bars
+
+    def expect(before):
+        return [c for c in before if not _inside(c, first, last)]
+    return _edit(fl, f"Deleting the clips in bars {first:g}-{last:g}", first, last, ["delete"], expect)
+
+
+def ensure_track(fl, name: str, color=None):
+    """The playlist track named `name` (exact, case-insensitive); else the first track after every named track and
+    every track with clips in the saved file, renamed to `name` (and coloured). FL's playlist has
+    playlist.trackCount() tracks; "adding" one means taking the next free one."""
+    from .playlist import arrangement
+    rows = fl.bridge.call("link.project")["playlist"]
+    hit = [r for r in rows if r[1].lower() == name.lower()]
+    if len(hit) > 1:
+        raise FLError(f"{len(hit)} playlist tracks are named {name!r}: {[r[0] for r in hit]}. Rename one first.")
+    if hit:
+        t = fl.playlist_track(hit[0][0])
+    else:
+        used = {r[0] for r in rows if r[1] != f"Track {r[0]}"}
+        try:
+            used |= {c["track"] for c in arrangement(fl)["clips"]}
+        except FLError:
+            pass
+        free = max(used, default=0) + 1
+        if free > len(rows):
+            raise FLError(f"All {len(rows)} playlist tracks are named or hold clips; none is free for {name!r}.")
+        t = fl.playlist_track(free).rename(name)
+    if color is not None:
+        t.color(color)
+    return t
+
+
+def _has(clips: list[dict], bar: float, track: int, pattern: int | None = None, channel: int | None = None) -> bool:
+    return any(abs(c["bar"] - bar) < 1e-3 and c["track"] == track and
+               (pattern is None or c.get("pattern") == pattern) and (channel is None or c.get("channel") == channel)
+               for c in clips)
+
+
+def _track(fl, track):
+    return ensure_track(fl, track) if isinstance(track, str) else fl.playlist_track(track)
+
+
+def place_pattern(fl, pattern, bar: float, track, timeout: float | None = None) -> dict:
+    """Pattern `pattern` on playlist track `track` (number, or name: created as with ensure_track) at `bar`. FL's
+    API cannot place clips and no key does it, so FLLink selects the pattern, shows the playlist at that bar and
+    FLLink Tap asks the user to click there; FLLink saves and checks the saved file until the clip is there.
+    {"placed", "already", "other_changes"}. [Live untested.]"""
+    p = fl.pattern(pattern)
+    t = _track(fl, track)
+    before = _clips(fl)
+    if _has(before, bar, t.index, pattern=p.index):
+        return {"placed": False, "already": True, "other_changes": []}
+    b = fl.bridge
+    b.batch([("patterns.jumpToPattern", [p.index]), ("ui.showWindow", [PLAYLIST]), ("ui.setFocused", [PLAYLIST]),
+             ("transport.setSongPos", [fl._ticks(bar), 2]), ("arrangement.selectionClear", []),
+             ("arrangement.selectionSet", [fl._ticks(bar), fl._ticks(bar + 1), False, True, False])])
+    found: list = []
+
+    def done():
+        if not fl.info().get("unsaved"):
+            return None
+        clips = _clips(fl)
+        if _has(clips, bar, t.index, pattern=p.index):
+            found[:] = clips
+            return True
+        return None
+    from . import tap
+    tap.ask_until(fl, f"Place pattern '{p.name}' in FL's playlist on track {t.index} ('{t.name}') at bar {bar:g}: "
+                      f"FL has selected the pattern and marked bar {bar:g}; click there with the pencil. FLLink sees "
+                      "it by itself.", done, timeout or fl.ask_timeout, every=2, what=f"placing {p.name!r}")
+    new = next(c for c in found if _has([c], bar, t.index, pattern=p.index))
+    other = sorted(Counter(map(_key, found)) - Counter(map(_key, before)) - Counter([_key(new)]))
+    b.call("arrangement.selectionClear")
+    return {"placed": True, "already": False, "other_changes": other}
+
+
+AUTOMATION = 5                                  # midi.CT_AutoClip
+
+
+def ensure_automation(fl, name: str, what: str, timeout: float | None = None) -> dict:
+    """The automation clip channel `name`. FL's API cannot create one, so FLLink Tap asks the user to right-click
+    `what` ("the Cutoff knob of the channel 'Bass'") > Create automation clip; FLLink waits for the new automation
+    channel, names it `name` and checks in the saved file that its clip is on the playlist (FL puts it there when it
+    creates it; if not, FLLink Tap asks to drag it in). {"index", "name", "created", "in_playlist"}.
+    Its curve cannot be set by script. [Live untested.]"""
+    from . import tap
+    b = fl.bridge
+
+    def autos():
+        n = b.call("channels.channelCount", True)
+        rows = b.batch([op for i in range(n) for op in (("channels.getChannelName", [i, True]),
+                                                         ("channels.getChannelType", [i, True]))])
+        return [(i, rows[2 * i]) for i in range(n) if rows[2 * i + 1] == AUTOMATION]
+    have = autos()
+    hit = [i for i, n in have if n.lower() == name.lower()]
+    created = not hit
+    if hit:
+        index = hit[0]
+    else:
+        old = {i for i, _ in have}
+        count = b.call("channels.channelCount", True)
+
+        def new_one():
+            now = autos()
+            fresh = [i for i, _ in now if i >= count or i not in old]
+            return fresh[0] + 1 if fresh else None          # +1: channel 0 is a valid answer
+        index = tap.ask_until(fl, f"Create an automation clip for {what} in FL: right-click that control > "
+                                  f"'Create automation clip'. FLLink names it '{name}' and goes on by itself.",
+                              new_one, timeout or fl.ask_timeout, every=1, what=f"creating the automation {name!r}") - 1
+        b.call("channels.setChannelName", index, name, True)
+    clips = _clips(fl)
+    there = any(c.get("channel") == index for c in clips)
+    if not there:
+        def placed():
+            return any(c.get("channel") == index for c in _clips(fl)) if fl.info().get("unsaved") else None
+        there = bool(tap.ask_until(fl, f"Drag the automation clip '{name}' from the channel rack into an empty "
+                                       "playlist track. FLLink sees it by itself.", placed,
+                                   timeout or fl.ask_timeout, every=2, what=f"placing the automation {name!r}"))
+    return {"index": index, "name": b.call("channels.getChannelName", index, True), "created": created,
+            "in_playlist": there}

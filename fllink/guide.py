@@ -96,6 +96,14 @@ fl.check_arrangement()                         pattern names promise bars ("Drum
                                                placements and overlapping clips; reads only
 fl.why_silent("Bass", 17)                      first break in the chain: notes in a clip there, playlist track mute,
                                                channel mute, mixer track mute/fader, routing
+fl.ensure_playlist_track("Drums", "#ff3b30")   the playlist track: existing, else the next free one, named
+fl.duplicate_bars((17, 25)); fl.copy_bars((1, 9), to=33); fl.delete_bars((41, 45))
+                                               every track's clips that start in the range; FL's own keys (FL in
+                                               front), checked in the saved file, undone if FL did something else
+fl.place_pattern("Drums Verse", 17, "Drums")   one pattern at a bar on a track: FLLink Tap asks the user to click
+                                               there and FLLink checks it. Prefer copy_bars for whole sections.
+fl.ensure_automation("Bass Cutoff", "the Cutoff knob of 'Bass'")   FLLink Tap asks the user to create it, FLLink
+                                               names it and checks it is on the playlist; its curve is drawn by hand
 fl.playlist_track(1).mute(); fl.marker(17, "Drop"); fl.select((17, 25)); fl.play(17); fl.stop()
 fl.ensure_tap()                   start check: FLLink Tap (records inside FL) must sit in the master's LAST slot.
                                   If it is not ok, recording refuses: tell the user its note (load or drag it there).
@@ -157,7 +165,8 @@ How to work
    EQ as the user set it. Plugins cannot be reordered by script and load into the next free slot, so plan a chain's order before adding it.
 5. A compressor's sidechain input can only be chosen in the plugin window: ask the user to do it.
 6. Channels, samples and presets: fl.ensure_channel("Bass", "3x Osc") and ch.load("Pluck.fst") (FL's browser,
-   checked). Pattern clips on the playlist cannot be placed by script yet; check fl.project() first.
+   checked). Arrange with fl.copy_bars/duplicate_bars (whole sections, checked) and fl.place_pattern (asks the
+   user via FLLink Tap); check with fl.check_arrangement().
    Do not write notes or rename anything unless the task asks for it. p.write returns the earlier notes.
    Reuse patterns: one pattern per distinct idea, placed again where it repeats; never a copy with the same notes.
 7. Put reverb and delay on their own send tracks (dry=0, wet=100). Stereo widening by delay or phase harms mono:

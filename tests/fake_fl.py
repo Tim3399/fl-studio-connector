@@ -118,6 +118,8 @@ class Fake:
         self.stepp = {}              # step parameters (pattern, channel, step, param): 0 pitch, 7 shift in ticks
         self.visible = set()         # open FL windows (ui.showWindow numbers: 1 channel rack, 3 piano roll)
         self.roll = None             # channel the piano roll shows: the one selected when it was last opened (TR)
+        self.pl_clips = None         # playlist clips (start, pattern, length, track) in ticks, saved into the .flp
+        self.flp_patterns, self.pl_undo, self.clipboard, self.saves = None, [], [], 0
         self.roll_stuck = None       # channel the piano roll keeps showing even after a reopen (FL misbehaving)
         system = tmp / "FL" / "Data" / "System"
         system.mkdir(parents=True)
@@ -232,7 +234,12 @@ class Fake:
                     n = 2
                     while (p.parent / f"{p.stem}_{n}.flp").exists(): n += 1
                     p = p.parent / f"{p.stem}_{n}.flp"
-                p.write_bytes(b"FLhd saved")
+                if f.pl_clips is None:
+                    p.write_bytes(b"FLhd saved")
+                else:                           # the playlist FLLink reads back from the saved file
+                    import flp_maker
+                    p.write_bytes(flp_maker.flp(sorted(f.pl_clips), f.flp_patterns))
+                    f.saves += 1
             f.later.append(write)
             return 1
         mod("transport", getSongLength=lambda m: {0: 24387, 1: 24, 2: 48 * 96, 3: 12}[m], globalTransport=save, isPlaying=lambda: int(f.playing), isRecording=lambda: 0,
@@ -361,7 +368,27 @@ class Fake:
             self.cursor = later[0]
         return True
 
+    def press_edit(self, action):
+        """FL's playlist keys on the time selection of every track (the model FLLink expects; live untested)."""
+        s, e = self.sel
+        inside = [c for c in self.pl_clips if s <= c[0] < e]
+        self.log.append(("edit", action, s, e))
+        if action == "copy":
+            self.clipboard = [(c[0] - s, *c[1:]) for c in inside]
+            return True
+        self.pl_undo.append(list(self.pl_clips))
+        if action == "duplicate":
+            self.pl_clips += [(c[0] + e - s, *c[1:]) for c in inside]
+        elif action == "paste":
+            self.pl_clips += [(c[0] + self.pos, *c[1:]) for c in self.clipboard]
+        elif action == "delete":
+            self.pl_clips = [c for c in self.pl_clips if c not in inside]
+        return True
+
     def undo_up(self):
+        if self.pl_undo:
+            self.pl_clips = self.pl_undo.pop()
+            return 0
         if getattr(self, "undo", None):
             self.chan[:], self.ctypes[:], self.targets[:] = self.undo
             self.undo = None

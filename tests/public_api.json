@@ -137,6 +137,21 @@
   "fllink.arrange.ProjectCommands.check_arrangement": [
    "file="
   ],
+  "fllink.arrange.ProjectCommands.copy_bars": [
+   "bars",
+   "to"
+  ],
+  "fllink.arrange.ProjectCommands.delete_bars": [
+   "bars"
+  ],
+  "fllink.arrange.ProjectCommands.duplicate_bars": [
+   "bars"
+  ],
+  "fllink.arrange.ProjectCommands.ensure_automation": [
+   "name",
+   "what",
+   "timeout="
+  ],
   "fllink.arrange.ProjectCommands.ensure_channel": [
    "name",
    "item",
@@ -144,6 +159,10 @@
   ],
   "fllink.arrange.ProjectCommands.ensure_piano_roll_ready": [
    "timeout="
+  ],
+  "fllink.arrange.ProjectCommands.ensure_playlist_track": [
+   "name",
+   "color="
   ],
   "fllink.arrange.ProjectCommands.marker": [
    "bar",
@@ -154,6 +173,12 @@
    "create="
   ],
   "fllink.arrange.ProjectCommands.piano_roll_status": [],
+  "fllink.arrange.ProjectCommands.place_pattern": [
+   "pattern",
+   "bar",
+   "track",
+   "timeout="
+  ],
   "fllink.arrange.ProjectCommands.play": [
    "bar="
   ],
@@ -664,6 +689,9 @@
    "text"
   ],
   "fllink.platforms.macos.press_clone_channel": [],
+  "fllink.platforms.macos.press_edit": [
+   "action"
+  ],
   "fllink.platforms.macos.press_escape": [],
   "fllink.platforms.macos.press_move_mixer_track": [
    "left",
@@ -697,6 +725,9 @@
    "text"
   ],
   "fllink.platforms.windows.press_clone_channel": [],
+  "fllink.platforms.windows.press_edit": [
+   "action"
+  ],
   "fllink.platforms.windows.press_escape": [],
   "fllink.platforms.windows.press_move_mixer_track": [
    "left",
@@ -825,6 +856,21 @@
   "fllink.sdk.FL.check_arrangement": [
    "file="
   ],
+  "fllink.sdk.FL.copy_bars": [
+   "bars",
+   "to"
+  ],
+  "fllink.sdk.FL.delete_bars": [
+   "bars"
+  ],
+  "fllink.sdk.FL.duplicate_bars": [
+   "bars"
+  ],
+  "fllink.sdk.FL.ensure_automation": [
+   "name",
+   "what",
+   "timeout="
+  ],
   "fllink.sdk.FL.ensure_channel": [
    "name",
    "item",
@@ -832,6 +878,10 @@
   ],
   "fllink.sdk.FL.ensure_piano_roll_ready": [
    "timeout="
+  ],
+  "fllink.sdk.FL.ensure_playlist_track": [
+   "name",
+   "color="
   ],
   "fllink.sdk.FL.ensure_tap": [
    "track="
@@ -889,6 +939,12 @@
    "create="
   ],
   "fllink.sdk.FL.piano_roll_status": [],
+  "fllink.sdk.FL.place_pattern": [
+   "pattern",
+   "bar",
+   "track",
+   "timeout="
+  ],
   "fllink.sdk.FL.play": [
    "bar="
   ],
@@ -1061,6 +1117,38 @@
   ],
   "fllink.sdk.parse_value": [
    "text"
+  ],
+  "fllink.sections": null,
+  "fllink.sections.copy": [
+   "fl",
+   "bars",
+   "to"
+  ],
+  "fllink.sections.delete": [
+   "fl",
+   "bars"
+  ],
+  "fllink.sections.duplicate": [
+   "fl",
+   "bars"
+  ],
+  "fllink.sections.ensure_automation": [
+   "fl",
+   "name",
+   "what",
+   "timeout="
+  ],
+  "fllink.sections.ensure_track": [
+   "fl",
+   "name",
+   "color="
+  ],
+  "fllink.sections.place_pattern": [
+   "fl",
+   "pattern",
+   "bar",
+   "track",
+   "timeout="
   ],
   "fllink.skills": null,
   "fllink.skills.SkillCommands": null,
