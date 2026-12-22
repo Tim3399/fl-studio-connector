@@ -248,6 +248,9 @@ old = p.write("Piano", [("C5", 0, 1), ("E5", 1, 1, 0.7)])     # pitch, start, le
 p.write("Piano", old["before"])                               # undo
 p.read("Piano")                                               # notes as dicts
 p.move_notes("Ch 0", "Kick", pitches=["C5"])                  # move notes to another channel, checked
+p.quantize("Bass", "1/16"); p.humanize("Keys", seed=0)        # each returns "before": p.write(ch, r["before"]) undoes it
+p.transpose("Lead", -12); p.fit_scale("Lead", "A minor")
+p.key(); fl.key()                                             # likely keys (Krumhansl-Schmuckler) of a pattern or the song
 fl.marker(17, "Drop"); fl.select((17, 25)); fl.play(17); fl.stop()
 ```
 

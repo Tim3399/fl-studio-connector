@@ -80,6 +80,10 @@ p.write("Piano", [("C5", 0, 1), ("E5", 0, 1, 0.7)])   (pitch, start, length, vel
                                                replaces the channel's notes in this pattern, replace=False adds
 p.read("Piano")                                notes as dicts; change them and write them back
 p.move_notes("Ch 0", "Kick", pitches=["C5"])   move notes to another channel, checked; source kept on any mismatch
+p.quantize("Bass", "1/16", strength=1, ends=False); p.humanize("Keys", timing=0.01, velocity=0.05, seed=0)
+p.transpose("Lead", -12, pitches=None); p.fit_scale("Lead", "A minor")   each reads, writes, checks and returns
+                                               {"changed", "notes", "before"}; p.write(ch, r["before"]) undoes it
+p.key(); fl.key()                              likely keys of a pattern (piano roll) or the song (saved file)
 fl.channel("Lead").presets(); .preset("Pluck") the generator's internal presets (steps with FL's nextPreset), then
                                                .params() with FL's text and unit. Preset FILES cannot be loaded.
 fl.ensure_channel("Bass", "3x Osc")            the channel, created if missing: Alt+C clone, browser item loaded with

@@ -55,6 +55,15 @@ def note(row) -> dict:
     return row
 
 
+def note_key(n: dict) -> tuple:
+    """Every property FLLinkNotes reads, not only the main four, rounded to what FL stores: to compare notes."""
+    return (n["pitch"], round(n["start"] * 96), round(n["length"] * 96),
+            *(round(n.get(k, d) * 1000) for k, d in (("velocity", .8), ("pan", .5), ("release", .5),
+                                                     ("fcut", .5), ("fres", .5))),
+            *(int(n.get(k, 0)) for k in ("color", "pitchofs")),
+            *(bool(n.get(k, False)) for k in ("slide", "porta", "muted")))
+
+
 class Labelled:
     """Something in FL with an index, a name and a colour."""
     module = kind = ""
@@ -215,12 +224,7 @@ class Pattern(Labelled):
         out = self.write(target, move, replace=False)
         got, before = out["notes"], out.get("before")
 
-        def key(n):                                  # every property FLLinkNotes reads, not only the main four
-            return (n["pitch"], round(n["start"] * 96), round(n["length"] * 96),
-                    *(round(n.get(k, d) * 1000) for k, d in (("velocity", .8), ("pan", .5), ("release", .5),
-                                                             ("fcut", .5), ("fres", .5))),
-                    *(int(n.get(k, 0)) for k in ("color", "pitchofs")),
-                    *(bool(n.get(k, False)) for k in ("slide", "porta", "muted")))
+        key = note_key
 
         have = {}
         for n in got:
@@ -244,6 +248,50 @@ class Pattern(Labelled):
             raise FLError(f"Pattern {self.name!r}: {source!r} holds {len(left)} notes after the move, expected "
                           f"{len(keep)}. Check it; the moved notes are on {target!r}.")
         return {"moved": len(move), "kept": len(keep), "target_now": len(got)}
+
+    # ---- note tools: read, change, write, check; "before" undoes it with p.write(channel, r["before"]) ----
+    def _rework(self, channel, change, what: str) -> dict:
+        from collections import Counter
+        before = self.read(channel)
+        want = change(before)
+        changed = sum((Counter(map(note_key, want)) - Counter(map(note_key, before))).values())
+        if not changed:
+            return {"changed": 0, "notes": before, "before": before}
+        got = self.write(channel, want, replace=True)["notes"]
+        if Counter(map(note_key, got)) != Counter(map(note_key, want)):
+            self.write(channel, before, replace=True)
+            raise FLError(f"Pattern {self.name!r}, {channel!r}: after {what} FL holds other notes than written; "
+                          "FLLink wrote the earlier notes back.")
+        return {"changed": changed, "notes": got, "before": before}
+
+    def transpose(self, channel, semitones: int, pitches=None) -> dict:
+        """Move the channel's notes (or only `pitches`, e.g. ["C5"]) by `semitones`. {"changed", "notes", "before"}."""
+        from . import notetools
+        only = None if pitches is None else {pitch(p) for p in pitches}
+        return self._rework(channel, lambda ns: notetools.transpose(ns, semitones, only), "transposing")
+
+    def quantize(self, channel, step="1/16", strength: float = 1.0, ends: bool = False) -> dict:
+        """Pull starts to the grid ("1/16", "1/8T", "1/4."), strength 0..1; ends=True also snaps note ends."""
+        from . import notetools
+        return self._rework(channel, lambda ns: notetools.quantize(ns, step, strength, ends), "quantizing")
+
+    def humanize(self, channel, timing: float = 0.01, velocity: float = 0.05, seed: int | None = 0) -> dict:
+        """Small random offsets of start (beats) and velocity; the same seed gives the same result."""
+        from . import notetools
+        return self._rework(channel, lambda ns: notetools.humanize(ns, timing, velocity, seed), "humanizing")
+
+    def fit_scale(self, channel, key: str) -> dict:
+        """Move notes outside `key` ("A minor", "F# dorian") to the nearest scale note."""
+        from . import notetools
+        return self._rework(channel, lambda ns: notetools.fit_scale(ns, key), f"fitting to {key}")
+
+    def key(self, channels=None, top: int = 3) -> list[dict]:
+        """The likely keys of this pattern's notes (all channels with notes, or `channels`), read in the piano roll:
+        [{"key": "A minor", "score": 0.83}, ...]."""
+        from . import notetools
+        names = channels or [r[1] for r in self.fl.bridge.call("link.project")["channels"]]
+        notes = [n for c in names for n in self.read(c)]
+        return notetools.estimate_key(notes, top)
 
     def _run(self, channel, request: dict) -> dict:
         """Open this pattern's piano roll for `channel` and run FLLinkNotes there. The piano roll script cannot tell
@@ -479,6 +527,17 @@ class ProjectCommands:
         mute, mixer track mute and fader, routing (live). Stops at the first break: "first_problem"."""
         from .playlist import why_silent
         return why_silent(self, channel, bar, file)
+
+    def key(self, bars="full", top: int = 3) -> list[dict]:
+        """The likely keys of the song (or bars (17, 25)) from the saved project's notes, drums left out as well as
+        FLLink can tell (channels with "drum", "kick", "snare", "hat", "perc" in their name).
+        [{"key": "A minor", "score": 0.83}, ...]. Reads only."""
+        from . import notetools
+        drums = re.compile(r"drum|kick|snare|hat|perc|clap|cymbal|\btom\b", re.I)
+        found = self.notes(bars)
+        rows = [{"pitch": p, "start": s, "length": ln, "velocity": v} for part in found.parts
+                if not drums.search(part["channel"]) for s, p, ln, v in part["notes"]]
+        return notetools.estimate_key(rows, top)
 
     def ensure_playlist_track(self, name: str, color=None) -> PlaylistTrack:
         """The playlist track `name`: the existing one, else the first free track (after every named track and every

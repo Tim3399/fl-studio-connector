@@ -90,6 +90,20 @@
   "fllink.arrange.Pattern.color": [
    "value"
   ],
+  "fllink.arrange.Pattern.fit_scale": [
+   "channel",
+   "key"
+  ],
+  "fllink.arrange.Pattern.humanize": [
+   "channel",
+   "timing=",
+   "velocity=",
+   "seed="
+  ],
+  "fllink.arrange.Pattern.key": [
+   "channels=",
+   "top="
+  ],
   "fllink.arrange.Pattern.length": [
    "bars"
   ],
@@ -97,6 +111,12 @@
    "source",
    "target",
    "pitches="
+  ],
+  "fllink.arrange.Pattern.quantize": [
+   "channel",
+   "step=",
+   "strength=",
+   "ends="
   ],
   "fllink.arrange.Pattern.read": [
    "channel"
@@ -107,6 +127,11 @@
   "fllink.arrange.Pattern.steps": [
    "channel",
    "grid"
+  ],
+  "fllink.arrange.Pattern.transpose": [
+   "channel",
+   "semitones",
+   "pitches="
   ],
   "fllink.arrange.Pattern.write": [
    "channel",
@@ -164,6 +189,10 @@
    "name",
    "color="
   ],
+  "fllink.arrange.ProjectCommands.key": [
+   "bars=",
+   "top="
+  ],
   "fllink.arrange.ProjectCommands.marker": [
    "bar",
    "name"
@@ -201,6 +230,9 @@
   ],
   "fllink.arrange.note": [
    "row"
+  ],
+  "fllink.arrange.note_key": [
+   "n"
   ],
   "fllink.arrange.pitch": [
    "value"
@@ -655,6 +687,38 @@
   "fllink.meters.MeterWatch.result": [],
   "fllink.meters.MeterWatch.start": [],
   "fllink.meters.MeterWatch.stop": [],
+  "fllink.notetools": null,
+  "fllink.notetools.estimate_key": [
+   "notes",
+   "top="
+  ],
+  "fllink.notetools.fit_scale": [
+   "notes",
+   "key"
+  ],
+  "fllink.notetools.grid": [
+   "value"
+  ],
+  "fllink.notetools.humanize": [
+   "notes",
+   "timing=",
+   "velocity=",
+   "seed="
+  ],
+  "fllink.notetools.key_of": [
+   "text"
+  ],
+  "fllink.notetools.quantize": [
+   "notes",
+   "step=",
+   "strength=",
+   "ends="
+  ],
+  "fllink.notetools.transpose": [
+   "notes",
+   "semitones",
+   "pitches="
+  ],
   "fllink.paths": null,
   "fllink.paths.add_project_root": [
    "folder"
@@ -901,6 +965,10 @@
    "timeout="
   ],
   "fllink.sdk.FL.info": [],
+  "fllink.sdk.FL.key": [
+   "bars=",
+   "top="
+  ],
   "fllink.sdk.FL.listen": [
    "bars=",
    "solo=",
