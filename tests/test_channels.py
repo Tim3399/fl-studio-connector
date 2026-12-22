@@ -93,3 +93,16 @@ def test_recording_length_follows_tempo_changes(fake):  # noqa: F811
     assert fake.fl._seconds(0, 2 * 384, i) == 4                               # one tempo: 2 bars at 120
     fake.tempo_map = {384: 60000}                                            # bar 2 on at 60 BPM
     assert fake.fl._seconds(0, 2 * 384, i) == 6 and fake.fl._seconds(384, 2 * 384, i) == 4
+
+
+def test_time_signature_is_asked_for_and_checked(fake, monkeypatch):  # noqa: F811
+    assert fake.fl.time_signature() == {"beats_per_bar": 4, "steps_per_bar": 16}
+    assert fake.fl.time_signature(4, 4)["asked"] is False
+
+    def user_sets(fl, steps, done, timeout, **k):
+        fake.ppb = 288
+        return done()
+    monkeypatch.setattr("fllink.tap.ask_until", user_sets)
+    assert fake.fl.time_signature(3, 4) == {"beats_per_bar": 3, "steps_per_bar": 12, "asked": True}
+    with pytest.raises(ValueError):
+        fake.fl.time_signature(3, 5)

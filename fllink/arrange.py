@@ -300,7 +300,8 @@ class Pattern(Labelled):
         return copy.rename(name) if name else copy
 
     def steps(self, channel, grid: str) -> str:
-        """Step sequencer, 16 steps a bar: steps("Kick", "x...x...x...x..."). Needs no script run."""
+        """Step sequencer, one step a 16th: 16 steps a bar in 4/4, 12 in 3/4 (fl.time_signature() says how many):
+        steps("Kick", "x...x...x...x..."). "|" and spaces are only for reading. Needs no script run."""
         ch = self.fl.channel(channel).index
         cells = [c for c in grid if not c.isspace() and c != "|"]
         self.fl.bridge.call("patterns.jumpToPattern", self.index)
@@ -674,6 +675,14 @@ class ProjectCommands:
         from .playlist import check
         return check(self, file)
 
+    def check_song(self, listen: bool = True, every: int = 8, file=None) -> dict:
+        """The final check: arrangement ("@ bar" names, overlaps, empty bars), muted channels and playlist tracks
+        that hold notes, and with listen=True one real-time recording of the whole song: clipping, true peak,
+        bass in mono, a cut-off tail at the end, loudness per section (markers, else every `every` bars).
+        {"ok", "problems": [{"bars", "what"}], "sections", "master", "source"}. Reads only."""
+        from .songcheck import check_song
+        return check_song(self, listen, every, file)
+
     def why_silent(self, channel, bar: float, file=None) -> dict:
         """Why `channel` does not sound at `bar`: notes in a clip there (saved file), playlist track mute, channel
         mute, mixer track mute and fader, routing (live). Stops at the first break: "first_problem"."""
@@ -720,6 +729,31 @@ class ProjectCommands:
         then checks per point what FL plays. See fllink/automation.py for what is not yet tested in FL."""
         from . import automation
         return automation.record(self, fx, name, points, timeout=timeout)
+
+    def time_signature(self, numerator: int | None = None, denominator: int = 4, timeout: float | None = None) -> dict:
+        """Read or set the project's time signature. FL's API cannot set it, so FLLink Tap asks the user (FL:
+        Options > Project general settings > Time settings) and FLLink waits until FL's bar length matches:
+        pulses per bar / pulses per beat = numerator * 4 / denominator. {"beats_per_bar", "steps_per_bar"[, "asked"]}.
+        Reading gives the bar length in quarter notes; the saved file (fl.arrangement()) has the written signature."""
+        from . import tap
+
+        def now():
+            i = self.info()
+            beats = i["ppb"] / i["ppq"]
+            return {"beats_per_bar": round(beats, 4), "steps_per_bar": round(beats * 4, 4)}
+        if numerator is None:
+            return now()
+        if not 1 <= numerator <= 16 or denominator not in (2, 4, 8, 16):
+            raise ValueError("numerator 1..16, denominator 2, 4, 8 or 16")
+        want = numerator * 4 / denominator
+        got = now()
+        if abs(got["beats_per_bar"] - want) < 1e-3:
+            return {**got, "asked": False}
+        done = tap.ask_until(self, f"Set the time signature to {numerator}/{denominator}: FL menu Options > Project "
+                                   "general settings > Time settings. FLLink goes on by itself.",
+                             lambda: (lambda g: g if abs(g["beats_per_bar"] - want) < 1e-3 else None)(now()),
+                             timeout or self.ask_timeout, every=1, what=f"setting {numerator}/{denominator}")
+        return {**done, "asked": True}
 
     def swing(self, percent: float | None = None, timeout: float | None = None) -> dict:
         """Read or set the main swing (channel rack), 0..100 %. EXPERIMENTAL: the stubs FLLink was built against

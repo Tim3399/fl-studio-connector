@@ -146,6 +146,7 @@ class Fake:
         self.sep, self.polarity = {}, set()
         self.samples = {}            # channel -> path of its audio file, saved into the .flp
         self.tempo_map = {}          # song position tick -> tempo * 1000 (tempo automation)
+        self.ppb = 384               # pulses per bar: 4/4 at PPQ 96
         self.roll_stuck = None       # channel the piano roll keeps showing even after a reopen (FL misbehaving)
         system = tmp / "FL" / "Data" / "System"
         system.mkdir(parents=True)
@@ -200,7 +201,7 @@ class Fake:
         def steps(i): return f.steps.setdefault((f.pattern, i), set())
 
         mod("midi", __file__=str(f.tmp / "FL" / "Shared" / "Python" / "Lib" / "midi.py"), FPT_Save=92, FPT_SaveNew=93)
-        mod("general", getProjectTitle=lambda: "Mein: Song", getChangedFlag=lambda: f.changed, getVersion=lambda: 45, getRecPPB=lambda: 384, getRecPPQ=lambda: 96,
+        mod("general", getProjectTitle=lambda: "Mein: Song", getChangedFlag=lambda: f.changed, getVersion=lambda: 45, getRecPPB=lambda: f.ppb, getRecPPQ=lambda: 96,
             undoUp=lambda: f.undo_up(), undoDown=lambda: f.log.append("redo"))
         def target(c, t, g): f.targets[c] = t; f.log.append(("link", c, t))
         mod("channels", channelCount=lambda g: len(f.chan), getTargetFxTrack=lambda c, g: f.targets[c], getChannelName=lambda c, g: f.chan[c],

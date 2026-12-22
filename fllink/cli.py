@@ -87,7 +87,7 @@ def doctor(fl: FL) -> None:
     print(f"{'MISSING' if missing else 'OK     '} FL effects for the commands: {missing or 'all there'}")
     if step("Connection to FL", lambda: {k: fl.info()[k] for k in ("api", "tempo", "song_bars")}):
         step("Read the mixer", lambda: [t["name"] for t in fl.scan()])
-        step("FLLink Tap on the master", lambda: (lambda r: r["note"] if r["ok"] else _fail(r["note"]))(fl.ensure_tap()))
+        step("FLLink Tap on the master", lambda: (lambda r: r["note"] if r["ok"] else _fail(r["note"]))(fl.ensure_tap(wait=False)))
         step("Record 2 bars", lambda: fl.listen(bars=(1, 3), hear=False).stats)
 
 
@@ -229,7 +229,7 @@ def _command(fl: FL, a) -> None:
     elif a.cmd == "doctor":
         doctor(fl)
     elif a.cmd == "check":
-        r = fl.ensure_tap(int(a.track) if a.track.isdigit() else a.track)
+        r = fl.ensure_tap(int(a.track) if a.track.isdigit() else a.track, wait=False)
         print(("OK      " if r["ok"] else "WARNING ") + r["note"])
     elif a.cmd == "api":
         found = fl.bridge.call("link.api", timeout=30)

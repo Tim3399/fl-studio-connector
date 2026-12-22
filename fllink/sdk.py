@@ -178,11 +178,27 @@ class FL(ProjectCommands, SkillCommands):
     def info(self) -> dict:
         return self.bridge.call("link.info")
 
-    def ensure_tap(self, track: str | int = 0) -> dict:
+    def ensure_tap(self, track: str | int = 0, wait: bool = True, timeout: float | None = None) -> dict:
         """Start check: FLLink Tap in the last slot of the master (or the named track), without moving other plug-ins.
-        Returns ok, slot, action, after (effects behind the tap) and a note. Recordings only use a tap with ok=True."""
+        If FLLink cannot put it there itself, it asks the user (FLLink Tap's card where a tap is loaded, and FL's hint
+        bar) and waits until the check passes; wait=False only checks. Returns ok, slot, action, after (effects
+        behind the tap), a note and "asked"."""
         from . import tap
-        return tap.ensure(self, self.track(track).index)
+        index = self.track(track).index
+        r = tap.ensure(self, index)
+        if r["ok"] or not wait:
+            return {**r, "asked": False}
+        try:
+            self.bridge.call("ui.setHintMsg", f"FLLink: put {tap.NAME} into the last slot of the master")
+        except FLError:
+            pass
+
+        def placed():
+            now = tap.ensure(self, index)
+            return now if now["ok"] else None
+        got = tap.ask_until(self, r["note"], placed, timeout or self.ask_timeout, every=2,
+                            what=f"placing {tap.NAME} in the last slot")
+        return {**got, "asked": True}
 
     def busy(self, reason: str, seconds: float | None = None, keys: bool = False):
         """with fl.busy("Sorting the mixer", seconds=20, keys=True): ... FLLink Tap's window comes to the front and

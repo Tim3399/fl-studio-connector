@@ -525,19 +525,19 @@ def test_ensure_tap(fake):
     fl, f = fake.fl, fake
     last = f.slots - 1
     f.fx[0] = {0: Plugin("Fruity Limiter"), 2: Plugin("FLLink Tap")}
-    r = fl.ensure_tap()
+    r = fl.ensure_tap(wait=False)
     if f.modern:                                   # ilmcp: straight into the last slot, the old tap goes
         assert r["ok"] and r["slot"] == last and r["action"] == "placed"
         assert f.fx[0][last].name == "FLLink Tap" and 2 not in f.fx[0] and f.fx[0][0].name == "Fruity Limiter"
-        assert fl.ensure_tap()["action"] == "ok"
+        assert fl.ensure_tap(wait=False)["action"] == "ok"
     else:                                          # FL loads into the first free slot: the user puts it there
         assert not r["ok"] and r["action"] == "missing" and f"slot ({last + 1})" in r["note"]
         assert set(f.fx[0]) == {0, 2}
         f.fx[0] = {s: Plugin("Fruity Limiter") for s in range(last)}
-        r = fl.ensure_tap()                        # only the last slot is free: FL's first free slot is the last
+        r = fl.ensure_tap(wait=False)                        # only the last slot is free: FL's first free slot is the last
         assert r["ok"] and r["slot"] == last and r["action"] == "added"
     f.fx[0] = {0: Plugin("Fruity Limiter"), last: Plugin("Fruity Compressor")}
-    r = fl.ensure_tap()                            # last slot taken: refuse, never load before an effect
+    r = fl.ensure_tap(wait=False)                            # last slot taken: refuse, never load before an effect
     assert not r["ok"] and r["action"] == "blocked" and "Fruity Compressor" in r["note"]
     assert set(f.fx[0]) == {0, last}
     import json
@@ -555,16 +555,35 @@ def test_tap_only_in_last_slot(fake):
     last = f.slots - 1
     chain = {1: Plugin("My VST"), 2: Plugin("Fruity Parametric EQ 2"), 3: Plugin("Fruity Compressor")}
     f.fx[2] = dict(chain)
-    r = fl.ensure_tap(2)
+    r = fl.ensure_tap(2, wait=False)
     assert not r["ok"] and r["action"] == "missing" and r["slot"] is None
     assert f.fx[2] == chain                        # nothing loaded into the gap
     f.fx[2] = {**chain, 0: Plugin("FLLink Tap")}   # left before the effects by an older FLLink
-    r = fl.ensure_tap(2)
+    r = fl.ensure_tap(2, wait=False)
     assert not r["ok"] and r["after"] == ["My VST", "Fruity Parametric EQ 2", "Fruity Compressor"]
     f.fx[2] = {**chain, 4: Plugin("FLLink Tap")}   # behind the effects but not last: a later effect could follow it
-    assert not fl.ensure_tap(2)["ok"]
+    assert not fl.ensure_tap(2, wait=False)["ok"]
     f.fx[2] = {**chain, last: Plugin("FLLink Tap")}
-    assert fl.ensure_tap(2)["ok"]
+    assert fl.ensure_tap(2, wait=False)["ok"]
+
+
+
+def test_ensure_tap_asks_and_waits_until_the_tap_sits_last(fake, monkeypatch):
+    fl, f = fake.fl, fake
+    last = f.slots - 1
+    if f.modern:
+        del f.mods["ilmcp"]
+        f.load()
+    f.fx[0] = {0: Plugin("Fruity Limiter"), 2: Plugin("FLLink Tap")}
+    cards = []
+
+    def user_drags(fl_, steps, done, timeout, **k):
+        cards.append(steps)
+        f.fx[0] = {0: Plugin("Fruity Limiter"), last: Plugin("FLLink Tap")}
+        return done()
+    monkeypatch.setattr("fllink.tap.ask_until", user_drags)
+    r = fl.ensure_tap()
+    assert r["ok"] and r["asked"] and "last slot" in cards[0]
 
 
 def test_one_pass_skips_track_without_tap_in_last_slot(fake, monkeypatch):

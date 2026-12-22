@@ -211,3 +211,27 @@ def test_split_by_channel_makes_one_checked_pattern_per_channel(fake, tmp_path, 
     monkeypatch.setattr(Pattern, "write", lambda self, ch, notes, replace=True: None)   # FL keeps the other notes
     with pytest.raises(FLError, match="unchanged"):
         fake.fl.pattern("Drums").split_by_channel()
+
+
+def test_check_song_reports_gaps_mutes_and_the_recording(song, tmp_path, monkeypatch):
+    import types
+
+    import numpy as np
+    import soundfile as sf
+
+    from fllink import audio
+    t = np.arange(48000 * 60) / 48000
+    x = np.column_stack([0.9 * np.sin(2 * np.pi * 50 * t), 0.9 * np.sin(2 * np.pi * 50 * t + 2)])   # loud, wide bass
+    path = tmp_path / "song.wav"
+    sf.write(path, x, 48000)
+    monkeypatch.setattr(song.fl, "listen", lambda bars, hear=True, label=None, **k:
+                        types.SimpleNamespace(path=path, stats=audio.measure(x, 48000)))
+    song.ch_muted.add(0)                                                 # "808" plays the drum clips
+    r = song.fl.check_song()
+    text = [p["what"] for p in r["problems"]]
+    assert not r["ok"]
+    assert any("Bars 3-4 are empty" in w for w in text) and any("Bars 9-16 are empty" in w for w in text)
+    assert any("'808' is muted" in w for w in text)
+    assert any("not mono" in w for w in text) and any("still runs at the song end" in w for w in text)
+    assert [s["name"] for s in r["sections"]][:3] == ["", "Chorus", "Bridge"]
+    assert song.fl.check_song(listen=False)["master"] is None

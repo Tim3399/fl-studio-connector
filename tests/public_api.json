@@ -244,6 +244,11 @@
   "fllink.arrange.ProjectCommands.check_arrangement": [
    "file="
   ],
+  "fllink.arrange.ProjectCommands.check_song": [
+   "listen=",
+   "every=",
+   "file="
+  ],
   "fllink.arrange.ProjectCommands.copy_bars": [
    "bars",
    "to"
@@ -328,6 +333,11 @@
   ],
   "fllink.arrange.ProjectCommands.tempo_changes": [
    "changes",
+   "timeout="
+  ],
+  "fllink.arrange.ProjectCommands.time_signature": [
+   "numerator=",
+   "denominator=",
    "timeout="
   ],
   "fllink.arrange.ProjectCommands.why_silent": [
@@ -1558,6 +1568,11 @@
   "fllink.sdk.FL.check_arrangement": [
    "file="
   ],
+  "fllink.sdk.FL.check_song": [
+   "listen=",
+   "every=",
+   "file="
+  ],
   "fllink.sdk.FL.compare_reference": [
    "file",
    "bars=",
@@ -1616,7 +1631,9 @@
    "color="
   ],
   "fllink.sdk.FL.ensure_tap": [
-   "track="
+   "track=",
+   "wait=",
+   "timeout="
   ],
   "fllink.sdk.FL.export": [
    "path=",
@@ -1794,6 +1811,11 @@
    "timeout="
   ],
   "fllink.sdk.FL.theme": [],
+  "fllink.sdk.FL.time_signature": [
+   "numerator=",
+   "denominator=",
+   "timeout="
+  ],
   "fllink.sdk.FL.track": [
    "ref"
   ],
@@ -2224,6 +2246,13 @@
    "name"
   ],
   "fllink.skills.style.theme": [],
+  "fllink.songcheck": null,
+  "fllink.songcheck.check_song": [
+   "fl",
+   "listen=",
+   "every=",
+   "file="
+  ],
   "fllink.songplan": null,
   "fllink.songplan.Click": null,
   "fllink.songplan.Clip": null,

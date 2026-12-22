@@ -60,8 +60,9 @@ Requirements: Python 3.11 or newer, FL Studio 2025 or newer (2026 recommended).
    - Options > Manage plugins > Find plugins.
 6. **FLLink Tap belongs on the master only, in its LAST slot (slot 10 in FL 26.1).** The plug-in passes audio through
    unchanged and only records while FLLink arms it. `fllink check` (`fl.ensure_tap()` in code, MCP tool `check_start`)
-   checks this before every recording. If the tap is anywhere else, FLLink does not record and says what to do: a tap
-   before an effect would silently miss that effect.
+   checks this before every recording. If the tap is anywhere else, FLLink does not record: a tap before an effect
+   would silently miss that effect. `fl.ensure_tap()` then asks the user on FLLink Tap's card (and in FL's hint bar,
+   for when no tap is loaded yet) and waits until the tap sits in the last slot; `fllink check` only reports.
    - Controller scripts in FL 26.1.7 can only load into the **first free slot**, so FLLink loads the tap itself only
      when that is the last slot. Otherwise load FLLink Tap into slot 10 of the master by hand once (click the slot,
      pick FLLink Tap); it stays there with the project. FLLink never moves your plug-ins: their settings would be lost.
@@ -427,6 +428,9 @@ fl.select((17, 25)); fl.play(17); fl.stop()
 ```python
 a = fl.arrangement()          # every clip: track, bar, length in bars, pattern, its channels; markers, time signature
 r = fl.check_arrangement()    # names promise bars: "Drums Verse @ 17, 33"; missing, extra and overlapping clips
+fl.check_song()               # final check with bars: arrangement, empty bars, muted parts, clipping, true peak,
+                              # bass mono, cut tail, loudness per section (plays the song once in real time)
+fl.time_signature(3, 4)       # FLLink Tap asks for FL's project settings, FLLink waits until FL's bar length fits
 fl.why_silent("Bass", 17)     # the first break: no note there, muted playlist track, muted channel, mixer, routing
 ```
 
