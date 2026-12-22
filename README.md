@@ -224,6 +224,21 @@ the answer says that too. Pitcher needs a single voice, not chords or a full mix
 manual and are not tested live yet: what does not match is reported and stays as it was. MIDI and harmony mode are not
 covered.
 
+Pitch of a recorded voice:
+
+```python
+r = fl.tuning("Lead Vox", key="A minor")      # every sung note with its cents, nothing in FL changes
+print(r["off_cents"], r["worst"], r["keys"])
+fl.newtone("Lead Vox", key="A minor")         # correct it in NewTone, check it by measurement
+```
+
+`fl.tuning` measures a single voice (an audio clip channel, a recording from `fl.listen` or a file); chords and full
+mixes have no single pitch. `fl.newtone` measures the clip, loads NewTone on its mixer track and lets FLLink Tap show the
+clicks that only work in NewTone's own window: load the file, turn Center up, move the notes that do not fit the key,
+Send to playlist. FLLink then finds the new audio clip, measures it against the targets and mutes the original channel
+once the new clip lies in its place. If the result misses the targets, the new clip is muted and the original plays on.
+Not yet tested in a real FL.
+
 `fl.master_to(lufs=-14, true_peak=-1, bars=(49, 57))` brings the master to a loudness target: it records the bars,
 measures integrated LUFS and true peak, sets the gain and ceiling of the master's Fruity Limiter and records again,
 up to four passes in real time. If the target is not reached, everything is set back to the snapshot taken first.
@@ -472,6 +487,9 @@ log follows the project across renames and machines. Without a tap the id is the
 - `restore` also brings back names and colours, but not notes and not markers.
 - The SIDECHAIN input of Fruity Limiter is chosen in its window: `fl.sidechain` asks the user in FLLink Tap and
   then measures the ducking.
+- NewTone's notes, file menu and export cannot be reached by script: `fl.newtone` asks for those clicks in FLLink Tap. It
+  corrects the recording's file, so a clip that is time-stretched or pitched in FL comes back without that stretch.
+  NewTone stays in its slot afterwards (scripts cannot remove plug-ins).
 - `set("Name", "-18 dB")` needs a plug-in that shows its values; otherwise use raw values 0..1. While searching, the
   control jumps back and forth for a moment.
 - A range is computed with the current tempo. With tempo changes in the song, its length is off.

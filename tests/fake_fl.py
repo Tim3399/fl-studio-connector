@@ -85,6 +85,7 @@ class Plugin:
                     **{f"Bypass {n}": choice("Off", "On") for n in NOTES},
                     "Correction speed": none, "Fine tune": lin(-100, 100, " cents", 0), "Gender": none,
                     "Formant": choice("Off", "On"), "MIDI": lambda v: "On" if v > .5 else "Off"},
+        "NewTone": {},
         "FLLink Tap": {"Record": none, "Take": none, "Track": none, "Project": none, "Offline": none},
         "FLLink Stems": {"Record": none, "Take": none, "Track": none, "Project": none, "Offline": none},
     }
@@ -133,6 +134,7 @@ class Fake:
         self.flp_patterns, self.pl_undo, self.clipboard, self.saves = None, [], [], 0
         self.markers = []            # (tick, name, None) saved into the .flp
         self.sep, self.polarity = {}, set()
+        self.samples = {}            # channel -> path of its audio file, saved into the .flp
         self.tempo_map = {}          # song position tick -> tempo * 1000 (tempo automation)
         self.roll_stuck = None       # channel the piano roll keeps showing even after a reopen (FL misbehaving)
         system = tmp / "FL" / "Data" / "System"
@@ -268,7 +270,8 @@ class Fake:
                     p.write_bytes(b"FLhd saved")
                 else:                           # the playlist FLLink reads back from the saved file
                     import flp_maker
-                    p.write_bytes(flp_maker.flp(sorted(f.pl_clips), f.flp_patterns, markers=f.markers))
+                    p.write_bytes(flp_maker.flp(sorted(f.pl_clips), f.flp_patterns, dict(enumerate(f.chan)), markers=f.markers,
+                                                    samples=f.samples))
                     f.saves += 1
             f.later.append(write)
             return 1

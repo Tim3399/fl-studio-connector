@@ -92,6 +92,8 @@ def read_flp(path: str | Path) -> Song:
             channel["name"] = text(raw)
         elif key == 201 and channel is not None:
             channel["name"] = channel["name"] or text(raw)
+        elif key == 196 and channel is not None:                  # pyflp ChannelID.SamplePath
+            channel["sample"] = text(raw)
         elif key in (22, 104) and channel is not None:
             channel["mixer"] = int.from_bytes(raw, "little", signed=True)
         elif key == 193 and pattern is not None:

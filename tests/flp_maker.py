@@ -32,12 +32,16 @@ def note(tick: int, channel: int, length: int, pitch: int, muted: bool = False) 
     return bytes(raw)
 
 
-def flp(clips, patterns=None, channels=None, ppq: int = 96, version: str = "26.1.7.5000", markers=()) -> bytes:
+def flp(clips, patterns=None, channels=None, ppq: int = 96, version: str = "26.1.7.5000", markers=(),
+        samples=None) -> bytes:
     """clips: (start ticks, pattern, length ticks, track); patterns: {number: (name, [note bytes])};
-    channels: {index: name}; markers: (tick, name, None or (numerator, denominator))."""
+    channels: {index: name}; markers: (tick, name, None or (numerator, denominator));
+    samples: {channel index: path of its audio file}."""
     body = _event(199, version.encode() + b"\0")
     for index, name in (channels or {0: "808", 1: "Voc"}).items():
         body += _event(64, struct.pack("<H", index)) + _event(192, _text(name))
+        if index in (samples or {}):
+            body += _event(196, _text(samples[index]))
     for number, (name, notes) in (patterns or {1: ("Verse", []), 2: ("Chorus", [])}).items():
         body += _event(65, struct.pack("<H", number)) + _event(193, _text(name))
         if notes:

@@ -80,6 +80,7 @@ tap.py ◄── ~/FLLink/tap/take*.f32 ◄── FLLink Tap (VST3 in FL's mixer
 | `fllink/sdk.py` | `FL`, `Track`, `Multitrack`: recording, snapshot and restore |
 | `fllink/fx/` | `base.py`: `Effect` for any plug-in, value search by display text. One module per plug-in FLLink knows well, found through the registry in `__init__.py` |
 | `fllink/skills/` | Commands that do a whole job in one call. `style.py`: instrument groups, the HIG "system" theme, `fl.style()`, sorting the mixer with Alt+arrow. `SkillCommands` hands every skill to `FL` |
+| `fllink/pitchtrack.py`, `skills/newtone.py` | Pitch of a single voice (YIN) and the NewTone flow: FLLink Tap asks for the clicks, FLLink measures the new clip |
 | `fllink/knowledge/` | Search and `knowledge()`; one Markdown file per article in `articles/` |
 | `fllink/tap.py` | FLLink Tap: build, install, start check, recording, status file for its window |
 | `fllink/changelog.py` | Per-project log of every change made through the bridge |

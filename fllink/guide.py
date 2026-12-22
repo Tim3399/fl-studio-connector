@@ -190,6 +190,9 @@ How to work
    EQ as the user set it. Plugins cannot be reordered by script and load into the next free slot, so plan a chain's order before adding it.
 5. Sidechain ducking: fl.sidechain("Kick", "Bass", bars=(17, 21)). FLLink routes, sets up the limiter, FLLink Tap
    asks the user for the one choice inside the plug-in window, and FLLink measures the ducking.
+   Pitch of one voice: fl.tuning("Lead Vox", key="A minor") measures each sung note in cents (also takes a file or a
+   fl.listen(..., solo="Vocals", hear=False) clip; no chords or mixes). fl.newtone("Lead Vox", key="A minor") corrects
+   an audio clip in NewTone: the user does the clicks FLLink Tap shows, FLLink measures the result and mutes the original.
 6. Channels, samples and presets: fl.ensure_channel("Bass", "3x Osc") and ch.load("Pluck.fst") (FL's browser,
    checked). Arrange with fl.copy_bars/duplicate_bars (whole sections, checked) and fl.place_pattern (asks the
    user via FLLink Tap); check with fl.check_arrangement().

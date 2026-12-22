@@ -975,6 +975,32 @@
   "fllink.paths.script_dir": [],
   "fllink.paths.session_dir": [],
   "fllink.paths.user_data": [],
+  "fllink.pitchtrack": null,
+  "fllink.pitchtrack.against": [
+   "audio",
+   "rate",
+   "wanted"
+  ],
+  "fllink.pitchtrack.name": [
+   "midi"
+  ],
+  "fllink.pitchtrack.notes": [
+   "times",
+   "pitch"
+  ],
+  "fllink.pitchtrack.target": [
+   "midi",
+   "key="
+  ],
+  "fllink.pitchtrack.track": [
+   "audio",
+   "rate"
+  ],
+  "fllink.pitchtrack.tuning": [
+   "audio",
+   "rate",
+   "key="
+  ],
   "fllink.platforms": null,
   "fllink.platforms.macos": null,
   "fllink.platforms.macos.MidiPort": null,
@@ -1266,6 +1292,12 @@
    "one_pass=",
    "preroll="
   ],
+  "fllink.sdk.FL.newtone": [
+   "channel",
+   "key=",
+   "within=",
+   "timeout="
+  ],
   "fllink.sdk.FL.notes": [
    "bars=",
    "file=",
@@ -1362,6 +1394,10 @@
   "fllink.sdk.FL.theme": [],
   "fllink.sdk.FL.track": [
    "ref"
+  ],
+  "fllink.sdk.FL.tuning": [
+   "source",
+   "key="
   ],
   "fllink.sdk.FL.unsort_mixer": [
    "moves"
@@ -1576,6 +1612,12 @@
    "src",
    "dst"
   ],
+  "fllink.skills.SkillCommands.newtone": [
+   "channel",
+   "key=",
+   "within=",
+   "timeout="
+  ],
   "fllink.skills.SkillCommands.sort_mixer": [
    "order"
   ],
@@ -1586,8 +1628,36 @@
    "groups="
   ],
   "fllink.skills.SkillCommands.theme": [],
+  "fllink.skills.SkillCommands.tuning": [
+   "source",
+   "key="
+  ],
   "fllink.skills.SkillCommands.unsort_mixer": [
    "moves"
+  ],
+  "fllink.skills.newtone": null,
+  "fllink.skills.newtone.TuningCommands": null,
+  "fllink.skills.newtone.TuningCommands.newtone": [
+   "channel",
+   "key=",
+   "within=",
+   "timeout="
+  ],
+  "fllink.skills.newtone.TuningCommands.tuning": [
+   "source",
+   "key="
+  ],
+  "fllink.skills.newtone.newtone": [
+   "fl",
+   "channel",
+   "key=",
+   "within=",
+   "timeout="
+  ],
+  "fllink.skills.newtone.tuning": [
+   "fl",
+   "source",
+   "key="
   ],
   "fllink.skills.style": null,
   "fllink.skills.style.StyleCommands": null,

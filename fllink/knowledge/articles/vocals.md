@@ -11,5 +11,8 @@ Record a quiet phrase and a crowded hook with the same lead. Compare `fl.listen(
 ### Act and listen
 Snapshot first. Try a small fader move. For persistent masking, use a shallow cut with `t.parametric_eq` on the competing source, then compare in context. For inconsistent peaks try `t.compressor` and inspect the returned settings. Use a dedicated return with dry 0 and wet 100 for ambience. Compare lyrics, breaths and sibilance on the same phrase at matched loudness.
 
+### Pitch
+Measure before correcting: `fl.tuning("Lead Vox", key="A minor")` lists each sung note with its cents. Up to about 15 cents, vibrato and slides into notes are normal singing. If whole phrases are off, `fl.newtone` corrects the audio clip and measures the result.
+
 ### Pitfalls
 Do not boost presence blindly, compress until breaths dominate, or use send effects with dry signal enabled. A soloed vocal can sound thin while fitting perfectly in the mix.
