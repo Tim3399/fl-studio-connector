@@ -207,6 +207,10 @@ t.limiter(ceiling=-1); t.soft_clipper(threshold=-3)
 fl.sidechain("Kick", "Bass", bars=(17, 21))   # silent route + limiter compressor; Tap asks for the SC input; measured
 ```
 
+`fl.master_to(lufs=-14, true_peak=-1, bars=(49, 57))` brings the master to a loudness target: it records the bars,
+measures integrated LUFS and true peak, sets the gain and ceiling of the master's Fruity Limiter and records again,
+up to four passes in real time. If the target is not reached, everything is set back to the snapshot taken first.
+
 Whatever FL does not accept is listed in the answer under `NICHT EINGESTELLT` (not set). Plug-ins that show no values
 are reported as `Reglerstellung` (knob position): 50 is the middle of the knob, not a unit.
 

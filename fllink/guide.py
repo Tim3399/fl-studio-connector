@@ -55,6 +55,8 @@ returns the plug-in again, so calls chain; print(fx) shows what FL now displays 
   t.limiter().ceiling(-1)         Fruity Limiter: ceiling, gain, attack, release, compressor(threshold=, ratio=, ...)
   t.compressor().threshold(-18).ratio(4)   Fruity Compressor: threshold, ratio, attack, release, gain, knee
   fx.setup(name=value, ...)       several controls of a known plug-in at once
+fl.master_to(lufs=-14, true_peak=-1, bars=(49, 57))   loudness target on the master's limiter, measured per pass,
+                                  set back if not reached; use the loudest section, each pass plays in real time
 t.add("Distructor", preset="...") with one of fl.presets("Distructor")
 t.send("Reverb Bus", 0.8)         routing; 0.8 is 0 dB
 

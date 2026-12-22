@@ -719,6 +719,17 @@
   "fllink.knowledge.search": [
    "query"
   ],
+  "fllink.master": null,
+  "fllink.master.master_to": [
+   "fl",
+   "lufs=",
+   "true_peak=",
+   "bars=",
+   "tolerance=",
+   "passes=",
+   "max_gain=",
+   "hear="
+  ],
   "fllink.mcp_server": null,
   "fllink.mcp_server.api_doc": [],
   "fllink.mcp_server.check_start": [],
@@ -1036,6 +1047,14 @@
   "fllink.sdk.FL.marker": [
    "bar",
    "name"
+  ],
+  "fllink.sdk.FL.master_to": [
+   "lufs=",
+   "true_peak=",
+   "bars=",
+   "tolerance=",
+   "passes=",
+   "hear="
   ],
   "fllink.sdk.FL.move_mixer_keys": [
    "steps"

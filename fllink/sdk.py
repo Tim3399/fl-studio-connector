@@ -738,6 +738,13 @@ class FL(ProjectCommands, SkillCommands):
             self.outbox += ([result.master] if result.master else []) + [clips[n] for n in loud if hear is True or n in hear]
         return result
 
+    def master_to(self, lufs: float = -14.0, true_peak: float = -1.0, bars: tuple[float, float] | str = "full",
+                  tolerance: float = 0.5, passes: int = 4, hear: bool = True) -> dict:
+        """Bring the master to `lufs` (integrated) with true peak at or below `true_peak`: listen, set the master's
+        Fruity Limiter (gain, ceiling), listen again. Each pass plays the bars in real time. Set back on failure."""
+        from .master import master_to
+        return master_to(self, lufs, true_peak, bars, tolerance, passes, hear=hear)
+
     def ab(self, before: audio.Clip, after: audio.Clip) -> dict:
         """Send both clips at equal loudness and return the measured difference."""
         self.outbox = [c for c in self.outbox if c not in (before, after)] + audio.level_matched([before, after])
