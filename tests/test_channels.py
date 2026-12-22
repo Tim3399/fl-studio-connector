@@ -74,3 +74,22 @@ def test_mixer_track_stereo_separation_and_polarity(fake):  # noqa: F811
     assert t.polarity(True) is True and t.polarity(False) is False
     with pytest.raises(ValueError):
         t.stereo(2)
+
+
+def test_route_to_a_bus_removes_the_master_route(fake):  # noqa: F811
+    bus = fake.fl.ensure_mixer_track("Drum Bus", "#ff3b30")
+    assert bus.index not in (1, 2, 3) and fake.names[bus.index] == "Drum Bus"
+    assert fake.fl.ensure_mixer_track("Drum Bus").index == bus.index         # found again although it is empty
+    assert fake.fl.track("Drum Bus").index == bus.index
+    r = fake.fl.track(1).route_to("Drum Bus")
+    assert r == {"to": bus.index, "master_route": False}
+    assert (1, bus.index) in fake.routes and (1, 0) not in fake.routes
+    fake.fl.track(2).send(bus.index, 0.5)
+    assert (2, 0) in fake.routes                                             # a send keeps the master route
+
+
+def test_recording_length_follows_tempo_changes(fake):  # noqa: F811
+    i = fake.fl.info()
+    assert fake.fl._seconds(0, 2 * 384, i) == 4                               # one tempo: 2 bars at 120
+    fake.tempo_map = {384: 60000}                                            # bar 2 on at 60 BPM
+    assert fake.fl._seconds(0, 2 * 384, i) == 6 and fake.fl._seconds(384, 2 * 384, i) == 4

@@ -105,8 +105,27 @@ class Track(EffectCommands, Labelled):
             time.sleep(0.25)
         raise FLError(f"FL did not load {plugin!r}. Are all slots full, or does the plug-in ask for a license?")
 
+    def route_to(self, target: str | int, level: float = 0.8) -> dict:
+        """Play through a bus INSTEAD of straight to the master: route to `target` and remove the direct route to the
+        master, so the bus is not doubled. send() adds a route and keeps the master route (for reverb sends).
+        Read back: {"to", "master_route"}."""
+        t = self.fl.track(target).index
+        if t == self.index:
+            raise ValueError("A track cannot route to itself")
+        b = self.fl.bridge
+        ops = [("mixer.setRouteTo", [self.index, t, True, False]), ("mixer.setRouteToLevel", [self.index, t, float(level)])]
+        if t != 0:
+            ops.append(("mixer.setRouteTo", [self.index, 0, False, False]))
+        b.batch([*ops, ("mixer.afterRoutingChanged", [])])
+        on, master = b.batch([("mixer.getRouteSendActive", [self.index, t]), ("mixer.getRouteSendActive", [self.index, 0])])
+        if not on or (t != 0 and master):
+            raise FLError(f"FL did not take the routing of {self.name!r} to track {t} (route on: {bool(on)}, "
+                          f"master route still on: {bool(master)}).")
+        return {"to": t, "master_route": bool(master)}
+
     def send(self, target: str | int, level: float = 0.8) -> None:
-        """Route to another mixer track. 0.8 is 0 dB, 0 makes a silent sidechain link."""
+        """Route to another mixer track. 0.8 is 0 dB, 0 makes a silent sidechain link. The route to the master
+        stays: right for reverb and delay sends; for a group bus use route_to()."""
         t = self.fl.track(target).index
         self.fl.bridge.batch([("mixer.setRouteTo", [self.index, t, True, False]),
                               ("mixer.setRouteToLevel", [self.index, t, float(level)]),
@@ -218,9 +237,66 @@ class FL(ProjectCommands, SkillCommands):
         rows = self.scan()
         hits = [r for r in rows if r["name"].lower() == ref.lower()] or \
                [r for r in rows if ref.lower() in r["name"].lower()]
+        if not hits:                                           # an empty track (no channel, effect or route yet)
+            hits = [r for r in self._all_tracks() if r["name"].lower() == ref.lower()]
         if len(hits) != 1:
             raise ValueError(f"Track {ref!r} is {'ambiguous' if hits else 'unknown'}: {[(r['index'], r['name']) for r in (hits or rows)]}")
         return Track(self, hits[0]["index"], hits[0]["name"])
+
+    def _seconds(self, start: int, end: int, i: dict) -> float:
+        """Seconds between two song positions (ticks). With one tempo all through: ticks / PPQ * 60 / tempo. Else
+        the song has tempo changes: FLLink adds bar by bar with
+        the tempo FL plays there (tempo_at). FLLink looks at the song start, the range's start, middle and end; if
+        all play the current tempo, one tempo is used. [Live untested: tempo_at while stopped.]"""
+        plain = (end - start) / i["ppq"] * 60 / i["tempo"]
+        if i.get("playing"):
+            return plain
+        try:
+            probe = {self.tempo_at(at / i["ppb"] + 1) for at in (0, start, (start + end) // 2, max(start, end - 1))}
+        except FLError:
+            return plain
+        if all(abs(b - i["tempo"]) < 0.01 for b in probe):
+            return plain
+        total, at = 0.0, start
+        while at < end:
+            step = min(end, (at // i["ppb"] + 1) * i["ppb"]) - at
+            try:
+                bpm = self.tempo_at(at / i["ppb"] + 1)
+            except FLError:                                    # playing: fall back to one tempo
+                return plain
+            total += step / i["ppq"] * 60 / bpm
+            at += step
+        return total
+
+    def _all_tracks(self) -> list[dict]:
+        total = self.bridge.call("mixer.trackCount") - 1               # the last one is "Current"
+        names = self.bridge.batch([("mixer.getTrackName", [i]) for i in range(total)])
+        return [{"index": i, "name": n} for i, n in enumerate(names)]
+
+    def ensure_mixer_track(self, name: str, color=None) -> Track:
+        """The mixer track called `name`: the existing one, else the next free insert (no channel, effect or route,
+        default name), renamed and coloured. Read back."""
+        rows = self._all_tracks()
+        hit = [r for r in rows if r["name"].lower() == name.lower()]
+        if len(hit) > 1:
+            raise ValueError(f"{len(hit)} mixer tracks are called {name!r}: {[r['index'] for r in hit]}")
+        if hit:
+            index = hit[0]["index"]
+        else:
+            used = {r["index"] for r in self.scan()}
+            free = [r["index"] for r in rows if r["index"] > 0 and r["index"] not in used
+                    and re.fullmatch(r"Insert \d+", r["name"] or "Insert 0")]
+            if not free:
+                raise FLError("No free mixer track left (all have a channel, an effect, a route or a name).")
+            index = free[0]
+            self.bridge.call("mixer.setTrackName", index, name)
+        if color is not None:
+            from .arrange import color as to_color
+            self.bridge.call("mixer.setTrackColor", index, to_color(color))
+        got = self.bridge.call("mixer.getTrackName", index)
+        if got != name:
+            raise FLError(f"FL kept the name {got!r} for mixer track {index}, not {name!r}.")
+        return Track(self, index, got)
 
     def plugins(self, search: str = "") -> list[str]:
         """Names of installed effects that `track.add()` can load."""
@@ -272,13 +348,13 @@ class FL(ProjectCommands, SkillCommands):
             if not 1 <= first < last:
                 raise ValueError("bars=(start, end) with 1 <= start < end")
             start, end = round((first - 1) * i["ppb"]), round((last - 1) * i["ppb"])
-            seconds = (end - start) / i["ppq"] * 60 / i["tempo"]
+            seconds = self._seconds(start, end, i)
         if seconds <= 0:
             raise FLError("The playlist is empty.")
         if preroll < 0:
             raise ValueError("preroll is a number of bars >= 0")
         pre_ticks = min(start, round(preroll * i["ppb"]))
-        pre = pre_ticks / i["ppq"] * 60 / i["tempo"]
+        pre = self._seconds(start - pre_ticks, start, i) if pre_ticks else 0.0
         if seconds > 20 * 60:
             raise ValueError("At most 20 minutes in one go.")
         rows = self.scan()

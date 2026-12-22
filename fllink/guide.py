@@ -79,7 +79,10 @@ fl.dynamics("Master", bars=(49, 57))   how much the track's Maximus reduces, whe
 fl.master_to(lufs=-14, true_peak=-1, bars=(49, 57))   loudness target on the master's limiter, measured per pass,
                                   set back if not reached; use the loudest section, each pass plays in real time
 t.add("Distructor", preset="...") with one of fl.presets("Distructor")
-t.send("Reverb Bus", 0.8)         routing; 0.8 is 0 dB
+t.send("Reverb Bus", 0.8)         a send (the route to the master stays): reverb, delay; 0.8 is 0 dB
+t.route_to("Drum Bus")            through a group bus INSTEAD of straight to the master (no doubled signal)
+fl.ensure_mixer_track("Drum Bus", "#ff3b30")   the named mixer track, else the next free insert, named; also empty
+                                  ones are found by name
 
 Effects with real units. All are optional arguments; each call also takes preset=, mix=0..1 and new=True.
 They reuse the track's last instance of that plugin, so call again to adjust it. Read the returned text:

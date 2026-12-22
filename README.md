@@ -175,6 +175,8 @@ comp.set("Gain", 0.58)                  # raw value 0..1
 before = fl.listen(bars=(17, 25))       # bar 17 up to the start of bar 25
 v.volume(change=-1.5)
 v.stereo(-0.3); v.polarity(True)        # stereo separation (-1 mono .. 1 wide) and polarity, read back
+bus = fl.ensure_mixer_track("Drum Bus") # existing, else the next free insert, named (empty tracks are found by name)
+fl.track("Kick").route_to(bus.index)    # through the bus instead of straight to the master; send() keeps the master route
 fl.ab(before, fl.listen(bars=(17, 25))) # both at equal loudness, plus the measured difference
 ```
 
@@ -238,6 +240,9 @@ clicks that only work in NewTone's own window: load the file, turn Center up, mo
 Send to playlist. FLLink then finds the new audio clip, measures it against the targets and mutes the original channel
 once the new clip lies in its place. If the result misses the targets, the new clip is muted and the original plays on.
 Not yet tested in a real FL.
+
+Recordings of a bar range follow tempo changes: FLLink reads the tempo FL plays at the start, middle and end of the
+range (and the song start); if one differs, it adds up the range bar by bar.
 
 `fl.master_to(lufs=-14, true_peak=-1, bars=(49, 57))` brings the master to a loudness target: it records the bars,
 measures integrated LUFS and true peak, sets the gain and ceiling of the master's Fruity Limiter and records again,

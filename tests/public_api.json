@@ -888,6 +888,9 @@
   "fllink.fx.maximus.Maximus.mix": [
    "level"
   ],
+  "fllink.fx.maximus.Maximus.mute": [
+   "on="
+  ],
   "fllink.fx.maximus.Maximus.names": [],
   "fllink.fx.maximus.Maximus.params": [
    "search="
@@ -1415,6 +1418,10 @@
    "item",
    "source="
   ],
+  "fllink.sdk.FL.ensure_mixer_track": [
+   "name",
+   "color="
+  ],
   "fllink.sdk.FL.ensure_piano_roll_ready": [
    "timeout="
   ],
@@ -1707,6 +1714,10 @@
   "fllink.sdk.Track.reverb": [
    "_kind=",
    "**values"
+  ],
+  "fllink.sdk.Track.route_to": [
+   "target",
+   "level="
   ],
   "fllink.sdk.Track.send": [
    "target",
