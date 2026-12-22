@@ -525,6 +525,10 @@
    "new=",
    "mix="
   ],
+  "fllink.effects.EffectCommands.pitcher": [
+   "key=",
+   "**values"
+  ],
   "fllink.effects.EffectCommands.reverb": [
    "_kind=",
    "**values"
@@ -532,6 +536,12 @@
   "fllink.effects.EffectCommands.soft_clipper": [
    "_kind=",
    "**values"
+  ],
+  "fllink.effects.EffectCommands.soundgoodizer": [
+   "mode=",
+   "amount=",
+   "mix=",
+   "new="
   ],
   "fllink.effects.EffectCommands.stereo_enhancer": [
    "width=",
@@ -769,7 +779,92 @@
   "fllink.fx.parametric_eq2.ParametricEQ2.setup": [
    "**values"
   ],
+  "fllink.fx.pitcher": null,
+  "fllink.fx.pitcher.Pitcher": null,
+  "fllink.fx.pitcher.Pitcher.allowed": [],
+  "fllink.fx.pitcher.Pitcher.bypass": [],
+  "fllink.fx.pitcher.Pitcher.fine_tune": [
+   "cents"
+  ],
+  "fllink.fx.pitcher.Pitcher.formant": [
+   "on="
+  ],
+  "fllink.fx.pitcher.Pitcher.get": [
+   "name"
+  ],
+  "fllink.fx.pitcher.Pitcher.key": [
+   "key"
+  ],
+  "fllink.fx.pitcher.Pitcher.mix": [
+   "level"
+  ],
+  "fllink.fx.pitcher.Pitcher.names": [],
+  "fllink.fx.pitcher.Pitcher.notes": [
+   "allowed"
+  ],
+  "fllink.fx.pitcher.Pitcher.params": [
+   "search="
+  ],
+  "fllink.fx.pitcher.Pitcher.set": [
+   "name",
+   "value"
+  ],
+  "fllink.fx.pitcher.Pitcher.setup": [
+   "**values"
+  ],
+  "fllink.fx.pitcher.Pitcher.spec": null,
+  "fllink.fx.pitcher.Pitcher.speed": [
+   "percent"
+  ],
+  "fllink.fx.pitcher.tune": [
+   "track",
+   "key=",
+   "**values"
+  ],
   "fllink.fx.register": [],
+  "fllink.fx.soundgoodizer": null,
+  "fllink.fx.soundgoodizer.Soundgoodizer": null,
+  "fllink.fx.soundgoodizer.Soundgoodizer.amount": [
+   "percent"
+  ],
+  "fllink.fx.soundgoodizer.Soundgoodizer.bypass": [],
+  "fllink.fx.soundgoodizer.Soundgoodizer.get": [
+   "name"
+  ],
+  "fllink.fx.soundgoodizer.Soundgoodizer.mix": [
+   "level"
+  ],
+  "fllink.fx.soundgoodizer.Soundgoodizer.mode": [
+   "letter"
+  ],
+  "fllink.fx.soundgoodizer.Soundgoodizer.names": [],
+  "fllink.fx.soundgoodizer.Soundgoodizer.params": [
+   "search="
+  ],
+  "fllink.fx.soundgoodizer.Soundgoodizer.set": [
+   "name",
+   "value"
+  ],
+  "fllink.fx.soundgoodizer.Soundgoodizer.setup": [
+   "mode=",
+   "amount=",
+   "mix="
+  ],
+  "fllink.fx.soundgoodizer.make_preset": [
+   "preset",
+   "mode",
+   "amount"
+  ],
+  "fllink.fx.soundgoodizer.on_track": [
+   "track",
+   "mode=",
+   "amount=",
+   "mix=",
+   "new="
+  ],
+  "fllink.fx.soundgoodizer.read_preset": [
+   "preset"
+  ],
   "fllink.fx.wrap": [
    "fl",
    "track",
@@ -1354,6 +1449,10 @@
    "new=",
    "mix="
   ],
+  "fllink.sdk.Track.pitcher": [
+   "key=",
+   "**values"
+  ],
   "fllink.sdk.Track.polarity": [
    "inverted="
   ],
@@ -1371,6 +1470,12 @@
   "fllink.sdk.Track.soft_clipper": [
    "_kind=",
    "**values"
+  ],
+  "fllink.sdk.Track.soundgoodizer": [
+   "mode=",
+   "amount=",
+   "mix=",
+   "new="
   ],
   "fllink.sdk.Track.stereo": [
    "separation="

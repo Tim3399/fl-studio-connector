@@ -62,6 +62,8 @@ returns the plug-in again, so calls chain; print(fx) shows what FL now displays 
   t.soundgoodizer(mode="B", amount=40)   Soundgoodizer: mode A-D, amount 0..100. Each new setting takes one more slot
                                   (old one: mix 0), so decide first; to try less of it use fx.mix(0..1). FL cannot
                                   confirm the setting: listen before and after
+  t.pitcher(key="A minor")        Pitcher: key (all scales of p.fit_scale), notes(["A", "C", "E"]), allowed(), speed,
+                                  fine_tune, formant. Key unknown: fl.key() lists likely ones from the notes
   fx.setup(name=value, ...)       several controls of a known plug-in at once
 fl.master_to(lufs=-14, true_peak=-1, bars=(49, 57))   loudness target on the master's limiter, measured per pass,
                                   set back if not reached; use the loudest section, each pass plays in real time

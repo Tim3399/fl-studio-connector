@@ -210,10 +210,19 @@ t.emphasizer(amount=30, input=3)
 t.waveshaper(pre=60, wet=30)
 t.distructor(preset="...")
 t.overdrive(drive=20, output=80)
+t.pitcher(key="A minor", speed=40, formant=True)   # pitch correction, see below
 t.limiter(ceiling=-1); t.soft_clipper(threshold=-3)
 t.soundgoodizer(mode="B", amount=40)          # mode A to D, amount 0..100; see Limits
 fl.sidechain("Kick", "Bass", bars=(17, 21))   # silent route + limiter compressor; Tap asks for the SC input; measured
 ```
+
+**Pitch correction** uses FL's Pitcher. `key` takes "A minor", "F# dorian", "Eb major pentatonic" and the other scales
+of `p.fit_scale`; `fx.notes(["A", "C", "E"])` allows only these notes, `fx.allowed()` reads them back. FLLink sets
+Pitcher's Key and Scale, then compares its 12 note switches with the scale and corrects them. Where FL does not show
+the switches as On/Off, FLLink leaves them alone and says so. If Pitcher is in MIDI mode, or sits behind other effects,
+the answer says that too. Pitcher needs a single voice, not chords or a full mix. Its parameter names follow the FL
+manual and are not tested live yet: what does not match is reported and stays as it was. MIDI and harmony mode are not
+covered.
 
 `fl.master_to(lufs=-14, true_peak=-1, bars=(49, 57))` brings the master to a loudness target: it records the bars,
 measures integrated LUFS and true peak, sets the gain and ceiling of the master's Fruity Limiter and records again,

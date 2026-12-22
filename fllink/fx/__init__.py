@@ -21,7 +21,8 @@ _loaded = False
 def _load() -> None:
     global _loaded
     if not _loaded:
-        from . import compressor, gross_beat, limiter, parametric_eq2, soundgoodizer  # noqa: F401  (they register themselves)
+        from . import (compressor, gross_beat, limiter, parametric_eq2, pitcher,  # noqa: F401  (they register themselves)
+                       soundgoodizer)
         _loaded = True
 
 

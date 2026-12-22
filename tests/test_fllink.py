@@ -10,7 +10,7 @@ import sys
 import soundfile as sf
 
 from fake_fl import RATE, ROOT, Fake, Plugin
-from fllink import FL, audio, cli, score
+from fllink import FL, audio, cli, effects, score
 from fllink import guide
 from fllink.bridge import Bridge, FLError
 from fllink.sdk import db_to_fader, fader_to_db, parse_value
@@ -165,7 +165,7 @@ def test_presets(fake):
 
 def test_learn_reports_every_effect(fake, capsys):
     report = json.loads(cli.learn(fake.fl, 4).read_text())
-    assert len(report) == 15 and report["overdrive"]["found"]["drive"] == "PreAmp"
+    assert len(report) == len(effects.SPECS) + 2 and report["overdrive"]["found"]["drive"] == "PreAmp"
     assert report["compressor"]["values"]["Threshold"] == ["-60.0 dB", "-45.0 dB", "-30.0 dB", "-15.0 dB", "0.0 dB"]
     assert "OK      compressor" in capsys.readouterr().out
 

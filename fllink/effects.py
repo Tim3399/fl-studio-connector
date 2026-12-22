@@ -109,6 +109,11 @@ SPECS: dict[str, Spec] = {
     "soft_clipper": Spec("Fruity Soft Clipper", {
         "threshold": _c("Threshold", "dB"), "post": _c("Post gain|Post", "%"),        # V
     }),
+    "pitcher": Spec("Pitcher", {
+        "speed": _c("Correction speed", "%"), "fine_tune": _c("Fine tune", "", "cents -100..100"),
+        "a3": _c("A3|A3 Hz", "Hz"), "min_freq": _c("Minimum frequency|Min frequency|=Min", "Hz"),
+        "formant": _c("=Formant", "switch"), "gender": _c("Gender", "+-%"),
+    }, "key='A minor' sets key and scale; first effect on a single voice, never on chords or a full mix"),
 }
 
 EQ_TYPES = {"low pass": 1, "band pass": 2, "high pass": 3, "notch": 4, "low shelf": 5, "peaking": 6, "high shelf": 7}
@@ -248,6 +253,11 @@ class EffectCommands:
         the old one to mix 0, because FL gives scripts no parameters of this plug-in (fllink/fx/soundgoodizer.py)."""
         from .fx.soundgoodizer import on_track
         return on_track(self, mode, amount, mix, new)
+
+    def pitcher(self, key: str | None = None, **values):
+        """Pitcher. key='A minor' (every scale of p.fit_scale) picks the notes it corrects to."""
+        from .fx.pitcher import tune
+        return tune(self, key, **values)
 
     def stereo_shaper(self, cross: float | None = None, **values):
         if cross is not None:
