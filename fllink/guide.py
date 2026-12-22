@@ -114,6 +114,10 @@ ch.set("Cutoff", "2 kHz"); ch.get("Cutoff")   the instrument's parameters, raw 0
 fl.tempo(); fl.tempo(92)                       song tempo in BPM, read back (FLLink Tap asks if FL cannot set it)
 fl.tempo_changes({1: 120, 33: 128})            tempo changes: checked per bar with fl.tempo_at(bar); if FL does not
                                                play them yet, FLLink Tap asks the user for the tempo automation
+fl.swing(50); fx.mute()                        EXPERIMENTAL: FL's own function if this FL has one (checked by
+                                               readback), else Tap card (swing) or mix 0 (mute); "via" says which
+fl.automate(fx, "Cutoff", {17: "200 Hz", 25: "8 kHz"})   EXPERIMENTAL curve: Tap asks the user to arm recording,
+                                               FLLink plays and moves the control, then checks it point by point
 fl.ensure_channel("Bass", "3x Osc")            the channel, created if missing: Alt+C clone, browser item loaded with
                                                Enter, checked; "Kicks/22in Kick.wav" for samples. FL must be in front
 fl.channel("Lead").load("Pluck.fst")          load a preset file, sample or plug-in from FL's browser into a channel

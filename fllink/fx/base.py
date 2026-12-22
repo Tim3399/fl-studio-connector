@@ -190,3 +190,32 @@ class Effect:
     def bypass(self) -> None:
         """FL scripts cannot remove a plugin. Mix 0 takes it out of the sound."""
         self.mix(0)
+
+    def mute(self, on: bool = True) -> dict:
+        """Switch the slot off (on=True) or on again, like FL's slot switch, which keeps the mix knob as it is.
+        EXPERIMENTAL: FL 2026's API may have a plug-in mute (not in the stubs FLLink was built against); FLLink
+        looks for a set/is pair with "plugin" and "mute" in its name, writes (track, slot, state) and reads back.
+        Without it, or when the readback differs, it falls back to the mix: 0 for off, the mix from before
+        mute() for on. {"muted", "via"}."""
+        from .. import features
+        from ..bridge import FLError
+        b, t, s = self.fl.bridge, self.track.index, self.slot
+        rx = r"plugin\w*mute|mute\w*plugin"
+        found = features.find(self.fl, rx, ("mixer", "plugins"))
+        put = [n for n in found if n.split(".")[1].lower().startswith(("set", "mute"))]
+        get = [n for n in found if n.split(".")[1].lower().startswith(("is", "get"))]
+        for p in put:
+            for g in get:
+                try:
+                    b.call(p, t, s, bool(on))
+                    if bool(b.call(g, t, s)) == bool(on):
+                        return {"muted": bool(on), "via": p}
+                except FLError:                             # other arguments; try the next pair
+                    continue
+        cache = self.fl.__dict__.setdefault("_mix_before_mute", {})
+        if on:
+            cache.setdefault((t, s), b.call("mixer.getPluginMixLevel", t, s))
+            self.mix(0)
+        else:
+            self.mix(cache.pop((t, s), 1.0))
+        return {"muted": bool(on), "via": "mix " + ("0" if on else "restored")}

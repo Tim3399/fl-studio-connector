@@ -119,6 +119,9 @@
   "fllink.arrange.Generator.mix": [
    "level"
   ],
+  "fllink.arrange.Generator.mute": [
+   "on="
+  ],
   "fllink.arrange.Generator.names": [],
   "fllink.arrange.Generator.params": [
    "search="
@@ -212,6 +215,12 @@
   "fllink.arrange.ProjectCommands.arrangement": [
    "file="
   ],
+  "fllink.arrange.ProjectCommands.automate": [
+   "fx",
+   "name",
+   "points",
+   "timeout="
+  ],
   "fllink.arrange.ProjectCommands.browser": null,
   "fllink.arrange.ProjectCommands.channel": [
    "ref"
@@ -291,6 +300,10 @@
    "timeout="
   ],
   "fllink.arrange.ProjectCommands.stop": [],
+  "fllink.arrange.ProjectCommands.swing": [
+   "percent=",
+   "timeout="
+  ],
   "fllink.arrange.ProjectCommands.tempo": [
    "bpm="
   ],
@@ -355,6 +368,26 @@
    "x",
    "rate",
    "target="
+  ],
+  "fllink.automation": null,
+  "fllink.automation.curve": [
+   "points",
+   "bar"
+  ],
+  "fllink.automation.param_at": [
+   "fl",
+   "fx",
+   "name",
+   "bar"
+  ],
+  "fllink.automation.record": [
+   "fl",
+   "fx",
+   "name",
+   "points",
+   "rate=",
+   "tolerance=",
+   "timeout="
   ],
   "fllink.bridge": null,
   "fllink.bridge.Bridge": null,
@@ -648,6 +681,19 @@
    "rate",
    "job"
   ],
+  "fllink.features": null,
+  "fllink.features.find": [
+   "fl",
+   "pattern",
+   "modules="
+  ],
+  "fllink.features.has": [
+   "fl",
+   "name"
+  ],
+  "fllink.features.names": [
+   "fl"
+  ],
   "fllink.fx": null,
   "fllink.fx.base": null,
   "fllink.fx.base.Effect": null,
@@ -657,6 +703,9 @@
   ],
   "fllink.fx.base.Effect.mix": [
    "level"
+  ],
+  "fllink.fx.base.Effect.mute": [
+   "on="
   ],
   "fllink.fx.base.Effect.names": [],
   "fllink.fx.base.Effect.params": [
@@ -690,6 +739,9 @@
   "fllink.fx.compressor.Compressor.mix": [
    "level"
   ],
+  "fllink.fx.compressor.Compressor.mute": [
+   "on="
+  ],
   "fllink.fx.compressor.Compressor.names": [],
   "fllink.fx.compressor.Compressor.params": [
    "search="
@@ -720,6 +772,9 @@
   ],
   "fllink.fx.gross_beat.GrossBeat.mix": [
    "level"
+  ],
+  "fllink.fx.gross_beat.GrossBeat.mute": [
+   "on="
   ],
   "fllink.fx.gross_beat.GrossBeat.names": [],
   "fllink.fx.gross_beat.GrossBeat.params": [
@@ -791,6 +846,9 @@
   ],
   "fllink.fx.limiter.Limiter.mix": [
    "level"
+  ],
+  "fllink.fx.limiter.Limiter.mute": [
+   "on="
   ],
   "fllink.fx.limiter.Limiter.names": [],
   "fllink.fx.limiter.Limiter.params": [
@@ -880,6 +938,9 @@
   "fllink.fx.parametric_eq2.ParametricEQ2.mix": [
    "level"
   ],
+  "fllink.fx.parametric_eq2.ParametricEQ2.mute": [
+   "on="
+  ],
   "fllink.fx.parametric_eq2.ParametricEQ2.names": [],
   "fllink.fx.parametric_eq2.ParametricEQ2.params": [
    "search="
@@ -909,6 +970,9 @@
   ],
   "fllink.fx.pitcher.Pitcher.mix": [
    "level"
+  ],
+  "fllink.fx.pitcher.Pitcher.mute": [
+   "on="
   ],
   "fllink.fx.pitcher.Pitcher.names": [],
   "fllink.fx.pitcher.Pitcher.notes": [
@@ -948,6 +1012,9 @@
   ],
   "fllink.fx.soundgoodizer.Soundgoodizer.mode": [
    "letter"
+  ],
+  "fllink.fx.soundgoodizer.Soundgoodizer.mute": [
+   "on="
   ],
   "fllink.fx.soundgoodizer.Soundgoodizer.names": [],
   "fllink.fx.soundgoodizer.Soundgoodizer.params": [
@@ -1301,6 +1368,12 @@
   "fllink.sdk.FL.arrangement": [
    "file="
   ],
+  "fllink.sdk.FL.automate": [
+   "fx",
+   "name",
+   "points",
+   "timeout="
+  ],
   "fllink.sdk.FL.browser": null,
   "fllink.sdk.FL.busy": [
    "reason",
@@ -1498,6 +1571,10 @@
    "rename=",
    "sort=",
    "groups="
+  ],
+  "fllink.sdk.FL.swing": [
+   "percent=",
+   "timeout="
   ],
   "fllink.sdk.FL.tap_window": [
    "open_on_job="

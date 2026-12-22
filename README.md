@@ -384,7 +384,18 @@ ch.volume(db=-6); ch.pan(-0.2); ch.pitch(20); ch.mute(); ch.solo(False)   # chan
 ch.set("Cutoff", "2 kHz"); ch.get("Cutoff"); ch.instrument().params("cut")  # the instrument's parameters
 fl.tempo(92)                                  # song tempo in BPM, read back
 fl.tempo_at(33); fl.tempo_changes({1: 120, 33: 128})   # tempo automation: read per bar; Tap asks for the points
+fl.swing(50)                                  # experimental: FL's own swing function if this FL has one, else Tap
+fl.automate(fl.track("Bass").fx[0], "Cutoff", {17: "200 Hz", 25: "8 kHz"})   # experimental curve, see below
 ```
+
+**Experimental, not yet tried in FL.** FL adds script functions with new versions, and the API stubs FLLink was
+written against (version 37) have no swing, no plug-in mute and no automation points. FLLink therefore asks FL at run
+time which functions it has (`link.api`), never guesses one, and keeps a write only if reading it back matches:
+`fl.swing(percent)` uses a get/set pair named "shuffle" or "swing", else FLLink Tap asks the user to turn the knob;
+`fx.mute()` uses a plug-in mute pair, else it sets the slot's mix to 0 and `fx.mute(False)` puts the mix back.
+`fl.automate(fx, name, points)` draws a curve: the user arms FL's recording for automation on an FLLink Tap card,
+FLLink plays the bars and moves the control along the points, the user disarms, and FLLink reads the control at
+every point to check what FL plays. Whether FL records a script's changes at all is the open question.
 
 Channel levels and instrument parameters are part of `fl.snapshot()`/`fl.restore()`. `ch.set` works like an effect's
 `set`: a raw value 0..1, or a text that FLLink finds by FL's own display of the parameter. If this FL cannot set the

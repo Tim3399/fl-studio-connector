@@ -713,6 +713,52 @@ class ProjectCommands:
                               what=f"setting the tempo to {bpm:g}")
         return round(b.call("mixer.getCurrentTempo") / 1000, 3)
 
+    def automate(self, fx, name: str, points: dict, timeout: float | None = None) -> dict:
+        """EXPERIMENTAL automation curve: the user arms FL's recording on an FLLink Tap card, FLLink plays and moves
+        control `name` of `fx` (an effect from t.fx, or ch.instrument()) through points={17: 0.2, 25: "8 kHz"},
+        then checks per point what FL plays. See fllink/automation.py for what is not yet tested in FL."""
+        from . import automation
+        return automation.record(self, fx, name, points, timeout=timeout)
+
+    def swing(self, percent: float | None = None, timeout: float | None = None) -> dict:
+        """Read or set the main swing (channel rack), 0..100 %. EXPERIMENTAL: the stubs FLLink was built against
+        have no swing function. FLLink looks for one in this FL (a get/set pair named with "shuffle" or "swing",
+        no channel argument), writes and reads back, and keeps a write only if the readback matches. If FL has no
+        such pair, FLLink Tap asks the user to turn the knob. {"swing", "via", "checked"[, "raw"]}."""
+        from . import features, tap
+        b = self.bridge
+        get = [n for n in features.find(self, r"^(get|is)\w*(shuffle|swing)") if "chan" not in n.lower()]
+        put = [n for n in features.find(self, r"^set\w*(shuffle|swing)") if "chan" not in n.lower()]
+        if percent is not None and not 0 <= percent <= 100:
+            raise ValueError("swing is 0..100 %")
+        for g in get:
+            try:
+                before = b.call(g)
+            except FLError:                                    # needs arguments: not the global swing
+                continue
+            if percent is None:
+                return {"swing": None, "raw": before, "via": g, "checked": True,
+                        "note": "FL's raw value; its scale is not known yet."}
+            for s in put:
+                for raw in (percent / 100, round(percent * 1.28), round(percent)):   # 0..1, 0..128, 0..100
+                    try:
+                        b.call(s, raw)
+                        got = b.call(g)
+                    except FLError:
+                        break
+                    if isinstance(got, (int, float)) and abs(got - raw) <= max(abs(raw) * 0.01, 0.002):
+                        return {"swing": percent, "raw": got, "via": s, "checked": True}
+                try:
+                    b.call(s, before)                              # nothing matched: as it was
+                except FLError:
+                    pass
+        if percent is None:
+            raise FLError("This FL offers no readable swing to scripts (no get...Shuffle/Swing function).")
+        tap.ask_until(self, f"Set the main swing in FL to {percent:g} %: the Swing knob at the top of the channel "
+                            "rack. Click Done when it is set.", lambda: None, timeout or self.ask_timeout,
+                      what=f"setting the swing to {percent:g} %", confirm="Done")
+        return {"swing": percent, "via": "user (FLLink Tap)", "checked": False}
+
     def tempo_at(self, bar: float) -> float:
         """The tempo FL plays at this bar, tempo automation included: FLLink moves the song position there while
         stopped, reads FL's tempo and puts the position back. [Live untested: whether FL applies the tempo
