@@ -651,6 +651,7 @@ class ProjectCommands:
     roll_reopen_wait = 0.5           # TR: hideWindow(3), ~0.5 s, showWindow(3) makes the piano roll take the selection
     edit_wait = 0.5                  # after each playlist edit key
     tempo_wait = 0.15                    # FL's tempo after a song-position change [live untested]
+    click_poll = 0.7                     # how often fl.arrange looks for the user's click
     ask_timeout = 300                    # how long FLLink Tap asks the user for a step FLLink cannot do itself
     run_last_script = staticmethod(hotkey.run_last_script)
 
@@ -839,6 +840,16 @@ class ProjectCommands:
         the pattern, shows the bar, FLLink Tap asks the user to click there, and FLLink checks the saved file."""
         from .sections import place_pattern
         return place_pattern(self, pattern, bar, track, timeout)
+
+    def arrange(self, plan: dict, dry: bool = False, timeout: float | None = None) -> dict:
+        """Put a whole song on the playlist: plan = {track: {pattern: bars}}, e.g. {"Drums": {"Drums Verse": [1, 9, 17],
+        "Fill": 16}, "Bass": {"Bass Verse": [1, 9]}}. Tracks by name (created if missing) or number; audio and
+        automation clips by their channel's name. FLLink Tap asks for at most about one click per pattern and track,
+        all on one card; FLLink copies the rest with FL's keys and checks the saved file. Clips already there count,
+        others stay ("not_in_plan"), so running it again continues. dry=True only shows clicks and copies.
+        {"ok", "clips", "already", "clicks", "copies", "reused", "not_in_plan", "problems"}. [Live untested.]"""
+        from .songplan import arrange
+        return arrange(self, plan, dry, timeout)
 
     def ensure_automation(self, name: str, what: str, timeout: float | None = None) -> dict:
         """The automation clip `name` for `what` ("the Cutoff knob of 'Bass'"): FLLink Tap asks the user to create it

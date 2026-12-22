@@ -212,6 +212,11 @@
    "on="
   ],
   "fllink.arrange.ProjectCommands": null,
+  "fllink.arrange.ProjectCommands.arrange": [
+   "plan",
+   "dry=",
+   "timeout="
+  ],
   "fllink.arrange.ProjectCommands.arrangement": [
    "file="
   ],
@@ -1433,6 +1438,11 @@
   "fllink.sdk.FL.add_project_root": [
    "folder"
   ],
+  "fllink.sdk.FL.arrange": [
+   "plan",
+   "dry=",
+   "timeout="
+  ],
   "fllink.sdk.FL.arrangement": [
    "file="
   ],
@@ -1848,6 +1858,7 @@
    "text"
   ],
   "fllink.sections": null,
+  "fllink.sections.NotAsExpected": null,
   "fllink.sections.copy": [
    "fl",
    "bars",
@@ -1878,6 +1889,11 @@
    "bar",
    "track",
    "timeout="
+  ],
+  "fllink.sections.scroll_to": [
+   "fl",
+   "bar",
+   "track="
   ],
   "fllink.sibilance": null,
   "fllink.sibilance.band": [
@@ -2068,6 +2084,25 @@
    "name"
   ],
   "fllink.skills.style.theme": [],
+  "fllink.songplan": null,
+  "fllink.songplan.Click": null,
+  "fllink.songplan.Clip": null,
+  "fllink.songplan.Copy": null,
+  "fllink.songplan.arrange": [
+   "fl",
+   "plan",
+   "dry=",
+   "timeout="
+  ],
+  "fllink.songplan.cover": [
+   "state",
+   "todo"
+  ],
+  "fllink.songplan.make_plan": [
+   "state",
+   "todo",
+   "lengths"
+  ],
   "fllink.style": null,
   "fllink.style.StyleCommands": null,
   "fllink.style.StyleCommands.move_mixer_keys": [

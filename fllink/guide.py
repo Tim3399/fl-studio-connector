@@ -146,8 +146,12 @@ fl.ensure_playlist_track("Drums", "#ff3b30")   the playlist track: existing, els
 fl.duplicate_bars((17, 25)); fl.copy_bars((1, 9), to=33); fl.delete_bars((41, 45))
                                                every track's clips that start in the range; FL's own keys (FL in
                                                front), checked in the saved file, undone if FL did something else
+fl.arrange({"Drums": {"Drums Verse": [1, 9, 17], "Fill": 16}, "Bass": {"Bass Verse": [1, 9]}})
+                                               THE way to build a song: {track: {pattern: bars}} in one call. FLLink
+                                               asks for about one click per pattern and track on one card, copies the
+                                               rest, checks it; run again to continue. dry=True shows clicks + copies
 fl.place_pattern("Drums Verse", 17, "Drums")   one pattern at a bar on a track: FLLink Tap asks the user to click
-                                               there and FLLink checks it. Prefer copy_bars for whole sections.
+                                               there and FLLink checks it. Several clips: fl.arrange
 fl.ensure_automation("Bass Cutoff", "the Cutoff knob of 'Bass'")   FLLink Tap asks the user to create it, FLLink
                                                names it and checks it is on the playlist; its curve is drawn by hand
 fl.marker(17, "Drop"); fl.markers()            add a marker once (checked in the saved file); list them
@@ -219,8 +223,8 @@ How to work
    fl.listen(..., solo="Vocals", hear=False) clip; no chords or mixes). fl.newtone("Lead Vox", key="A minor") corrects
    an audio clip in NewTone: the user does the clicks FLLink Tap shows, FLLink measures the result and mutes the original.
 6. Channels, samples and presets: fl.ensure_channel("Bass", "3x Osc") and ch.load("Pluck.fst") (FL's browser,
-   checked). Arrange with fl.copy_bars/duplicate_bars (whole sections, checked) and fl.place_pattern (asks the
-   user via FLLink Tap); check with fl.check_arrangement().
+   checked). Arrange with ONE fl.arrange(plan) for all clips (fewest clicks for the user), change sections later
+   with fl.copy_bars/duplicate_bars; check with fl.check_arrangement().
    Do not write notes or rename anything unless the task asks for it. p.write returns the earlier notes.
    Reuse patterns: one pattern per distinct idea, placed again where it repeats; never a copy with the same notes.
 7. Put reverb and delay on their own send tracks (dry=0, wet=100). Stereo widening by delay or phase harms mono:

@@ -4,7 +4,9 @@ FL's API can set the playlist's time selection but cannot place, copy or delete 
 selected time range of every track: Ctrl+B duplicates it to the right, Ctrl+C / Ctrl+V copy it, Delete removes it.
 FLLink saves the project before and after and compares the playlist in the saved file with what the step should
 give (FL's API cannot read clips). Anything else that changed is undone with FL's undo and reported.
-[Live untested: Ctrl+B / Ctrl+V / Delete on a time selection, where FL pastes, undo of these steps.]
+FL's manual (The Playlist): a paste lands at the bar at the LEFT EDGE of the visible playlist, so FLLink scrolls there
+first; if the clips land some whole bars off, it undoes the paste, corrects the scroll position and pastes again.
+[Live untested: Ctrl+B / Ctrl+V / Delete on a time selection, ui.scrollWindow, undo of these steps.]
 """
 from __future__ import annotations
 
@@ -15,6 +17,14 @@ from .bridge import FLError
 from .platforms import current as platform
 
 PLAYLIST = 2                                   # ui window number of the playlist
+
+
+class NotAsExpected(FLError):
+    """FL's playlist holds something else than the step should give. undone: FLLink took the step back."""
+
+    def __init__(self, text: str, undone: bool, shift: float | None = None):
+        super().__init__(text)
+        self.undone, self.shift = undone, shift
 
 
 def _key(c: dict) -> tuple:
@@ -31,6 +41,40 @@ def _inside(c: dict, first: float, last: float) -> bool:
     return first - 1e-6 <= c["bar"] < last - 1e-6
 
 
+def scroll_to(fl, bar: float, track: int | None = None) -> None:
+    """Scroll the playlist so that `bar` is at its left edge (and `track` in view)."""
+    if fl.info()["script"] < 8:
+        raise FLError("FLLink's script in FL is too old to scroll the playlist. Run `fllink install` and restart FL. "
+                      "Nothing was changed by this step.")
+    ops = [("ui.scrollWindow", [PLAYLIST, int(bar), 1])]
+    if track is not None:
+        ops.append(("ui.scrollWindow", [PLAYLIST, int(track), 0]))
+    fl.bridge.batch(ops)
+
+
+def _press(fl, key: str) -> None:
+    """One of FL's edit keys in the playlist. If FL is not in front, FLLink Tap asks for one click into FL."""
+    if platform.press_edit(key):
+        return
+    from . import tap
+
+    def again():
+        fl.bridge.call("ui.setFocused", PLAYLIST)
+        return platform.press_edit(key)
+    tap.ask_until(fl, "Click once on FL's title bar: FL must be in front so that FLLink can press its playlist keys. "
+                      f"{platform.KEYSTROKE_HINT}".strip(), again, fl.ask_timeout, what="bringing FL to the front")
+
+
+def _landed(before: Counter, after: Counter, want: Counter) -> float | None:
+    """How many bars off the new clips are, if exactly the wanted ones arrived with one common shift."""
+    new, asked = sorted((after - before).elements(), key=repr), sorted((want - before).elements(), key=repr)
+    if before - after or not new or len(new) != len(asked):
+        return None
+    off = min(k[1] for k in new) - min(k[1] for k in asked)
+    moved = Counter((k[0], round(k[1] + off, 2), *k[2:]) for k in asked)
+    return off if moved == Counter((k[0], round(k[1], 2), *k[2:]) for k in new) else None
+
+
 def _edit(fl, what: str, first: float, last: float, keys: list[str], expect, at: float | None = None) -> dict:
     if not 1 <= first < last:
         raise ValueError("bars=(first, last) with 1 <= first < last; last is the first bar NOT included")
@@ -42,11 +86,10 @@ def _edit(fl, what: str, first: float, last: float, keys: list[str], expect, at:
                  ("arrangement.selectionSet", [fl._ticks(first), fl._ticks(last), False, True, False])])
         for k in keys:
             if k == "goto":
-                b.batch([("transport.setSongPos", [fl._ticks(at), 2]), ("arrangement.selectionClear", []),
-                         ("arrangement.selectionSet", [fl._ticks(at), fl._ticks(at + last - first), False, True,
-                                                       False])])
-            elif not platform.press_edit(k):
-                raise FLError(f"FL did not take the key for {k!r}: FL must be in front. Nothing was changed.")
+                b.batch([("transport.setSongPos", [fl._ticks(at), 2]), ("arrangement.selectionClear", [])])
+                scroll_to(fl, at + getattr(fl, "_paste_shift", 0))
+            else:
+                _press(fl, k)
             time.sleep(fl.edit_wait)
         b.call("arrangement.selectionClear")
         after = _clips(fl)
@@ -58,11 +101,11 @@ def _edit(fl, what: str, first: float, last: float, keys: list[str], expect, at:
         time.sleep(fl.edit_wait)
         back = _clips(fl)
         undone = Counter(map(_key, back)) == Counter(map(_key, before))
-        raise FLError(f"{what}: FL's playlist did not change as expected (unexpected: {sorted(got - should)[:6]}, "
+        raise NotAsExpected(f"{what}: FL's playlist did not change as expected (unexpected: {sorted(got - should)[:6]}, "
                       f"missing: {sorted(should - got)[:6]}; key: track, bar, bars, pattern, channel). "
                       + ("FLLink undid the step; the playlist is as before." if undone else
                          "FLLink's undo did not bring the playlist back: check it, FL's undo history (Ctrl+Z) has the "
-                         "step."))
+                         "step."), undone, _landed(Counter(map(_key, before)), got, should))
 
 
 def duplicate(fl, bars: tuple[float, float]) -> dict:
@@ -77,15 +120,28 @@ def duplicate(fl, bars: tuple[float, float]) -> dict:
 
 def copy(fl, bars: tuple[float, float], to: float) -> dict:
     """Copy the clips that start in bars (first, last) on every track so that `first` lands on bar `to`
-    (Ctrl+C, then Ctrl+V at `to`). Clips already at the target stay."""
+    (Ctrl+C, scroll to `to`, Ctrl+V). Clips already at the target stay."""
     first, last = bars
     if to < 1:
         raise ValueError("to is a bar number >= 1")
 
     def expect(before):
         return before + [{**c, "bar": c["bar"] - first + to} for c in before if _inside(c, first, last)]
-    return _edit(fl, f"Copying bars {first:g}-{last:g} to bar {to:g}", first, last, ["copy", "goto", "paste"], expect,
-                 at=to)
+    def paste():
+        return _edit(fl, f"Copying bars {first:g}-{last:g} to bar {to:g}", first, last, ["copy", "goto", "paste"],
+                     expect, at=to)
+    old = getattr(fl, "_paste_shift", 0)
+    try:
+        return paste()
+    except NotAsExpected as e:
+        if not e.undone or e.shift is None or abs(e.shift - round(e.shift)) > 1e-3 or old - round(e.shift) + to < 0:
+            raise
+        fl._paste_shift = old - round(e.shift)            # FL counts bars differently than assumed: learned once
+        try:
+            return paste()
+        except FLError:
+            fl._paste_shift = old
+            raise
 
 
 def delete(fl, bars: tuple[float, float]) -> dict:

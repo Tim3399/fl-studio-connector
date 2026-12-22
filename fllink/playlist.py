@@ -46,7 +46,8 @@ def _source(fl, file) -> tuple[Path, dict]:
 
 def arrangement(fl, file=None) -> dict:
     """{"source", "beats_per_bar", "time_signature", "markers": [{"bar", "name"}], "clips": [{"track", "track_name", "bar", "bars", "pattern", "name", "channels"}]}
-    from the saved file, sorted by bar and track. Channel and audio clips have "channel" instead of "pattern".
+    from the saved file, sorted by bar and track. Channel and audio clips have "channel" instead of "pattern";
+    "cut_bars" is there when the clip's beginning is cut off.
     Track names are live (FL's API), the rest is the saved file."""
     file, src = _source(fl, file)
     song = score.read_flp(file)
@@ -62,6 +63,9 @@ def arrangement(fl, file=None) -> dict:
     for c in song.clips:
         row = {"track": c["track"], "track_name": track_names.get(c["track"], f"Track {c['track']}"),
                "bar": round(c["start"] / per_bar + 1, 4), "bars": round(c["length"] / per_bar, 4)}
+        cut = c["cut"] if c["cut"] is not None else (c["cut_beats"] or 0) * song.ppq
+        if cut:
+            row["cut_bars"] = round(cut / per_bar, 4)
         if c["pattern"] is not None:
             p = song.patterns.get(c["pattern"], {"name": f"Pattern {c['pattern']}", "notes": []})
             chans = sorted({n[1] for n in p["notes"]})

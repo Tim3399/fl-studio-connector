@@ -48,7 +48,8 @@ and 26.1. Notes, clips and channel names matched. Only three of them contain not
 | Log per project of what the AI changed | `changelog.py`, `fllink log` |
 | Public project: all documentation in English, MIT licence | this file, `README.md`, `LICENSE` |
 
-Open against the requirements: placing pattern clips in the playlist is not possible (section 7). An inaudible audio
+Open against the requirements: placing pattern clips in the playlist needs the user's click, about one per pattern and
+track (`fl.arrange`, not tested live). An inaudible audio
 watermark was discussed as a later idea; nothing is built.
 
 ## 3. Environment
@@ -87,6 +88,8 @@ tap.py ◄── ~/FLLink/tap/take*.f32 ◄── FLLink Tap (VST3 in FL's mixer
 | `fllink/changelog.py` | Per-project log of every change made through the bridge |
 | `fllink/effects.py` | Effect commands in real units, table `SPECS` |
 | `fllink/arrange.py`, `hotkey.py` | Names, colours, patterns, notes, markers; shortcuts for the piano-roll script and moving mixer tracks |
+| `fllink/playlist.py`, `sections.py` | The arrangement read from the saved file; playlist ranges copied, duplicated and deleted with FL's keys, checked and undone |
+| `fllink/songplan.py` | `fl.arrange(plan)`: `make_plan` (pure) finds the fewest clicks and the copies that fill the plan; the rest runs it |
 | `fllink/style.py` | Only keeps the old import path valid; the code is in `fllink/skills/style.py` |
 | `fllink/audio.py`, `meters.py` | LUFS, true peak, bands, overlaps; FL's meters |
 | `fllink/score.py` | Reads `.flp` and `.mid`, never writes |
@@ -157,6 +160,10 @@ commit `49266ad`). Section 6a lists what we checked ourselves.
   `<FL>/Data/System` into the next free slot. Instruments cannot be loaded this way.
 - Up to 26.1 there are 10 slots per track, from 26.2 up to 25 (`mixer.getSlotCount`).
 - There is no live access to playlist clips.
+- Playlist keys ([FL manual](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm)):
+  Ctrl+V pastes at the bar at the left edge of the VISIBLE playlist, not at the song position; with nothing selected,
+  Ctrl+B and Delete act on ALL clips; a time selection also takes clips that only reach into it. So FLLink scrolls
+  (`ui.scrollWindow(2, bar, 1)`) before a paste, copies only ranges that cut no clip, and checks every step.
 - Command-line rendering only works with FL closed and without split tracks.
 - Meters are read every 0.15 s with one call for all tracks, as in fl-studio-agent. Do not poll faster.
 

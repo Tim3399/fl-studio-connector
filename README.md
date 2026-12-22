@@ -386,6 +386,8 @@ Arranging, with what FL offers:
 fl.ensure_playlist_track("Drums", "#ff3b30")          # existing, else the next free track, named and coloured
 fl.duplicate_bars((17, 25))                           # every track's clips in bars 17-24, again from bar 25
 fl.copy_bars((1, 9), to=33); fl.delete_bars((41, 45))
+fl.arrange({"Drums": {"Drums Verse": [1, 9, 17], "Fill": 16},      # the whole song: {track: {pattern: bars}}
+            "Bass": {"Bass Verse": [1, 9, 17]}})                   # dry=True only shows clicks and copies
 fl.place_pattern("Drums Verse", 17, "Drums")          # FLLink Tap asks the user to click there; FLLink checks
 fl.ensure_automation("Bass Cutoff", "the Cutoff knob of 'Bass'")   # FLLink Tap asks; FLLink names and checks it
 ```
@@ -395,7 +397,16 @@ on a time selection (Ctrl+B, Ctrl+C/V, Delete; FL must be in front): FLLink save
 playlist in the saved file with what the step should give, and undoes it with FL's undo if anything else changed.
 A single pattern at a given place, and a new automation clip, need a click: FLLink prepares FL (pattern selected, bar
 marked), FLLink Tap asks the user, and FLLink checks the result by itself. These steps save the project.
-Not yet tested live: the keys on a time selection, where FL pastes, and whether FL puts a new automation clip on the
+
+`fl.arrange` needs about one click per pattern and playlist track, however often the pattern plays: FLLink works out which
+bar ranges can be copied to fill the plan, asks for the remaining clicks on one card, one after the other, and copies the
+rest. A clip that never stands alone in its bars is clicked once after the song's end, copied from there and removed. A
+click in the wrong place is taken back and asked again. Clips that are already there count, clips outside the plan stay
+and are listed, and running the same plan again continues an interrupted one. Patterns with exactly the same notes and
+automation are placed as one pattern (`reused`). If FL does not take the copy keys as expected, FLLink undoes that step
+and asks for the remaining clicks instead.
+
+Not yet tested live: `fl.arrange`, the keys on a time selection, scrolling to the bar where FL pastes, and whether FL puts a new automation clip on the
 playlist by itself.
 
 FL's script API cannot read playlist clips, so these read the saved project file and say so in `source` (file, time

@@ -141,6 +141,7 @@ class Fake:
         self.cvol, self.cpan, self.cpitch, self.ch_muted, self.ch_solo, self.tempo = {}, {}, {}, set(), set(), 120000
         self.pl_clips = None         # playlist clips (start, pattern, length, track) in ticks, saved into the .flp
         self.flp_patterns, self.pl_undo, self.clipboard, self.saves = None, [], [], 0
+        self.view, self.view_off = 1, 0    # bar at the playlist's left edge, where Ctrl+V lands; off: FL counts differently
         self.markers = []            # (tick, name, None) saved into the .flp
         self.sep, self.polarity = {}, set()
         self.samples = {}            # channel -> path of its audio file, saved into the .flp
@@ -265,6 +266,7 @@ class Fake:
             showWindow=lambda w: (f.log.append(("show", w)), w == 3 and w not in f.visible and setattr(f, "roll", f.selected),
                                   f.visible.add(w)),
             hideWindow=lambda w: (f.log.append(("hide", w)), f.visible.discard(w)), getVisible=lambda w: w in f.visible,
+            scrollWindow=lambda w, v, d=0: (f.log.append(("scroll", w, v, d)), w == 2 and d and setattr(f, "view", v)),
             navigateBrowser=browse, navigateBrowserTabs=tabs,
             getFocusedNodeCaption=lambda: f.node()[0], getFocusedNodeFileType=lambda: f.node()[1],
             enter=enter)
@@ -425,7 +427,7 @@ class Fake:
         if action == "duplicate":
             self.pl_clips += [(c[0] + e - s, *c[1:]) for c in inside]
         elif action == "paste":
-            self.pl_clips += [(c[0] + self.pos, *c[1:]) for c in self.clipboard]
+            self.pl_clips += [(c[0] + (self.view + self.view_off - 1) * 384, *c[1:]) for c in self.clipboard]
         elif action == "delete":
             self.pl_clips = [c for c in self.pl_clips if c not in inside]
         return True

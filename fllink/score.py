@@ -98,7 +98,10 @@ def read_flp(path: str | Path) -> Song:
             channel["mixer"] = int.from_bytes(raw, "little", signed=True)
         elif key == 193 and pattern is not None:
             pattern["name"] = text(raw)
+        elif key == 223 and pattern is not None:                  # pyflp PatternID.Controllers: recorded automation
+            pattern["events"] = raw
         elif key == 224 and pattern is not None and len(raw) % 24 == 0:
+            pattern["raw"] = raw                                  # every note property, to compare whole patterns
             for p in range(0, len(raw), 24):
                 tick, flags, ch, length, pitch = struct.unpack_from("<IHHIH", raw, p)
                 pattern["notes"].append((tick, ch, length, pitch, round(raw[p + 21] / 128, 2), bool(flags & 0x8000)))
