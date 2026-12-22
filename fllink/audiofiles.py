@@ -22,7 +22,7 @@ def import_folder() -> Path:
 
 def copy_in(file, name: str | None = None) -> dict:
     """Copy a sound file into the import folder (never overwrites: a number is added). {"file", "item"}."""
-    src = Path(file)
+    src = Path(file).expanduser()
     if not src.is_file():
         raise ValueError(f"{src} does not exist")
     with sf.SoundFile(str(src)):                              # a readable sound file, nothing else
@@ -41,6 +41,9 @@ def process(file, out=None, trim: tuple[float, float] | None = None, fade_in: fl
             reverse: bool = False, gain_db: float = 0, normalize_db: float | None = None) -> dict:
     """A new file: trim=(start s, end s), fades in seconds (equal-power), reverse, gain, then peak-normalize to
     normalize_db dBFS. The source stays. {"file", "seconds", "peak_db"}."""
+    file = Path(file).expanduser()
+    if out is not None and (out := Path(out).expanduser()).exists():
+        raise FileExistsError(f"{out} exists. FLLink never writes over a sound file; choose another name.")
     x, rate = sf.read(str(file), always_2d=True)
     if trim:
         a, b = trim

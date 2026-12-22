@@ -34,3 +34,16 @@ def test_import_audio_copies_and_loads(fake, tmp_path, monkeypatch):  # noqa: F8
     (tmp_path / "notes.txt").write_text("x")
     with pytest.raises(sf.LibsndfileError):
         fake.fl.import_audio(tmp_path / "notes.txt")
+
+
+def test_process_never_writes_over_a_file(tmp_path):
+    import numpy as np
+    import pytest
+    import soundfile as sf
+    from fllink.audiofiles import process
+    own = tmp_path / "take.wav"
+    sf.write(own, np.ones(4800) * 0.1, 48000)
+    before = own.read_bytes()
+    with pytest.raises(FileExistsError):
+        process(own, out=own, reverse=True)
+    assert own.read_bytes() == before
