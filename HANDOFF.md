@@ -208,6 +208,8 @@ Codex / ChatGPT desktop (checked 19 Dec 2026, codex-cli 0.146.0 on macOS):
   (`Settings\Browser\Recent files.scr`), so projects outside `FL Studio\Projects` are found.
 - `fllink check` while FL is still loading a project lands in a state FL discards; run it after loading finishes.
 - `ilmcp` is missing for controller scripts here as well (`place: false`).
+- FL reports no parameters for Soundgoodizer. `fx/soundgoodizer.py` therefore writes mode and amount into a copy of
+  FL's preset file (`.fst`, event 213: version 3, mode 0..3, amount 0..1000) and loads that. Not live-tested.
 
 ## 7. Next steps
 

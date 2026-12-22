@@ -211,6 +211,7 @@ t.waveshaper(pre=60, wet=30)
 t.distructor(preset="...")
 t.overdrive(drive=20, output=80)
 t.limiter(ceiling=-1); t.soft_clipper(threshold=-3)
+t.soundgoodizer(mode="B", amount=40)          # mode A to D, amount 0..100; see Limits
 fl.sidechain("Kick", "Bass", bars=(17, 21))   # silent route + limiter compressor; Tap asks for the SC input; measured
 ```
 
@@ -454,6 +455,10 @@ log follows the project across renames and machines. Without a tap the id is the
 - Patterns: FL 26.1 keeps at most 32 bars per pattern (asked for 124, it kept 32). `length()` reads back what FL kept
   and warns; split longer parts into several patterns.
 - Scripts cannot start a piano-roll script or an export; the user does that once, asked by FLLink Tap.
+- Soundgoodizer gives scripts no parameters (seen in FL 26.1.6). `t.soundgoodizer` loads it from a preset file FLLink
+  writes with the wanted mode and amount (not live-tested yet). Every new setting takes another slot and puts the old
+  instance to mix 0; if that would change the order of the effects or no slot is free, FLLink Tap asks the user to set
+  it. The setting cannot be read back.
 - The WaveShaper's curve and Distructor's modules can only be set through presets.
 - `restore` also brings back names and colours, but not notes and not markers.
 - The SIDECHAIN input of Fruity Limiter is chosen in its window: `fl.sidechain` asks the user in FLLink Tap and

@@ -242,6 +242,13 @@ class EffectCommands:
             apply(fx, SPECS["delay"], {"time": time})
         return fx
 
+    def soundgoodizer(self, mode: str | None = None, amount: float | None = None, mix: float | None = None,
+                      new: bool = False):
+        """Soundgoodizer: mode 'A', 'B', 'C' or 'D', amount 0..100. A changed setting loads a new instance and puts
+        the old one to mix 0, because FL gives scripts no parameters of this plug-in (fllink/fx/soundgoodizer.py)."""
+        from .fx.soundgoodizer import on_track
+        return on_track(self, mode, amount, mix, new)
+
     def stereo_shaper(self, cross: float | None = None, **values):
         if cross is not None:
             values.setdefault("right_to_left", cross)
