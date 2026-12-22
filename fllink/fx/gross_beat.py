@@ -93,7 +93,7 @@ class GrossBeat(Effect):
         if name is None:
             return None
         i = self._index(name)
-        before, xs = self._read(i), [k / (SLOTS - 1) for k in range(SLOTS)]
+        before, xs = self._raw(i), [k / (SLOTS - 1) for k in range(SLOTS)]
         done = False
         try:
             for fast in (True, False):                        # False: plug-ins that show a value one callback later
@@ -108,7 +108,7 @@ class GrossBeat(Effect):
             return None
         finally:
             if not done:
-                self._write(i, before["value"])
+                self._write(i, before)
 
     def _ask(self, wanted: dict[str, int], timeout: float | None) -> None:
         from .. import tap

@@ -80,6 +80,26 @@ class Effect:
         _, name, value, display = self.fl.bridge.call("link.param", i, self.track.index, self.slot)
         return {"name": name, "value": round(value, 4), "display": display}
 
+    def _raw(self, i: int) -> float:
+        """The value as FL gives it, for putting it back later (_read rounds)."""
+        return self.fl.bridge.call("link.param", i, self.track.index, self.slot)[2]
+
+    def _state(self) -> dict:
+        """Mix and every parameter, unrounded, for _put_back()."""
+        rows, start, total = [], 0, 1
+        while start < total:
+            page = self.fl.bridge.call("link.params", self.track.index, self.slot, start, 300)
+            rows, start, total = rows + page["params"], start + 300, page["total"]
+        return {"mix": self.fl.bridge.call("mixer.getPluginMixLevel", self.track.index, self.slot),
+                "params": [(r[0], r[2]) for r in rows]}
+
+    def _put_back(self, state: dict) -> None:
+        now, t, s = dict(self._state()["params"]), self.track.index, self.slot
+        ops = [("plugins.setParamValue", [v, i, t, s, 0, False]) for i, v in state["params"] if now.get(i) != v]
+        ops.append(("mixer.setPluginMixLevel", [t, s, state["mix"]]))
+        for n in range(0, len(ops), 100):
+            self.fl.bridge.batch(ops[n: n + 100])
+
     def _write(self, i: int, value: float) -> dict:
         self.fl.bridge.call("plugins.setParamValue", float(value), i, self.track.index, self.slot, 0, False)
         return self._read(i)
@@ -95,7 +115,7 @@ class Effect:
             if not 0 <= value <= 1:
                 raise ValueError(f"Raw values are between 0 and 1. Real units as text: set({name!r}, '{value} dB')")
             return self._write(i, value)
-        before = self._read(i)
+        before = self._raw(i)
         try:
             if not self._lags:
                 try:
@@ -103,8 +123,8 @@ class Effect:
                 except _DisplayLags:
                     self._lags = True
             return self._search(i, value, fast=False)
-        except Exception:
-            self._write(i, before["value"])
+        except BaseException:                                  # Ctrl+C too: never leave a probe value behind
+            self._write(i, before)
             raise
 
     def _probe(self, i: int, values: list[float], fast: bool) -> list[str]:

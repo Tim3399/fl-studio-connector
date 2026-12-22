@@ -248,9 +248,9 @@ def behind(rows: list[dict], track: int, slot: int) -> list[tuple[int, int, floa
 def _mixes(fl, was: list[tuple[int, int, float]]):
     """These slots at mix 0, then back to what they were, checked."""
     b = fl.bridge
-    if was:
-        b.batch([("mixer.setPluginMixLevel", [t, s, 0.0]) for t, s, _ in was])
     try:
+        if was:
+            b.batch([("mixer.setPluginMixLevel", [t, s, 0.0]) for t, s, _ in was])
         yield
     finally:
         if was:
@@ -264,14 +264,20 @@ def _mixes(fl, was: list[tuple[int, int, float]]):
 @contextmanager
 def _switched(fx, off: dict):
     """The effect's parameters in `off` set, then back to their raw values."""
-    was = {n: fx.get(n)["value"] for n in off}
+    was = {n: fx._raw(fx._index(n)) for n in off}
     try:
         for n, v in off.items():
             fx.set(n, v)
         yield
     finally:
-        for n, v in was.items():
-            fx.set(n, v)
+        failed = []
+        for n, v in was.items():                                   # one failure must not keep the others from it
+            try:
+                fx.set(n, v)
+            except (FLError, ValueError) as e:
+                failed.append(f"{n} = {v:g}: {e}")
+        if failed:
+            raise FLError(f"FL did not take these parameters of {fx.plugin} back: {failed}")
 
 
 def measure(fl, track, slot: int | None = None, bars="full", bands=None, file=None, off: dict | str | None = None,

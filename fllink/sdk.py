@@ -378,10 +378,10 @@ class FL(ProjectCommands, SkillCommands):
             b.call("transport.setSongPos", start - pre_ticks, 2)
             if update:
                 update(f"Recording: {_where(bars)}" + (f", track {solo} solo" if solo else ""), pre + seconds + tail + 0.4)
-            if solo:
-                b.call("mixer.soloTrack", solo, 1, 3)
             from .tap import Interrupted
             try:
+                if solo:
+                    b.call("mixer.soloTrack", solo, 1, 3)
                 for attempt in range(1, TAKES + 1):
                     try:
                         if inputs:
@@ -686,11 +686,11 @@ class FL(ProjectCommands, SkillCommands):
             master = next((r for r in rows if r["index"] == 0), {"fx": []})
             dry = [f for f in master.get("fx", []) if f["plugin"] != NAME and (f.get("mix") or 0) > 0] if own else []
             bypass = i["master_fx"] and not own
-            if bypass:
-                self.bridge.call("mixer.enableTrackSlots", 0, False)
-            if dry:
-                self.bridge.batch([("mixer.setPluginMixLevel", [0, f["slot"], 0.0]) for f in dry])
             try:
+                if bypass:
+                    self.bridge.call("mixer.enableTrackSlots", 0, False)
+                if dry:
+                    self.bridge.batch([("mixer.setPluginMixLevel", [0, f["slot"], 0.0]) for f in dry])
                 for index, label in parts:
                     time.sleep(self.pause)                    # let the previous track's reverb die away
                     stems[label] = record(index, offset)[0]
@@ -984,30 +984,61 @@ class FL(ProjectCommands, SkillCommands):
 
     def _channel_state(self) -> list[dict]:
         """Volume, pan, pitch, mute and the instrument's parameters of every channel (global index)."""
+        from .arrange import param_numbers
         b = self.bridge
         n = b.call("channels.channelCount", True)
         rows = []
         for c in range(n):
-            vol, pan, pitch, muted, count = b.batch([
+            vol, pan, pitch, muted, name, has = b.batch([
                 ("channels.getChannelVolume", [c, False, True]), ("channels.getChannelPan", [c, True]),
                 ("channels.getChannelPitch", [c, 1, True]), ("channels.isChannelMuted", [c, True]),
-                ("plugins.getParamCount", [c, -1, True])])
-            values = b.batch([("plugins.getParamValue", [i, c, -1, True]) for i in range(count or 0)]) if count else []
-            rows.append({"index": c, "volume": vol, "pan": pan, "pitch": pitch, "muted": bool(muted),
-                         "params": list(enumerate(values))})
+                ("channels.getChannelName", [c, True]), ("plugins.isValid", [c, -1, True])])
+            numbers, values = param_numbers(b, c), []
+            for at in range(0, len(numbers), 300):
+                values += b.batch([("plugins.getParamValue", [i, c, -1, True]) for i in numbers[at: at + 300]])
+            rows.append({"index": c, "volume": vol, "pan": pan, "pitch": pitch, "muted": bool(muted), "name": name,
+                         "plugin": b.call("plugins.getPluginName", c, -1, False, True) if has else None,
+                         "params": list(zip(numbers, values))})
         return rows
+
+    @staticmethod
+    def _same_channels(snap: dict, current: dict) -> tuple[dict[int, int], list[str]]:
+        """({channel number in the snapshot: number now}, what cannot be matched). Channels added or moved since shift
+        the numbers; settings must never land on another instrument."""
+        def rows(s):
+            plugin = {c["index"]: c.get("plugin", "?") for c in s.get("channels", [])}
+            return {i: (n, plugin.get(i, "?")) for i, n, _ in s["labels"]["channels"]}
+        old, now = rows(snap), rows(current)
+        kinds = [(old[i][1], now[i][1]) for i in old if i in now]
+        if len(old) == len(now) and all(a == b or "?" in (a, b) for a, b in kinds):
+            return {i: i for i in old}, []                     # at most renamed
+        if all(now.get(i) == row for i, row in old.items()):
+            return {i: i for i in old}, []                     # new ones at the end only
+        found, lost = {}, []
+        for i, row in old.items():
+            hits = [k for k, r in now.items() if r[0] == row[0] and (r[1] == row[1] or "?" in (r[1], row[1]))]
+            if len(hits) == 1 and [r[0] for r in old.values()].count(row[0]) == 1:
+                found[i] = hits[0]
+            else:
+                lost.append(f"Channel {i} {row[0]!r}: the channel rack changed since, FLLink cannot tell it apart")
+        return found, lost
 
     def restore(self, snap: dict | str | Path) -> dict:
         """Set everything back. Plugins added since are bypassed, because scripts cannot remove them."""
         if not isinstance(snap, dict):
             p = Path(snap) if str(snap).endswith(".json") else paths.session_dir() / f"{snap}.json"
             snap = json.loads(p.read_text(encoding="utf-8"))
-        current = self.snapshot("_vor_restore")
+        current = self.snapshot("_before_restore")
         now = {r["index"]: r for r in current["tracks"]}
-        ops, skipped = [], []
+        ops: list = []
+        moved, skipped = self._same_channels(snap, current)
         for key, what in (("channels", "Channel"), ("patterns", "Pattern"), ("playlist", "Track")):
             have, flags = {i: (n, c) for i, n, c in current["labels"][key]}, [True] * (key == "channels")
             for i, n, c in snap["labels"][key]:
+                if key == "channels":
+                    if i not in moved:
+                        continue
+                    i = moved[i]
                 if i in have and have[i][0] != n:
                     ops.append((f"{key}.set{what}Name", [i, n, *flags]))
                 if i in have and have[i][1] != c:
@@ -1046,10 +1077,10 @@ class FL(ProjectCommands, SkillCommands):
             ops += routes + ([("mixer.afterRoutingChanged", [])] if routes else [])
         chans = {r["index"]: r for r in current.get("channels", [])}
         for old in snap.get("channels", []):                   # snapshots before 0.7.0 have none
-            c = chans.get(old["index"])
+            i = moved.get(old["index"])
+            c = chans.get(i)
             if c is None:
                 continue
-            i = old["index"]
             for key, op in (("volume", ("channels.setChannelVolume", [i, old["volume"], 0, True])),
                             ("pan", ("channels.setChannelPan", [i, old["pan"], 0, True])),
                             ("pitch", ("channels.setChannelPitch", [i, old["pitch"], 1, 0, True])),
@@ -1057,8 +1088,11 @@ class FL(ProjectCommands, SkillCommands):
                 if c[key] != old[key]:
                     ops.append(op)
             have = dict(map(tuple, c["params"]))
+            if c["plugin"] != old.get("plugin", c["plugin"]) or len(have) != len(old["params"]):
+                skipped.append(f"Channel {i} {old.get('name', '')!r}: another instrument than in the snapshot")
+                continue
             ops += [("plugins.setParamValue", [v, p, i, -1, 0, True]) for p, v in old["params"] if have.get(p) != v]
-        was = dict(map(tuple, snap.get("targets", [])))
+        was = {moved[c]: t for c, t in snap.get("targets", []) if c in moved}
         for c, t in current.get("targets", []):
             if c in was and was[c] != t:
                 ops.append(("channels.setTargetFxTrack", [c, was[c], True]))

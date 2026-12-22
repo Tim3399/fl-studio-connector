@@ -56,7 +56,7 @@ def learn(fl: FL, first_track: int, only: list[str] | None = None) -> Path:
         found = {k: effects.match(c, names) for k, c in spec.controls.items()}
         values = {}
         for i, name in fx._names[: 400 if only else 120]:
-            start = fx._read(i)["value"]
+            start = fx._raw(i)
             values[name] = [fx._write(i, v)["display"] for v in (0, .25, .5, .75, 1)]
             fx._write(i, start)
         fx.bypass()

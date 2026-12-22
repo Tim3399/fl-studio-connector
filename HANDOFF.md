@@ -1,6 +1,6 @@
 # Handoff: FLLink
 
-As of 19 Dec 2026, version 0.5.0. For coding agents that continue the work locally. How to use FLLink is in
+Sections 1 to 6 as of 19 Dec 2026 (version 0.5.0) unless a line says otherwise. For coding agents that continue the work locally. How to use FLLink is in
 `README.md`. This file holds the goal, the state, the structure, the pitfalls and the next steps.
 
 ## 1. Summary
@@ -14,7 +14,12 @@ interface and never needs an LLM API key: the model runs in the user's own app. 
 **What is proven:** on macOS 27.2 with FL Studio 2026 (26.1.7.5419) the bridge, recording with FLLink Tap, the mixer,
 effects, snapshot/restore, patterns, both multitrack modes and `doctor` were tested live (section 6a). 69 tests pass
 against a simulated FL (`tests/fake_fl.py`). The simulation encodes our assumptions about FL; green tests do not prove
-that FL behaves that way.
+that FL behaves that way. What it assumes and nobody has seen in a real FL: `OnIdle` runs after every wake-up (on
+macOS 26.1.7 it does not); a cloned pattern's place and that it holds the notes at once; pattern lengths in beats or
+16th steps (tests run with both) and 1 bar for unused patterns; what Delete, Ctrl+B and Ctrl+V do to a time selection,
+that each is one undo step and that the saved file shows them at once; `ui.getFocused`; `mixer.setCurrentTempo`'s
+unit and the tempo at a position while stopped; the parameter names of Pitcher, Gross Beat, Maximus and Multiband
+Compressor; that a script's parameter changes can be recorded.
 
 **Not proven yet:** Windows, writing notes in the piano roll, the MCP server against a live FL, a full session driven
 by the ChatGPT desktop app. `fllink exec` ran live, also from inside Codex's seatbelt sandbox through `fllink connect`.
@@ -118,7 +123,7 @@ plug-in keeps in the project, used to name the change log).
 1. **No sent code runs inside FL.** `_resolve` only allows listed modules and functions.
 2. **Write and read back in separate calls.** FL 26.2 shows some values only after the callback ends.
 3. **Never swallow failures silently.** Effect values that were not set end up in `fx.problems` and under
-   `NICHT EINGESTELLT` in the output.
+   `NOT SET` in the output.
 4. **Reuse effects instead of stacking them.** `new=True` forces another one.
 5. **Measuring is the code's job, judging is the model's.**
 6. **Project files are only read.**
@@ -147,8 +152,15 @@ plug-in keeps in the project, used to name the change log).
     was selected when it was last OPENED; selecting, `showWindow(3)` alone or a pattern switch do not change it. So
     FLLink selects the channel, checks the pattern, `hideWindow(3)`, waits 0.5 s, `showWindow(3)`, and right before
     each shortcut press checks: focused caption starts with "Piano roll", exactly this channel selected
-    (`selectedChannel`, `isChannelSelected`), `patternNumber`. FLLinkNotes v4 also gets the channel's step-sequencer
-    steps (read with `getGridBit`) and stops before any change if one has no note in its 16th.
+    (`selectedChannel`, `isChannelSelected`), `patternNumber`. FLLinkNotes v5 also gets the channel's step-sequencer
+    steps (read with `getGridBit`) and stops before any change if one has no note in its 16th, and the notes it must
+    find ("expect": read just before, or from the saved file while FL reports no unsaved change).
+16. **A step that may fail puts back only what it changed.** Switch things off inside the `try` whose `finally` restores
+    them; keep raw values (`Effect._raw`, `_state`), not the rounded ones of `params()`. Call `general.undoUp` only if
+    the project really changed, else it takes back the user's last step. FL's edit keys go to the focused window and,
+    without a time selection, act on ALL clips: `sections._edit` checks both before each key.
+17. **Numbers move.** A new channel or a cloned pattern may land in the middle of the list, so compare the whole list
+    before and after (`sections.inserted`, `Pattern._clone`, `FL._same_channels`) instead of taking the last one.
 
 ## 6. What to know about FL and the API
 

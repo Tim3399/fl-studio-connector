@@ -36,7 +36,7 @@ def _raw_points(fx, name: str, points: dict) -> dict[float, float]:
         if not all(0 <= v <= 1 for v in points.values()):
             raise ValueError("Raw values are 0..1; real units as text, e.g. {17: '200 Hz', 25: '8 kHz'}")
         return {float(k): float(v) for k, v in points.items()}
-    start = fx._read(i)["value"]
+    start = fx._raw(i)
     try:
         return {float(k): (float(v) if not isinstance(v, str) else fx.set(name, v)["value"]) for k, v in points.items()}
     finally:
@@ -45,14 +45,8 @@ def _raw_points(fx, name: str, points: dict) -> dict[float, float]:
 
 def param_at(fl, fx, name: str, bar: float) -> float:
     """The control's raw value where the song position is `bar` (stopped), position put back afterwards."""
-    b = fl.bridge
-    was = b.call("transport.getSongPos", 2)
-    try:
-        b.call("transport.setSongPos", fl._ticks(bar), 2)
-        time.sleep(fl.tempo_wait)
-        return fx._read(fx._index(name))["value"]
-    finally:
-        b.call("transport.setSongPos", was, 2)
+    with fl._stopped_at(bar):
+        return fx._raw(fx._index(name))
 
 
 def record(fl, fx, name: str, points: dict, rate: float = 25, tolerance: float = 0.03,
@@ -68,13 +62,14 @@ def record(fl, fx, name: str, points: dict, rate: float = 25, tolerance: float =
     want = _raw_points(fx, name, points)
     i = fx._index(name)
     first, last = min(want), max(want)
-    resting = fx._read(i)["value"]
+    resting = fx._raw(i)
     tap.ask_until(fl, f"Arm recording in FL for '{name}' of {fx.plugin}: click FL's Record button and choose "
                       "'Automation' (not audio, not notes). Do not press Play: FLLink plays bars "
                       f"{first:g} to {last:g} itself and moves the control.",
                   lambda: b.call("transport.isRecording"), timeout or fl.ask_timeout, every=0.5,
                   what="arming automation recording")
     ppb = fl.info()["ppb"]
+    done = False
     try:
         fx._write(i, want[first])
         fl.play(first)
@@ -91,8 +86,11 @@ def record(fl, fx, name: str, points: dict, rate: float = 25, tolerance: float =
             time.sleep(1 / rate)
         fx._write(i, want[last])
         time.sleep(0.1)
+        done = True
     finally:
         b.call("transport.stop")
+        if not done:
+            fx._write(i, resting)
     tap.ask_until(fl, "Switch FL's recording off: click the Record button once more.",
                   lambda: not b.call("transport.isRecording"), timeout or fl.ask_timeout, every=0.5,
                   what="switching recording off")

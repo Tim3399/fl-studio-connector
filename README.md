@@ -26,7 +26,8 @@ waits until the check passes. The API never hands the model a sentence to pass o
 FLLink for the first time can rely on every call either doing its job or stopping with a complete error. Checking
 never changes the project: a check only reads.
 
-**Status:** version 0.6. The test suite runs against a simulated FL. Connection, recording, mixer, effects,
+**Status:** version 0.7, in development. Everything new since 0.6 has only run against the simulated FL, not in a real
+one: work on a copy of your project. The test suite runs against a simulated FL. Connection, recording, mixer, effects,
 snapshots, patterns and multitrack recording were tested live on macOS (FL 26.1.7) in 0.5. The 0.6 features were
 tested live on Windows only (FL 26.1.6): the self-created MIDI port, the task queue in FLLink Tap, `move_notes` and
 `ensure_channel` with FLEX. Not tested live yet: everything new in 0.6 on macOS, the read-only piano-roll channel
@@ -249,10 +250,10 @@ range (and the song start); if one differs, it adds up the range bar by bar.
 
 `fl.master_to(lufs=-14, true_peak=-1, bars=(49, 57))` brings the master to a loudness target: it records the bars,
 measures integrated LUFS and true peak, sets the gain and ceiling of the master's Fruity Limiter and records again,
-up to four passes in real time. If the target is not reached, everything is set back to the snapshot taken first.
+up to four passes in real time. If the target is not reached, the limiter is set back to what it was.
 
-Whatever FL does not accept is listed in the answer under `NICHT EINGESTELLT` (not set). Plug-ins that show no values
-are reported as `Reglerstellung` (knob position): 50 is the middle of the knob, not a unit.
+Whatever FL does not accept is listed in the answer under `NOT SET`. Plug-ins that show no values are reported as
+`knob position`: 50 is the middle of the knob, not a unit.
 
 Where the parameter names come from: for EQ 2, Compressor, Limiter, Reeverb 2, Delay 3, Soft Clipper and the width of
 Stereo Enhancer, FLStudioMCP lists names from a running FL 26.1. Single controls in them and all other plug-ins follow
@@ -408,7 +409,7 @@ and the call waits until it is. `fl.save()` asks the same way when the project w
 ```python
 fl.track("Insert 5").rename("Lead Vox").color("#ff8800")      # likewise fl.channel, fl.pattern, fl.playlist_track
 fl.channel("Kick").to_mixer("Drums")
-p = fl.pattern("Verse", create=True); p.length(bars=4)        # at most 32 bars in FL 26.1, see below
+p = fl.pattern("Verse", create=True); p.length(bars=4)        # FL has a longest length, see below
 p.steps("Kick", "x...x...x...x...")                           # step sequencer
 old = p.write("Piano", [("C5", 0, 1), ("E5", 1, 1, 0.7)])     # pitch, start, length, velocity in beats
 p.write("Piano", old["before"])                               # undo
@@ -541,8 +542,10 @@ FLLink Tap asks for `FLLinkNotes` again. On a Mac the terminal needs the "Access
 FL's piano roll shows the channel that was selected when it was last opened, and no window title names it. So FLLink
 selects the channel, closes the piano roll and opens it again, and before every press checks, by reading only, that
 the piano roll has the focus, exactly this channel is selected and the right pattern is current. `FLLinkNotes` (version
-4, `fllink install`) also checks the channel's step-sequencer steps before it changes anything: a step with no note in
-the piano roll means it shows another channel. Otherwise it stops before any change, and no note is read or changed.
+5, `fllink install`) also checks before it changes anything: every step-sequencer step of the channel must have a note
+in the piano roll, and the notes must be the ones FLLink read just before or, if FL has no unsaved changes, those in
+the saved project file. Anything else means it shows another channel: it stops, and no note is changed. If FL fails
+while writing, the script puts the earlier notes back.
 When a call ends, for any reason, its request is withdrawn, so a later manual start of `FLLinkNotes` never applies it
 elsewhere.
 
@@ -633,8 +636,12 @@ log follows the project across renames and machines. Without a tap the id is the
   deletes whole sections with FL's keys and asks the user (FLLink Tap) for single clips and automation clips.
 - Scripts cannot delete channels. Channels are added and loaded only through FL's own keys and browser
   (`ensure_channel`, `load`), with FL in front.
-- Patterns: FL 26.1 keeps at most 32 bars per pattern (asked for 124, it kept 32). `length()` reads back what FL kept
-  and warns; split longer parts into several patterns.
+- Patterns: FL 26.1 has a longest pattern length (it kept 512 of its units; whether these are beats, as its manual
+  says, or 16th steps is not proven yet). `length()` finds the unit out by reading unused patterns ("unit" in the
+  answer), reads back what FL kept and warns; split longer parts into several patterns.
+- Playlist steps (`duplicate_bars`, `copy_bars`, `delete_bars`, `arrange`, `marker`, `place_pattern`) work only in
+  projects with one arrangement. To check a step FLLink has to save the project; the version from before lies in
+  `~/FLLink/backups/<name>.flp.before`.
 - Scripts cannot start a piano-roll script or an export; the user does that once, asked by FLLink Tap.
 - Soundgoodizer gives scripts no parameters (seen in FL 26.1.6). `t.soundgoodizer` loads it from a preset file FLLink
   writes with the wanted mode and amount (not live-tested yet). Every new setting takes another slot and puts the old

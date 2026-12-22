@@ -161,10 +161,11 @@ class Maximus(Effect):
             got = self.set(name, value)
         elif key == "separation":
             # the manual: left separates, the middle is off, right merges
+            before = self._raw(self._index(name))
             got = self.set(name, 0.5 - value / 200)
             wrong = "merged" if value > 0 else "separated" if value < 0 else None
             if wrong and wrong in (got["display"] or "").lower():
-                self.set(name, row["value"])
+                self.set(name, before)
                 raise ValueError(f"FL shows {got['display']!r}, the opposite direction; set back")
         elif key in ("solo", "linear_phase"):
             return self._switch(row, bool(value))
@@ -178,6 +179,7 @@ class Maximus(Effect):
 
     def _choose(self, row: dict, number: float) -> dict:
         """A choice whose text holds this number ("24 dB", "Curve 3"), checked afterwards."""
+        before = self._raw(self._index(row["name"]))
         for text in (f"{number:g}", f"{number:g} dB", f"{number:g} dB/oct", f"Curve {number:g}"):
             try:
                 got = self.set(row["name"], text)
@@ -185,7 +187,7 @@ class Maximus(Effect):
                 continue
             if re.findall(r"\d+(?:\.\d+)?", got["display"] or "")[:1] == [f"{number:g}"]:
                 return got
-        self.set(row["name"], row["value"])
+        self.set(row["name"], before)
         raise ValueError(f"{row['name']!r} shows {row['display']!r} and has no setting {number:g}: not set")
 
     def _switch(self, row: dict, on: bool) -> str:
@@ -194,9 +196,10 @@ class Maximus(Effect):
         if shown not in _ON | _OFF:
             raise ValueError(f"{row['name']!r} shows {row['display']!r}, not On or Off: not set")
         if (shown in _ON) != on:
+            before = self._raw(self._index(row["name"]))
             got = self.set(row["name"], 1.0 if on else 0.0)
             if _text(got["display"]) not in (_ON if on else _OFF):
-                self.set(row["name"], row["value"])
+                self.set(row["name"], before)
                 raise ValueError(f"FL shows {got['display']!r} after switching {row['name']!r}; set back")
             row = got
         return f"{row['display']} [{row['name']}]"
@@ -285,6 +288,7 @@ class Maximus(Effect):
             if _text(row["display"]) in _STATES - {"solo"}:
                 return None
             raise ValueError(f"{row['name']!r} shows {row['display']!r}; FLLink cannot tell whether the band compresses")
+        before = self._raw(self._index(row["name"]))
         try:
             for text in ("Comp off", "COMP. OFF", "Compression off"):
                 try:
@@ -294,7 +298,7 @@ class Maximus(Effect):
                 if _text(got["display"]) in ("compoff", "compressionoff"):
                     return row["name"], got["value"], row["value"]
         finally:
-            self.set(row["name"], row["value"])
+            self.set(row["name"], before)
         raise ValueError(f"{row['name']!r} has no setting called COMP OFF")
 
     def compression_off(self) -> dict[str, float]:

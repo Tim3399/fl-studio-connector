@@ -60,7 +60,16 @@ def sidechain(fl, source, target, bars=(1, 5), threshold: float = -24, ratio: fl
         raise ValueError("source and target are the same track")
     b = fl.bridge
     if not b.call("mixer.getRouteSendActive", s.index, t.index):
-        s.send(t.index, 0.0)                                       # a sidechain link adds no sound
+        level = None
+        try:
+            s.send(t.index, 0.0)                                   # a sidechain link adds no sound
+            level = b.call("mixer.getRouteToLevel", s.index, t.index)
+        finally:
+            if level is None or level > 1e-3:                      # FL opens a route at 0 dB: the kick would double
+                b.batch([("mixer.setRouteTo", [s.index, t.index, False, False]), ("mixer.afterRoutingChanged", [])])
+        if level > 1e-3:
+            raise FLError(f"FL keeps the new route {s.name!r} -> {t.name!r} at level {level:g} instead of 0, so FLLink "
+                          "removed it. Nothing else was changed.")
     lim = t.limiter(comp_threshold=threshold, comp_ratio=ratio, comp_attack=attack, comp_release=release)
     names = [n for n in lim.names() if "side" in n.lower()]
     result = {"source": s.name, "target": t.name, "slot": lim.slot, "sidechain_params": names}
@@ -85,10 +94,10 @@ def sidechain(fl, source, target, bars=(1, 5), threshold: float = -24, ratio: fl
 def measure(fl, s, t, bars) -> dict:
     """Record both tracks in `bars` and measure the ducking."""
     import soundfile as sf
-    m = fl.multitrack(bars, tracks=[s.name, t.name], hear=False)
-    clips = dict(m.stems)
-    if s.name not in clips or t.name not in clips:
+    clips = fl.multitrack(bars, tracks=[s.index, t.index], hear=False).stems
+    found = [clips.get(f"{x.name} ({x.index})") or clips.get(x.name) for x in (s, t)]      # names may occur twice
+    if None in found:
         return {"hits": 0, "ducking_db": None}
-    a, rate = sf.read(str(clips[s.name].path), always_2d=True)
-    c, _ = sf.read(str(clips[t.name].path), always_2d=True)
+    a, rate = sf.read(str(found[0].path), always_2d=True)
+    c, _ = sf.read(str(found[1].path), always_2d=True)
     return ducking_db(a, c, rate)

@@ -121,7 +121,7 @@ class Pitcher(Effect):
             before = self._read(i)
             if fits(before["display"]):
                 continue
-            undo.append((i, before["value"]))
+            undo.append((i, self._raw(i)))
             shown, why = before["display"], ""
             for name in self._spellings(root) if label == "Key" else [text]:
                 try:
@@ -162,6 +162,7 @@ class Pitcher(Effect):
         if not switches:
             return f"the 12 note switches were not found. Available: {self.names()[:60]}"
         before = {p: self._read(i) for p, i in switches.items()}
+        raw = {p: self._raw(i) for p, i in switches.items()}
         unclear = next((r for r in before.values() if _is_on(r["display"]) is None), None)
         if unclear:                                           # which value means On is unknown: change nothing
             return f"FL shows the switch {unclear['name']!r} as {unclear['display']!r}, not as On or Off"
@@ -170,8 +171,8 @@ class Pitcher(Effect):
             if _is_on(before[p]["display"]) != (p in wanted):
                 row = self._write(switches[p], 1.0 if p in wanted else 0.0)
                 if _is_on(row["display"]) != (p in wanted):
-                    for q, old in before.items():
-                        self._write(switches[q], old["value"])
+                    for q, value in raw.items():
+                        self._write(switches[q], value)
                     return f"FL shows {row['name']!r} as {row['display']!r} after switching it; all switches set back"
         return None
 

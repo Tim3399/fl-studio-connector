@@ -141,8 +141,7 @@ def deess(fl, track, bars, reduce: float = 5, freq=None, slot: int | None = None
         return {**result, "needed": False}
     band, lo, hi = _range(freq, found)
 
-    was = [(i, p["value"]) for i, p in enumerate(fx.params())] if fx else None
-    old_mix = float(fl.bridge.call("mixer.getPluginMixLevel", t.index, fx.slot)) if fx else 0.0
+    was = fx._state() if fx else None
     if fx is None:
         fx = t.add(MultibandCompressor.plugin)
         fx.added = True
@@ -189,9 +188,7 @@ def deess(fl, track, bars, reduce: float = 5, freq=None, slot: int | None = None
         if was is None:
             fx.bypass()                                            # scripts cannot remove it
         else:
-            for i, v in was:
-                fx._write(i, v)
-            fx.mix(old_mix)
+            fx._put_back(was)
         raise
     result.update(needed=True, threshold_db=best[0], **best[1], after=_short(best[2]), tried=tried,
                   ok=abs(best[1]["reduction_db"] - reduce) <= TOLERANCE, settings=dict(fx.report))
