@@ -65,10 +65,23 @@
    "value"
   ],
   "fllink.arrange.Channel.current_preset": [],
+  "fllink.arrange.Channel.get": [
+   "name"
+  ],
+  "fllink.arrange.Channel.instrument": [],
   "fllink.arrange.Channel.load": [
    "item"
   ],
+  "fllink.arrange.Channel.mute": [
+   "on="
+  ],
+  "fllink.arrange.Channel.pan": [
+   "value="
+  ],
   "fllink.arrange.Channel.params": [],
+  "fllink.arrange.Channel.pitch": [
+   "cents="
+  ],
   "fllink.arrange.Channel.preset": [
    "ref"
   ],
@@ -76,8 +89,38 @@
   "fllink.arrange.Channel.rename": [
    "name"
   ],
+  "fllink.arrange.Channel.set": [
+   "name",
+   "value"
+  ],
+  "fllink.arrange.Channel.solo": [
+   "on="
+  ],
   "fllink.arrange.Channel.to_mixer": [
    "track"
+  ],
+  "fllink.arrange.Channel.volume": [
+   "db=",
+   "value="
+  ],
+  "fllink.arrange.Generator": null,
+  "fllink.arrange.Generator.bypass": [],
+  "fllink.arrange.Generator.get": [
+   "name"
+  ],
+  "fllink.arrange.Generator.mix": [
+   "level"
+  ],
+  "fllink.arrange.Generator.names": [],
+  "fllink.arrange.Generator.params": [
+   "search="
+  ],
+  "fllink.arrange.Generator.set": [
+   "name",
+   "value"
+  ],
+  "fllink.arrange.Generator.setup": [
+   "**values"
   ],
   "fllink.arrange.Labelled": null,
   "fllink.arrange.Labelled.color": [
@@ -231,6 +274,9 @@
    "timeout="
   ],
   "fllink.arrange.ProjectCommands.stop": [],
+  "fllink.arrange.ProjectCommands.tempo": [
+   "bpm="
+  ],
   "fllink.arrange.ProjectCommands.why_silent": [
    "channel",
    "bar",
@@ -1085,6 +1131,9 @@
   ],
   "fllink.sdk.FL.tap_window": [
    "open_on_job="
+  ],
+  "fllink.sdk.FL.tempo": [
+   "bpm="
   ],
   "fllink.sdk.FL.theme": [],
   "fllink.sdk.FL.track": [

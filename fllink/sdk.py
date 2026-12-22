@@ -746,7 +746,8 @@ class FL(ProjectCommands, SkillCommands):
     # ---- undo ----
     def snapshot(self, name: str = "snapshot") -> dict:
         """Remember faders, pans, mutes, EQ, sends, plugin parameters, names, colours and channel routing
-        of every mixer track, also the unused ones. Not notes, not markers."""
+        of every mixer track, also the unused ones, and every channel's volume, pan, pitch, mute and instrument
+        parameters. Not notes, not markers."""
         rows = self.bridge.call("link.scan", True, timeout=30)
         for r in rows:
             for s in r["fx"]:
@@ -758,10 +759,25 @@ class FL(ProjectCommands, SkillCommands):
                     values += [[p[0], p[2]] for p in got["params"]]
                     page, total = page + 300, got["total"]
                 s["params"] = values
-        snap = {"labels": self.bridge.call("link.project"), "targets": self.bridge.call("link.targets"), "name": name, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "tracks": rows}
+        snap = {"labels": self.bridge.call("link.project"), "channels": self._channel_state(), "targets": self.bridge.call("link.targets"), "name": name, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "tracks": rows}
         safe = re.sub(r"[^\w-]+", "_", name)
         (paths.session_dir() / f"{safe}.json").write_text(json.dumps(snap), encoding="utf-8")
         return snap
+
+    def _channel_state(self) -> list[dict]:
+        """Volume, pan, pitch, mute and the instrument's parameters of every channel (global index)."""
+        b = self.bridge
+        n = b.call("channels.channelCount", True)
+        rows = []
+        for c in range(n):
+            vol, pan, pitch, muted, count = b.batch([
+                ("channels.getChannelVolume", [c, False, True]), ("channels.getChannelPan", [c, True]),
+                ("channels.getChannelPitch", [c, 1, True]), ("channels.isChannelMuted", [c, True]),
+                ("plugins.getParamCount", [c, -1, True])])
+            values = b.batch([("plugins.getParamValue", [i, c, -1, True]) for i in range(count or 0)]) if count else []
+            rows.append({"index": c, "volume": vol, "pan": pan, "pitch": pitch, "muted": bool(muted),
+                         "params": list(enumerate(values))})
+        return rows
 
     def restore(self, snap: dict | str | Path) -> dict:
         """Set everything back. Plugins added since are bypassed, because scripts cannot remove them."""
@@ -810,6 +826,20 @@ class FL(ProjectCommands, SkillCommands):
                     if level is not None:
                         routes.append(("mixer.setRouteToLevel", [t, d, level]))
             ops += routes + ([("mixer.afterRoutingChanged", [])] if routes else [])
+        chans = {r["index"]: r for r in current.get("channels", [])}
+        for old in snap.get("channels", []):                   # snapshots before 0.7.0 have none
+            c = chans.get(old["index"])
+            if c is None:
+                continue
+            i = old["index"]
+            for key, op in (("volume", ("channels.setChannelVolume", [i, old["volume"], 0, True])),
+                            ("pan", ("channels.setChannelPan", [i, old["pan"], 0, True])),
+                            ("pitch", ("channels.setChannelPitch", [i, old["pitch"], 1, 0, True])),
+                            ("muted", ("channels.muteChannel", [i, int(old["muted"]), True]))):
+                if c[key] != old[key]:
+                    ops.append(op)
+            have = dict(map(tuple, c["params"]))
+            ops += [("plugins.setParamValue", [v, p, i, -1, 0, True]) for p, v in old["params"] if have.get(p) != v]
         was = dict(map(tuple, snap.get("targets", [])))
         for c, t in current.get("targets", []):
             if c in was and was[c] != t:

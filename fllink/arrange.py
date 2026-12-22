@@ -148,10 +148,109 @@ class Channel(Labelled):
         return [{"index": i, "name": got[3 * i], "value": got[3 * i + 1], "text": got[3 * i + 2]}
                 for i in range(n) if got[3 * i]]
 
+    # ---- the channel's own mixer settings (channel rack), read back after every write ----
+    def volume(self, db: float | None = None, value: float | None = None) -> dict:
+        """Read or set the channel volume. db=-6 (searched with FL's own dB readback) or value=0..1.
+        Returns {"value", "db"}."""
+        b, i = self.fl.bridge, self.index
+        if value is not None:
+            if not 0 <= value <= 1:
+                raise ValueError("value is 0..1")
+            b.call("channels.setChannelVolume", i, float(value), 0, True)
+        elif db is not None:
+            lo, hi = 0.0, 1.0
+            for _ in range(18):                                    # FL's curve is monotonic: bisect on its dB
+                mid = (lo + hi) / 2
+                b.call("channels.setChannelVolume", i, mid, 0, True)
+                if b.call("channels.getChannelVolume", i, True, True) < db:
+                    lo = mid
+                else:
+                    hi = mid
+            b.call("channels.setChannelVolume", i, hi, 0, True)
+        v, d = b.batch([("channels.getChannelVolume", [i, False, True]), ("channels.getChannelVolume", [i, True, True])])
+        if db is not None and abs(d - db) > 0.1 and d > -100:
+            raise FLError(f"Channel {self.name!r}: FL set {d:.2f} dB, not {db:g} dB (its range ends there).")
+        return {"value": round(v, 4), "db": round(d, 2)}
+
+    def pan(self, value: float | None = None) -> float:
+        """Read or set the pan, -1 (left) .. 1 (right)."""
+        if value is not None:
+            if not -1 <= value <= 1:
+                raise ValueError("pan is -1..1")
+            self.fl.bridge.call("channels.setChannelPan", self.index, float(value), 0, True)
+        return round(self.fl.bridge.call("channels.getChannelPan", self.index, True), 4)
+
+    def pitch(self, cents: float | None = None) -> float:
+        """Read or set the channel's fine pitch in cents (FL clamps it to the channel's pitch range)."""
+        if cents is not None:
+            self.fl.bridge.call("channels.setChannelPitch", self.index, float(cents), 1, 0, True)
+        return self.fl.bridge.call("channels.getChannelPitch", self.index, 1, True)
+
+    def mute(self, on: bool = True) -> bool:
+        self.fl.bridge.call("channels.muteChannel", self.index, int(on), True)
+        return bool(self.fl.bridge.call("channels.isChannelMuted", self.index, True))
+
+    def solo(self, on: bool = True) -> bool:
+        """soloChannel toggles in FL, so FLLink reads the state first."""
+        b = self.fl.bridge
+        if bool(b.call("channels.isChannelSolo", self.index, True)) != on:
+            b.call("channels.soloChannel", self.index, True)
+        return bool(b.call("channels.isChannelSolo", self.index, True))
+
+    # ---- the instrument's parameters, set like an effect's: raw 0..1 or by FL's display ("-12 dB", "Saw") ----
+    def instrument(self):
+        """The channel's generator plug-in as an Effect: get(name), set(name, value), params(search)."""
+        return Generator(self.fl, self)
+
+    def set(self, name: str, value) -> dict:
+        """Set a parameter of the channel's instrument: set("Cutoff", 0.4) or set("Cutoff", "2 kHz")."""
+        return self.instrument().set(name, value)
+
+    def get(self, name: str) -> dict:
+        return self.instrument().get(name)
+
     def to_mixer(self, track):
         """Route the channel to a mixer track."""
         self.fl.bridge.call("channels.setTargetFxTrack", self.index, self.fl.track(track).index, True)
         return self
+
+
+def _generator_base():
+    from .fx.base import Effect
+    return Effect
+
+
+class Generator(_generator_base()):
+    """A channel's instrument, addressed like a mixer effect (slot -1, global channel index)."""
+
+    def __init__(self, fl, channel):
+        super().__init__(fl, channel, -1, channel.name)
+
+    def params(self, search: str = "") -> list[dict]:
+        rows = self.track.params()
+        self._names = [(r["index"], r["name"]) for r in rows]
+        return [{"name": r["name"], "value": round(r["value"], 4), "display": r["text"]} for r in rows
+                if search.lower() in r["name"].lower()]
+
+    def _read(self, i: int) -> dict:
+        c = self.track.index
+        name, value, display = self.fl.bridge.batch([("plugins.getParamName", [i, c, -1, True]),
+                                                     ("plugins.getParamValue", [i, c, -1, True]),
+                                                     ("plugins.getParamValueString", [i, c, -1, True])])
+        return {"name": name, "value": round(value, 4), "display": display}
+
+    def _write(self, i: int, value: float) -> dict:
+        self.fl.bridge.call("plugins.setParamValue", float(value), i, self.track.index, -1, 0, True)
+        return self._read(i)
+
+    def _probe(self, i: int, values: list[float], fast: bool) -> list[str]:
+        if not fast:
+            return [self._write(i, v)["display"] or "" for v in values]
+        c, ops = self.track.index, []
+        for v in values:
+            ops += [("plugins.setParamValue", [v, i, c, -1, 0, True]),
+                    ("plugins.getParamValueString", [i, c, -1, True])]
+        return [t or "" for t in self.fl.bridge.batch(ops)[1::2]]
 
 
 class PlaylistTrack(Labelled):
@@ -538,6 +637,29 @@ class ProjectCommands:
         rows = [{"pitch": p, "start": s, "length": ln, "velocity": v} for part in found.parts
                 if not drums.search(part["channel"]) for s, p, ln, v in part["notes"]]
         return notetools.estimate_key(rows, top)
+
+    def tempo(self, bpm: float | None = None) -> float:
+        """Read or set the song tempo, read back. Needs mixer.setCurrentTempo (FL API 38, FL 2025 or newer); without
+        it FLLink Tap asks the user to type the tempo and FLLink waits until FL shows it."""
+        b = self.bridge
+        if bpm is not None:
+            if not 10 <= bpm <= 522:
+                raise ValueError("FL's tempo is 10..522 BPM")
+            ok = False
+            for args in ((round(bpm * 1000), True), (float(bpm), False)):     # units differ between FL versions
+                try:
+                    b.call("mixer.setCurrentTempo", *args)
+                except FLError:
+                    break
+                if abs(b.call("mixer.getCurrentTempo") / 1000 - bpm) < 0.01:
+                    ok = True
+                    break
+            if not ok:
+                from . import tap
+                tap.ask_until(self, f"Set the song tempo in FL to {bpm:g} BPM (the tempo box in the toolbar).",
+                              lambda: abs(b.call("mixer.getCurrentTempo") / 1000 - bpm) < 0.01, self.ask_timeout,
+                              what=f"setting the tempo to {bpm:g}")
+        return round(b.call("mixer.getCurrentTempo") / 1000, 3)
 
     def sidechain(self, source, target, bars=(1, 5), threshold: float = -24, ratio: float = 4, attack: float = 1,
                   release: float = 120, min_db: float = 1.5, timeout: float | None = None) -> dict:

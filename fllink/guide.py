@@ -85,7 +85,10 @@ p.transpose("Lead", -12, pitches=None); p.fit_scale("Lead", "A minor")   each re
                                                {"changed", "notes", "before"}; p.write(ch, r["before"]) undoes it
 p.key(); fl.key()                              likely keys of a pattern (piano roll) or the song (saved file)
 fl.channel("Lead").presets(); .preset("Pluck") the generator's internal presets (steps with FL's nextPreset), then
-                                               .params() with FL's text and unit. Preset FILES cannot be loaded.
+                                               .params() with FL's text and unit. Preset files: .load() below
+ch.volume(db=-6); ch.pan(-0.2); ch.pitch(cents=20); ch.mute(); ch.solo(False)   channel rack levels, read back
+ch.set("Cutoff", "2 kHz"); ch.get("Cutoff")   the instrument's parameters, raw 0..1 or by FL's display text
+fl.tempo(); fl.tempo(92)                       song tempo in BPM, read back (FLLink Tap asks if FL cannot set it)
 fl.ensure_channel("Bass", "3x Osc")            the channel, created if missing: Alt+C clone, browser item loaded with
                                                Enter, checked; "Kicks/22in Kick.wav" for samples. FL must be in front
 fl.channel("Lead").load("Pluck.fst")          load a preset file, sample or plug-in from FL's browser into a channel

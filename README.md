@@ -293,7 +293,15 @@ fl.ensure_channel("Kick", "Kicks/22in Kick.wav")
 fl.channel("Lead").load("Pluck.fst")         # a preset file, sample or plug-in from FL's browser
 fl.channel("Lead").presets(); fl.channel("Lead").preset("Pluck")   # internal presets, then .params()
 fl.browser.find("FLEX"); fl.browser.selected()
+ch = fl.channel("Lead")
+ch.volume(db=-6); ch.pan(-0.2); ch.pitch(20); ch.mute(); ch.solo(False)   # channel rack levels, read back
+ch.set("Cutoff", "2 kHz"); ch.get("Cutoff"); ch.instrument().params("cut")  # the instrument's parameters
+fl.tempo(92)                                  # song tempo in BPM, read back
 ```
+
+Channel levels and instrument parameters are part of `fl.snapshot()`/`fl.restore()`. `ch.set` works like an effect's
+`set`: a raw value 0..1, or a text that FLLink finds by FL's own display of the parameter. If this FL cannot set the
+tempo by script, FLLink Tap asks the user to type it and FLLink waits until FL shows it.
 
 FL's script API cannot add a channel or load an instrument, sample or preset file into one. FLLink therefore uses FL's
 own keys, and checks every step: `ensure_channel` returns the channel if it exists; otherwise it clones a channel

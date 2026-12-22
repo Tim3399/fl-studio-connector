@@ -118,6 +118,7 @@ class Fake:
         self.stepp = {}              # step parameters (pattern, channel, step, param): 0 pitch, 7 shift in ticks
         self.visible = set()         # open FL windows (ui.showWindow numbers: 1 channel rack, 3 piano roll)
         self.roll = None             # channel the piano roll shows: the one selected when it was last opened (TR)
+        self.cvol, self.cpan, self.cpitch, self.ch_muted, self.ch_solo, self.tempo = {}, {}, {}, set(), set(), 120000
         self.pl_clips = None         # playlist clips (start, pattern, length, track) in ticks, saved into the .flp
         self.flp_patterns, self.pl_undo, self.clipboard, self.saves = None, [], [], 0
         self.roll_stuck = None       # channel the piano roll keeps showing even after a reopen (FL misbehaving)
@@ -162,6 +163,10 @@ class Fake:
             if f.modern and len(rest) > 1: raise TypeError("takes at most 4 arguments")
             p = chk(t, s); return p.text(list(p.fn)[i])
         def setp(v, i, t, s, pickup, g):
+            if s == -1:                                  # a channel's generator: display in percent
+                params = gen(t)["params"]
+                params[list(params)[i]] = (v, f"{round(v * 100)}%")
+                return
             p, k = chk(t, s), pkeys(t, s)[i]
             p.live[k] = v
             f._set(lambda: p.set(k, v))
@@ -178,7 +183,14 @@ class Fake:
             setTargetFxTrack=target, selectOneChannel=lambda c, g: (setattr(f, "selected", c), f.visible.add(1)),   # FL shows the rack
             setGridBit=lambda i, n, v, g: (steps(i).add if v else steps(i).discard)(n), getGridBit=lambda i, n, g: n in steps(i), getChannelType=lambda c, g: f.ctypes[c],
             selectedChannel=lambda none=False, off=0, g=False: f.selected if f.selected is not None else -1,
-            isChannelSelected=lambda c, g=False: c == f.selected, isChannelMuted=lambda c, g=False: c in getattr(f, "ch_muted", ()),
+            isChannelSelected=lambda c, g=False: c == f.selected,
+            getChannelVolume=lambda c, db=False, g=False: (20 * math.log10(max(f.cvol.get(c, .78125), 1e-9) / .78125) * 1.2
+                                                         if db else f.cvol.get(c, .78125)),
+            setChannelVolume=lambda c, v, pick=0, g=False: f.cvol.__setitem__(c, v),
+            getChannelPan=lambda c, g=False: f.cpan.get(c, 0.0), setChannelPan=lambda c, v, pick=0, g=False: f.cpan.__setitem__(c, v),
+            getChannelPitch=lambda c, mode=0, g=False: f.cpitch.get(c, 0), setChannelPitch=lambda c, v, mode=0, pick=0, g=False: f.cpitch.__setitem__(c, max(-1200, min(1200, v))),
+            muteChannel=lambda c, v=-1, g=False: (f.ch_muted.add if v else f.ch_muted.discard)(c),
+            isChannelSolo=lambda c, g=False: c in f.ch_solo, soloChannel=lambda c, g=False: f.ch_solo.symmetric_difference_update({c}), isChannelMuted=lambda c, g=False: c in getattr(f, "ch_muted", ()),
             showEditor=lambda c, v=-1, g=False: f.log.append(("editor", c, v)),
             setStepParameterByIndex=lambda i, pat, n, k, v, g: f.stepp.__setitem__((pat, i, n, k), v))
         def idle_only():                                 # FL 2026 on Windows: refused while it handles MIDI
@@ -246,7 +258,7 @@ class Fake:
             getLoopMode=lambda: f.loop, setLoopMode=lambda: setattr(f, "loop", 1 - f.loop), getSongPos=lambda m: f.pos,
             setSongPos=lambda p, m: setattr(f, "pos", p), start=lambda: setattr(f, "playing", not f.playing),
             stop=lambda: setattr(f, "playing", False), record=lambda: f.log.append("RECORD"))
-        mx = {"getCurrentTempo": lambda: 120000, "trackCount": lambda: 8, "getTrackName": lambda t: f.names.get(t, f"Insert {t}"),
+        mx = {"getCurrentTempo": lambda: f.tempo, "setCurrentTempo": lambda v, as_int=False: setattr(f, "tempo", int(v) if as_int else f.tempo), "trackCount": lambda: 8, "getTrackName": lambda t: f.names.get(t, f"Insert {t}"),
                   "setTrackName": lambda t, n: f.names.__setitem__(t, n), "getTrackColor": cm["get"], "setTrackColor": cm["set"],
                   "getTrackVolume": vol, "setTrackVolume": lambda t, v: f._set(lambda: f.vol.__setitem__(t, v)),
                   "getTrackPan": lambda t: f.pan.get(t, 0.0), "setTrackPan": lambda t, v: f.pan.__setitem__(t, v),
