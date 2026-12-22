@@ -891,6 +891,23 @@ class ProjectCommands:
         from .sections import ensure_automation
         return ensure_automation(self, name, what, timeout)
 
+    def import_audio(self, file, channel: str | None = None, name: str | None = None) -> dict:
+        """Bring your own sound file (a recording, a riser made in Python) into the project: copied into the folder
+        FL's browser lists (fllink.audiofiles.import_folder), then, with channel="Riser", loaded into that channel
+        with ensure_channel. {"file", "item"[, "channel"]}. [Live untested: which browser folder shows it.]"""
+        from .audiofiles import copy_in
+        got = copy_in(file, name)
+        if channel:
+            got["channel"] = self.ensure_channel(channel, got["item"])
+        return got
+
+    def process_audio(self, file, out=None, trim=None, fade_in: float = 0, fade_out: float = 0, reverse: bool = False,
+                      gain_db: float = 0, normalize_db: float | None = None) -> dict:
+        """Edit a sound file without FL, always into a NEW file: trim=(start s, end s), fade_in/fade_out seconds,
+        reverse, gain_db, normalize_db (peak). Then fl.import_audio(r["file"], channel=...)."""
+        from .audiofiles import process
+        return process(file, out, trim, fade_in, fade_out, reverse, gain_db, normalize_db)
+
     def ensure_channel(self, name: str, item: str, source=None) -> dict:
         """fl.ensure_channel("Bass", "3x Osc"): the channel `name`, created if missing by cloning a channel (Alt+C),
         loading `item` from FL's browser into the clone (Enter) and naming it. Every step is checked; on any channel

@@ -276,6 +276,11 @@
    "name",
    "color="
   ],
+  "fllink.arrange.ProjectCommands.import_audio": [
+   "file",
+   "channel=",
+   "name="
+  ],
   "fllink.arrange.ProjectCommands.key": [
    "bars=",
    "top="
@@ -303,6 +308,16 @@
   ],
   "fllink.arrange.ProjectCommands.playlist_track": [
    "ref"
+  ],
+  "fllink.arrange.ProjectCommands.process_audio": [
+   "file",
+   "out=",
+   "trim=",
+   "fade_in=",
+   "fade_out=",
+   "reverse=",
+   "gain_db=",
+   "normalize_db="
   ],
   "fllink.arrange.ProjectCommands.project": [],
   "fllink.arrange.ProjectCommands.run_last_script": [],
@@ -395,6 +410,22 @@
    "x",
    "rate",
    "target="
+  ],
+  "fllink.audiofiles": null,
+  "fllink.audiofiles.copy_in": [
+   "file",
+   "name="
+  ],
+  "fllink.audiofiles.import_folder": [],
+  "fllink.audiofiles.process": [
+   "file",
+   "out=",
+   "trim=",
+   "fade_in=",
+   "fade_out=",
+   "reverse=",
+   "gain_db=",
+   "normalize_db="
   ],
   "fllink.automation": null,
   "fllink.automation.curve": [
@@ -1653,6 +1684,11 @@
   "fllink.sdk.FL.export_finish": [
    "timeout="
   ],
+  "fllink.sdk.FL.import_audio": [
+   "file",
+   "channel=",
+   "name="
+  ],
   "fllink.sdk.FL.info": [],
   "fllink.sdk.FL.instruments": [
    "search="
@@ -1737,6 +1773,16 @@
   "fllink.sdk.FL.presets": [
    "plugin",
    "search="
+  ],
+  "fllink.sdk.FL.process_audio": [
+   "file",
+   "out=",
+   "trim=",
+   "fade_in=",
+   "fade_out=",
+   "reverse=",
+   "gain_db=",
+   "normalize_db="
   ],
   "fllink.sdk.FL.project": [],
   "fllink.sdk.FL.project_files": [],

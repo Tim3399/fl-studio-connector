@@ -39,6 +39,8 @@ the value of the last expression, and every recording with its measurements and 
 fl.scan()                         all used mixer tracks: level, pan, eq, fx, channels, sends
 fl.plugins("comp")                installed effects whose name contains the word
 fl.instruments("osc"); fl.samples("kick", measure=True)   installed instruments; samples with length, LUFS, bands
+fl.process_audio(file, trim=(0, 4), fade_in=, fade_out=, reverse=, gain_db=, normalize_db=)   edit a sound file
+                                  into a NEW file (numpy, no FL); fl.import_audio(file, channel="Riser") brings it in
 t = fl.track("Vocals")            by name or mixer index; "Master" is 0
 t.volume(db=-6) / t.volume(change=-1.5) / t.pan(-0.2) / t.mute(True)
 t.stereo(-0.3); t.polarity(True)  stereo separation (-1 mono .. 1 wide) and polarity of a mixer track, read back

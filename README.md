@@ -477,6 +477,8 @@ fl.channel("Lead").presets(); fl.channel("Lead").preset("Pluck")   # internal pr
 fl.browser.find("FLEX"); fl.browser.selected()
 fl.instruments("osc")                         # installed instruments from FL's plug-in database
 fl.samples("kick 808", measure=True)          # files in FL's Packs (+ config "sample_roots"): item, length, LUFS, bands
+r = fl.process_audio("riser.wav", trim=(0, 4), fade_out=0.5, normalize_db=-1)   # numpy, always a new file
+fl.import_audio(r["file"], channel="Riser")   # copied where FL's browser looks, then loaded like a sample
 ch = fl.channel("Lead")
 ch.volume(db=-6); ch.pan(-0.2); ch.pitch(20); ch.mute(); ch.solo(False)   # channel rack levels, read back
 ch.set("Cutoff", "2 kHz"); ch.get("Cutoff"); ch.instrument().params("cut")  # the instrument's parameters
