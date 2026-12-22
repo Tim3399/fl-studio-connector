@@ -57,6 +57,8 @@ returns the plug-in again, so calls chain; print(fx) shows what FL now displays 
   t.limiter().ceiling(-1)         Fruity Limiter: ceiling, gain, attack, release, compressor(threshold=, ratio=, ...)
   t.compressor().threshold(-18).ratio(4)   Fruity Compressor: threshold, ratio, attack, release, gain, knee
   fx.setup(name=value, ...)       several controls of a known plug-in at once
+fl.dynamics("Master", 8, bars=(49, 57))      what the effect in slot 8 (Maximus, compressor) does per band over time:
+                                  two passes (on / mix 0), timeline CSV + summary JSON; "reduction_db" ~ a GR meter
 fl.master_to(lufs=-14, true_peak=-1, bars=(49, 57))   loudness target on the master's limiter, measured per pass,
                                   set back if not reached; use the loudest section, each pass plays in real time
 t.add("Distructor", preset="...") with one of fl.presets("Distructor")

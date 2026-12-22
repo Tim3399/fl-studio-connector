@@ -208,6 +208,14 @@ t.limiter(ceiling=-1); t.soft_clipper(threshold=-3)
 fl.sidechain("Kick", "Bass", bars=(17, 21))   # silent route + limiter compressor; Tap asks for the SC input; measured
 ```
 
+`fl.dynamics("Master", 8, bars=(49, 57))` shows what the effect in slot 8 (Maximus, a compressor, a limiter) does to
+the level, when and in which band. FL's script API reports no gain reduction of any plug-in, so FLLink records the bars
+twice in real time, with the effect and with its mix at 0, lines the passes up and compares 50 ms windows per band.
+It writes a timeline (CSV: time, bar, change and reduction in dB per band) and a summary (JSON: resting change,
+mean and largest reduction, the bar of the largest, share of time reduced by more than 1 dB). The change includes
+the effect's output gain and saturation; "reduction" is the change minus the effect's resting change. Pass
+`bands={"low": (20, 120), "mid": (120, 5000), "high": (5000, 20000)}` to match the plug-in's crossovers.
+
 `fl.master_to(lufs=-14, true_peak=-1, bars=(49, 57))` brings the master to a loudness target: it records the bars,
 measures integrated LUFS and true peak, sets the gain and ceiling of the master's Fruity Limiter and records again,
 up to four passes in real time. If the target is not reached, everything is set back to the snapshot taken first.

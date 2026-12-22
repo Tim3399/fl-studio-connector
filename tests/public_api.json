@@ -469,6 +469,33 @@
   "fllink.connector.write_shims": [
    "box="
   ],
+  "fllink.dynamics": null,
+  "fllink.dynamics.align": [
+   "dry",
+   "wet",
+   "rate",
+   "most="
+  ],
+  "fllink.dynamics.measure": [
+   "fl",
+   "track",
+   "slot",
+   "bars",
+   "bands=",
+   "file="
+  ],
+  "fllink.dynamics.save": [
+   "result",
+   "path"
+  ],
+  "fllink.dynamics.timeline": [
+   "dry",
+   "wet",
+   "rate",
+   "bands=",
+   "start_bar=",
+   "seconds_per_bar="
+  ],
   "fllink.effects": null,
   "fllink.effects.Control": null,
   "fllink.effects.EffectCommands": null,
@@ -1025,6 +1052,13 @@
   ],
   "fllink.sdk.FL.duplicate_bars": [
    "bars"
+  ],
+  "fllink.sdk.FL.dynamics": [
+   "track",
+   "slot",
+   "bars",
+   "bands=",
+   "file="
   ],
   "fllink.sdk.FL.ensure_automation": [
    "name",

@@ -777,6 +777,15 @@ class FL(ProjectCommands, SkillCommands):
         from .master import master_to
         return master_to(self, lufs, true_peak, bars, tolerance, passes, hear=hear)
 
+    def dynamics(self, track: str | int, slot: int, bars: tuple[float, float], bands: dict | None = None,
+                 file: str | Path | None = None) -> dict:
+        """How much an effect (Maximus, a compressor, a limiter) changes the level, when and in which band: records
+        `bars` with the effect and with its mix at 0 (two real-time passes), compares 50 ms windows per band and
+        writes a timeline (CSV, one row per 50 ms with time, bar, change and reduction per band) and a summary
+        (JSON). bands={"low": (20, 120), ...} to match the plug-in's crossovers. FL reports no gain reduction."""
+        from . import dynamics
+        return dynamics.measure(self, track, slot, bars, bands, file)
+
     def ab(self, before: audio.Clip, after: audio.Clip) -> dict:
         """Send both clips at equal loudness and return the measured difference."""
         self.outbox = [c for c in self.outbox if c not in (before, after)] + audio.level_matched([before, after])
