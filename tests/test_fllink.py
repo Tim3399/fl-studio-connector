@@ -212,8 +212,8 @@ def test_steps_and_playlist_range(fake):
     assert p.steps("808", "x...x... | x...x.x.") == "x...x...x...x.x." and fake.pattern == p.index
     p.length(bars=2)
     assert ("length", p.index, 32) in fake.log
-    fake.fl.marker(17, "Drop"); fake.fl.select((17, 25))
-    assert ("marker", 16 * 384, "Drop") in fake.log and fake.sel == (6144, 9216)
+    fake.fl.select((17, 25))                                   # markers: tests/test_playlist.py
+    assert fake.sel == (6144, 9216)
     fake.fl.play(5); assert fake.playing and fake.loop == 1 and fake.pos == 1536
     fake.fl.stop(); fake.fl.select(None); assert not fake.playing and fake.sel == (0, 0)
 

@@ -121,6 +121,7 @@ class Fake:
         self.cvol, self.cpan, self.cpitch, self.ch_muted, self.ch_solo, self.tempo = {}, {}, {}, set(), set(), 120000
         self.pl_clips = None         # playlist clips (start, pattern, length, track) in ticks, saved into the .flp
         self.flp_patterns, self.pl_undo, self.clipboard, self.saves = None, [], [], 0
+        self.markers = []            # (tick, name, None) saved into the .flp
         self.roll_stuck = None       # channel the piano roll keeps showing even after a reopen (FL misbehaving)
         system = tmp / "FL" / "Data" / "System"
         system.mkdir(parents=True)
@@ -201,6 +202,10 @@ class Fake:
             idle_only()
             f.pats.__setitem__(i, n) if n else f.pats.pop(i, None)
 
+        def clone_pattern(i=None):
+            new = max([*f.pats, f.pattern]) + 1
+            f.pats[new] = f"{f.pats.get(i, f'Pattern {i}')} #2"
+            f.pattern = new
         def pat_len(i, n):
             idle_only()
             f.log.append(("length", i, n))
@@ -208,12 +213,13 @@ class Fake:
         mod("patterns", patternMax=lambda: 999, patternNumber=lambda: f.pattern, getPatternName=lambda i: f.pats.get(i, f"Pattern {i}"),
             setPatternName=pat_name, isPatternDefault=lambda i: i != 2, getPatternColor=cp["get"], setPatternColor=cp["set"],
             jumpToPattern=lambda i: setattr(f, "pattern", i), setPatternLength=pat_len,
-            getPatternLength=lambda i: f.plen.get(i, 16), clearPattern=lambda i: f.log.append("DIALOG"))
+            getPatternLength=lambda i: f.plen.get(i, 16), clearPattern=lambda i: f.log.append("DIALOG"),
+            clonePattern=clone_pattern)
         mod("playlist", trackCount=lambda: 500, getTrackName=lambda i: f.pl.get(i, f"Track {i}"), setTrackName=lambda i, n: f.pl.__setitem__(i, n),
             getTrackColor=cl["get"], setTrackColor=cl["set"], muteTrack=lambda i, v: f.log.append(("plmute", i, v)), isTrackMuted=lambda i: i in getattr(f, "pl_muted", ()), soloTrack=lambda i, v: f.log.append(("plsolo", i, v)))
         mod("arrangement", selectionStart=lambda: f.sel[0], selectionEnd=lambda: f.sel[1],
             selectionClear=lambda: setattr(f, "sel", (0, 0)), selectionSet=lambda a, b, *r: setattr(f, "sel", (a, b)),
-            addAutoTimeMarker=lambda t, n: f.log.append(("marker", t, n)))
+            addAutoTimeMarker=lambda t, n: (f.log.append(("marker", t, n)), f.markers.append((t, n, None))))
         def tabs(direction):                             # FL: steps through ALL, STARRED, TAGS, ...; returns the name
             f.tab = (f.tab + (1 if direction == 43 else -1)) % len(f.tabs)
             f.cursor = 0
@@ -250,7 +256,7 @@ class Fake:
                     p.write_bytes(b"FLhd saved")
                 else:                           # the playlist FLLink reads back from the saved file
                     import flp_maker
-                    p.write_bytes(flp_maker.flp(sorted(f.pl_clips), f.flp_patterns))
+                    p.write_bytes(flp_maker.flp(sorted(f.pl_clips), f.flp_patterns, markers=f.markers))
                     f.saves += 1
             f.later.append(write)
             return 1

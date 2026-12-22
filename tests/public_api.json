@@ -130,6 +130,9 @@
    "name"
   ],
   "fllink.arrange.Pattern": null,
+  "fllink.arrange.Pattern.clone": [
+   "name="
+  ],
   "fllink.arrange.Pattern.color": [
    "value"
   ],
@@ -239,6 +242,9 @@
   "fllink.arrange.ProjectCommands.marker": [
    "bar",
    "name"
+  ],
+  "fllink.arrange.ProjectCommands.markers": [
+   "file="
   ],
   "fllink.arrange.ProjectCommands.pattern": [
    "ref",
@@ -892,7 +898,8 @@
   ],
   "fllink.plugindb": null,
   "fllink.plugindb.effects": [
-   "root="
+   "root=",
+   "kind="
   ],
   "fllink.plugindb.find": [
    "name",
@@ -906,6 +913,9 @@
   "fllink.plugindb.fl_root": [
    "midi_file"
   ],
+  "fllink.plugindb.instruments": [
+   "root="
+  ],
   "fllink.plugindb.presets": [
    "plugin",
    "midi_file"
@@ -913,6 +923,14 @@
   "fllink.plugindb.relative_to_fl": [
    "preset",
    "midi_file"
+  ],
+  "fllink.plugindb.sample_roots": [
+   "midi_file"
+  ],
+  "fllink.plugindb.samples": [
+   "midi_file",
+   "search=",
+   "limit="
   ],
   "fllink.score": null,
   "fllink.score.Notes": null,
@@ -1033,6 +1051,9 @@
    "timeout="
   ],
   "fllink.sdk.FL.info": [],
+  "fllink.sdk.FL.instruments": [
+   "search="
+  ],
   "fllink.sdk.FL.key": [
    "bars=",
    "top="
@@ -1047,6 +1068,9 @@
   "fllink.sdk.FL.marker": [
    "bar",
    "name"
+  ],
+  "fllink.sdk.FL.markers": [
+   "file="
   ],
   "fllink.sdk.FL.master_to": [
    "lufs=",
@@ -1109,6 +1133,11 @@
    "snap"
   ],
   "fllink.sdk.FL.run_last_script": [],
+  "fllink.sdk.FL.samples": [
+   "search=",
+   "measure=",
+   "limit="
+  ],
   "fllink.sdk.FL.save": [
    "timeout="
   ],

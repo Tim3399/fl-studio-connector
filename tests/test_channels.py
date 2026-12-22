@@ -43,3 +43,26 @@ def test_restore_puts_channel_levels_and_instrument_back(fake):  # noqa: F811
     assert fake.cvol[1] == 0.78125 and ch.pan() == 0 and ch.pitch() == 0
     assert ch.mute(False) is False and ch.get("Cutoff")["value"] == 0.5
     assert fake.fl.restore({**snap, "channels": []})["changes"] >= 0      # an old snapshot without channels
+
+
+def test_clone_pattern_finds_and_names_the_copy(fake):  # noqa: F811
+    fake.pats = {1: "Drums", 2: "Bass"}
+    c = fake.fl.pattern("Bass").clone("Bass B")
+    assert c.index == 3 and c.name == "Bass B" and fake.pats[3] == "Bass B"
+
+
+def test_instruments_and_samples_are_listed_and_measured(fake):  # noqa: F811
+    import numpy as np
+    import soundfile as sf
+    gen = fake.tmp / "user/FL Studio/Presets/Plugin database/Generators/Fruity/3x Osc.fst"
+    gen.parent.mkdir(parents=True); gen.write_bytes(b"x")
+    kick = fake.tmp / "FL/Data/Patches/Packs/Drums/Kicks/22in Kick.wav"
+    kick.parent.mkdir(parents=True)
+    t = np.arange(24000) / 48000
+    sf.write(kick, 0.5 * np.sin(2 * np.pi * 60 * t) * np.exp(-6 * t), 48000)
+    (kick.parent / "notes.txt").write_text("x")
+    assert fake.fl.instruments("osc") == ["3x Osc"]
+    rows = fake.fl.samples("drums kick", measure=True)
+    assert [r["item"] for r in rows] == ["Kicks/22in Kick.wav"] and rows[0]["seconds"] == 0.5
+    assert rows[0]["lufs"] is not None and "bands_db" in rows[0]
+    assert fake.fl.samples("snare") == []

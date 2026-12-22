@@ -38,6 +38,7 @@ the value of the last expression, and every recording with its measurements and 
 
 fl.scan()                         all used mixer tracks: level, pan, eq, fx, channels, sends
 fl.plugins("comp")                installed effects whose name contains the word
+fl.instruments("osc"); fl.samples("kick", measure=True)   installed instruments; samples with length, LUFS, bands
 t = fl.track("Vocals")            by name or mixer index; "Master" is 0
 t.volume(db=-6) / t.volume(change=-1.5) / t.pan(-0.2) / t.mute(True)
 t.eq(band, gain=, freq=, width=)  FL's built-in 3-band mixer EQ. Do NOT use it for EQ work: use t.parametric_eq
@@ -113,7 +114,9 @@ fl.place_pattern("Drums Verse", 17, "Drums")   one pattern at a bar on a track: 
                                                there and FLLink checks it. Prefer copy_bars for whole sections.
 fl.ensure_automation("Bass Cutoff", "the Cutoff knob of 'Bass'")   FLLink Tap asks the user to create it, FLLink
                                                names it and checks it is on the playlist; its curve is drawn by hand
-fl.playlist_track(1).mute(); fl.marker(17, "Drop"); fl.select((17, 25)); fl.play(17); fl.stop()
+fl.marker(17, "Drop"); fl.markers()            add a marker once (checked in the saved file); list them
+p.clone("Drums B")                             a copy of a pattern for a VARIATION; a repeat is the same pattern again
+fl.playlist_track(1).mute(); fl.select((17, 25)); fl.play(17); fl.stop()
 fl.ensure_tap()                   start check: FLLink Tap (records inside FL) must sit in the master's LAST slot.
                                   If it is not ok, recording refuses: tell the user its note (load or drag it there).
 fl.tap_window(open_on_job=None)  open FLLink Tap's window now; open_on_job=False stops the connector opening it

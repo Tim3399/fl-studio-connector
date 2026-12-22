@@ -212,6 +212,24 @@ class FL(ProjectCommands, SkillCommands):
         """Names of installed effects that `track.add()` can load."""
         return sorted(n for n in plugindb.effects() if search.lower() in n.lower())
 
+    def instruments(self, search: str = "") -> list[str]:
+        """Names of installed instruments (FL's own and scanned plug-ins) for fl.ensure_channel(name, instrument)."""
+        return sorted(n for n in plugindb.instruments() if search.lower() in n.lower())
+
+    def samples(self, search: str = "", measure: bool = False, limit: int = 50) -> list[dict]:
+        """Samples in FL's Packs (and folders in the "sample_roots" setting) whose path holds every word of
+        `search`: [{"item", "file"}]; item goes to fl.ensure_channel/channel.load. measure=True adds the length,
+        loudness, true peak and spectrum (bands_db) of each file, read from disk without FL."""
+        rows = plugindb.samples(self.info()["midi_file"], search, limit)
+        if measure:
+            for r in rows:
+                try:
+                    s = audio.measure(r["file"])
+                    r.update({k: s.get(k) for k in ("seconds", "lufs", "true_peak_db", "bands_db") if k in s})
+                except Exception as e:                       # a file soundfile cannot read
+                    r["error"] = str(e)[:120]
+        return rows
+
     def presets(self, plugin: str, search: str = "") -> list[str]:
         """Presets that track.add(plugin, preset=...) can load."""
         found = plugindb.presets(plugin, self.info()["midi_file"])

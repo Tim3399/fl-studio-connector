@@ -20,10 +20,10 @@ def _builtin_db() -> list[Path]:
     return [r / "Data" / "Patches" / "Plugin database" for r in roots]
 
 
-def effects(root: Path | None = None) -> dict[str, Path]:
+def effects(root: Path | None = None, kind: str = "Effects") -> dict[str, Path]:
     found: dict[str, Path] = {}
     for db in ([root] if root else [paths.plugin_db(), *_builtin_db()]):
-        for base in (db / "Effects", db / "Installed" / "Effects"):
+        for base in (db / kind, db / "Installed" / kind):
             try:
                 files = sorted(base.rglob("*.fst")) if base.is_dir() else ()
             except OSError:                                  # macOS may refuse to list Documents
@@ -31,6 +31,42 @@ def effects(root: Path | None = None) -> dict[str, Path]:
             for f in files:
                 found.setdefault(f.stem, f)
     return found
+
+
+def instruments(root: Path | None = None) -> dict[str, Path]:
+    """Instruments (generators) in FL's plug-in database: FL's own and the scanned VST/AU/CLAP ones."""
+    return effects(root, "Generators")
+
+
+SOUND = (".wav", ".aif", ".aiff", ".flac", ".mp3", ".ogg")
+
+
+def sample_roots(midi_file: str | None) -> list[Path]:
+    """FL's Packs folder, then the folders in the "sample_roots" setting of FLLink's config."""
+    root = fl_root(midi_file)
+    roots = [root / "Data" / "Patches" / "Packs"] if root else []
+    return roots + [Path(p) for p in paths.config().get("sample_roots", [])]
+
+
+def samples(midi_file: str | None, search: str = "", limit: int = 100) -> list[dict]:
+    """Sound files whose folder or name contains every word of `search`: {"item": "Kicks/22in Kick.wav", "file"}.
+    "item" is what fl.ensure_channel and channel.load take."""
+    words = search.lower().split()
+    out = []
+    for base in sample_roots(midi_file):
+        try:
+            files = sorted(base.rglob("*")) if base.is_dir() else ()
+        except OSError:
+            files = ()
+        for f in files:
+            if f.suffix.lower() not in SOUND:
+                continue
+            item = f"{f.parent.name}/{f.name}"
+            if all(w in str(f.relative_to(base)).lower() for w in words):
+                out.append({"item": item, "file": str(f)})
+                if len(out) >= limit:
+                    return out
+    return out
 
 
 def find(name: str, root: Path | None = None) -> Path:

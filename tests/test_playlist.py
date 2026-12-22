@@ -14,7 +14,8 @@ def song(fake, tmp_path, monkeypatch):  # noqa: F811 - pytest fixture
     patterns = {1: ("Drums Verse @ 1, 9", kick), 2: ("Hook @ 5", vocal), 3: ("Fill", kick)}
     clips = [(0, 1, 2 * BAR, 1), (16 * BAR, 1, 2 * BAR, 1), (4 * BAR, 2, 4 * BAR, 2), (5 * BAR, 3, BAR, 2)]
     file = tmp_path / "Song.flp"
-    file.write_bytes(flp_maker.flp(clips, patterns))
+    marks = [(8 * BAR, "Chorus", None), (24 * BAR, "Bridge", (3, 4))]
+    file.write_bytes(flp_maker.flp(clips, patterns, markers=marks))
     monkeypatch.setenv("FLLINK_PROJECT", str(file))
     return fake
 
@@ -26,6 +27,8 @@ def test_arrangement_reads_the_saved_file(song):
     assert [(c["bar"], c["track"], c["name"]) for c in a["clips"]] == [
         (1, 1, "Drums Verse @ 1, 9"), (5, 2, "Hook @ 5"), (6, 2, "Fill"), (17, 1, "Drums Verse @ 1, 9")]
     assert a["clips"][0]["channels"] == ["808"] and a["clips"][0]["bars"] == 2
+    assert a["markers"] == [{"bar": 9, "name": "Chorus"}, {"bar": 25, "name": "Bridge", "time_signature": "3/4"}]
+    assert a["time_signature"] == "4/4"
     assert not [e for e in song.log[len(before):] if isinstance(e, tuple) and e[0] in ("plmute", "link")]
 
 
@@ -142,3 +145,9 @@ def test_ensure_automation_waits_for_the_new_clip_and_names_it(edits):
     r = fl.ensure_automation("Bass Cutoff", "the Cutoff knob of 'Bass'")
     assert r == {"index": 2, "name": "Bass Cutoff", "created": True, "in_playlist": True}
     assert fl.ensure_automation("bass cutoff", "x")["created"] is False
+
+
+def test_marker_is_added_once_and_checked_in_the_saved_file(edits):
+    r = edits.fl.marker(9, "Drop")
+    assert r["added"] and edits.fl.markers() == [{"bar": 9, "name": "Drop"}]
+    assert edits.fl.marker(9, "Drop")["added"] is False and len(edits.markers) == 1

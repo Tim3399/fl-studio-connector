@@ -45,7 +45,7 @@ def _source(fl, file) -> tuple[Path, dict]:
 
 
 def arrangement(fl, file=None) -> dict:
-    """{"source", "bars_per_beat", "clips": [{"track", "track_name", "bar", "bars", "pattern", "name", "channels"}]}
+    """{"source", "beats_per_bar", "time_signature", "markers": [{"bar", "name"}], "clips": [{"track", "track_name", "bar", "bars", "pattern", "name", "channels"}]}
     from the saved file, sorted by bar and track. Channel and audio clips have "channel" instead of "pattern".
     Track names are live (FL's API), the rest is the saved file."""
     file, src = _source(fl, file)
@@ -72,7 +72,10 @@ def arrangement(fl, file=None) -> dict:
                        name=song.channels.get(c["channel"], {}).get("name") or f"Channel {c['channel']}")
         out.append(row)
     out.sort(key=lambda r: (r["bar"], r["track"]))
-    return {"source": src, "beats_per_bar": song.beats_per_bar, "clips": out}
+    marks = [{"bar": round(m["tick"] / per_bar + 1, 4), "name": m["name"],
+              **({"time_signature": "/".join(map(str, m["signature"]))} if m["signature"] else {})} for m in song.markers]
+    return {"source": src, "beats_per_bar": song.beats_per_bar, "time_signature": "/".join(map(str, song.time_signature)),
+            "markers": sorted(marks, key=lambda m: m["bar"]), "clips": out}
 
 
 def check(fl, file=None) -> dict:

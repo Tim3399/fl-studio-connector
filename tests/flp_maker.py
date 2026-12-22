@@ -32,9 +32,9 @@ def note(tick: int, channel: int, length: int, pitch: int, muted: bool = False) 
     return bytes(raw)
 
 
-def flp(clips, patterns=None, channels=None, ppq: int = 96, version: str = "26.1.7.5000") -> bytes:
+def flp(clips, patterns=None, channels=None, ppq: int = 96, version: str = "26.1.7.5000", markers=()) -> bytes:
     """clips: (start ticks, pattern, length ticks, track); patterns: {number: (name, [note bytes])};
-    channels: {index: name}."""
+    channels: {index: name}; markers: (tick, name, None or (numerator, denominator))."""
     body = _event(199, version.encode() + b"\0")
     for index, name in (channels or {0: "808", 1: "Voc"}).items():
         body += _event(64, struct.pack("<H", index)) + _event(192, _text(name))
@@ -42,5 +42,10 @@ def flp(clips, patterns=None, channels=None, ppq: int = 96, version: str = "26.1
         body += _event(65, struct.pack("<H", number)) + _event(193, _text(name))
         if notes:
             body += _event(224, b"".join(notes))
-    body += _event(99, struct.pack("<H", 0)) + _event(233, b"".join(clip(*c) for c in clips))
+    body += _event(99, struct.pack("<H", 0))
+    for tick, name, sig in markers:                            # sig (3, 4) makes a time signature marker
+        body += _event(148, struct.pack("<I", tick + (0x08000000 if sig else 0))) + _event(205, _text(name))
+        if sig:
+            body += _event(33, bytes([sig[0]])) + _event(34, bytes([sig[1]]))
+    body += _event(233, b"".join(clip(*c) for c in clips))
     return b"FLhd" + struct.pack("<IhHH", 6, 0, 0, ppq) + b"FLdt" + struct.pack("<I", len(body)) + body

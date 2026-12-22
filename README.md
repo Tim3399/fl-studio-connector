@@ -256,13 +256,15 @@ p.move_notes("Ch 0", "Kick", pitches=["C5"])                  # move notes to an
 p.quantize("Bass", "1/16"); p.humanize("Keys", seed=0)        # each returns "before": p.write(ch, r["before"]) undoes it
 p.transpose("Lead", -12); p.fit_scale("Lead", "A minor")
 p.key(); fl.key()                                             # likely keys (Krumhansl-Schmuckler) of a pattern or the song
-fl.marker(17, "Drop"); fl.select((17, 25)); fl.play(17); fl.stop()
+b = p.clone("Drums B")                                        # a copy for a variation; repeats reuse ONE pattern
+fl.marker(17, "Drop"); fl.markers()                           # added once, checked in the saved file
+fl.select((17, 25)); fl.play(17); fl.stop()
 ```
 
 ### Arrangement check
 
 ```python
-a = fl.arrangement()          # every clip: track, bar, length in bars, pattern, its channels
+a = fl.arrangement()          # every clip: track, bar, length in bars, pattern, its channels; markers, time signature
 r = fl.check_arrangement()    # names promise bars: "Drums Verse @ 17, 33"; missing, extra and overlapping clips
 fl.why_silent("Bass", 17)     # the first break: no note there, muted playlist track, muted channel, mixer, routing
 ```
@@ -297,6 +299,8 @@ fl.ensure_channel("Kick", "Kicks/22in Kick.wav")
 fl.channel("Lead").load("Pluck.fst")         # a preset file, sample or plug-in from FL's browser
 fl.channel("Lead").presets(); fl.channel("Lead").preset("Pluck")   # internal presets, then .params()
 fl.browser.find("FLEX"); fl.browser.selected()
+fl.instruments("osc")                         # installed instruments from FL's plug-in database
+fl.samples("kick 808", measure=True)          # files in FL's Packs (+ config "sample_roots"): item, length, LUFS, bands
 ch = fl.channel("Lead")
 ch.volume(db=-6); ch.pan(-0.2); ch.pitch(20); ch.mute(); ch.solo(False)   # channel rack levels, read back
 ch.set("Cutoff", "2 kHz"); ch.get("Cutoff"); ch.instrument().params("cut")  # the instrument's parameters

@@ -283,6 +283,22 @@ class Pattern(Labelled):
                               f"of at most {got / per_bar:g} bars.")
         return out
 
+    def clone(self, name: str | None = None) -> Pattern:
+        """A copy of this pattern with all its notes (FL's clonePattern; FL closes the piano roll for it), renamed
+        to `name`. For a variation of a part: clone, then change the copy. Repeats of the same part are placements
+        of ONE pattern, not clones."""
+        b = self.fl.bridge
+        before = {i for i, _, _ in b.call("link.project")["patterns"]}
+        b.call("patterns.clonePattern", self.index)
+        after = {i: n for i, n, _ in b.call("link.project")["patterns"]}
+        here = b.call("patterns.patternNumber")
+        new = sorted(set(after) - before) or ([here] if here not in before else [])
+        if len(new) != 1:
+            raise FLError(f"FL's clone of pattern {self.name!r} cannot be told apart (new patterns: {new}). "
+                          "Check the pattern list.")
+        copy = Pattern(self.fl, new[0], after.get(new[0], ""))
+        return copy.rename(name) if name else copy
+
     def steps(self, channel, grid: str) -> str:
         """Step sequencer, 16 steps a bar: steps("Kick", "x...x...x...x..."). Needs no script run."""
         ch = self.fl.channel(channel).index
@@ -792,9 +808,28 @@ class ProjectCommands:
             raise ValueError("Bars count from 1")
         return round((bar - 1) * self.info()["ppb"])
 
-    def marker(self, bar: float, name: str) -> None:
-        """Add a named time marker to the playlist, such as "Drop"."""
+    def markers(self, file=None) -> list[dict]:
+        """The playlist's time markers from the saved file: [{"bar", "name"}], time signature markers with
+        "time_signature". fl.arrangement() has them too."""
+        from .playlist import arrangement
+        return arrangement(self, file)["markers"]
+
+    def marker(self, bar: float, name: str) -> dict:
+        """Add a named time marker to the playlist, such as "Drop", unless one with that name is already there.
+        FLLink saves and reads the file back to check it; on a mismatch it undoes FL's step."""
+        from .sections import _clips
+        _clips(self)                                             # saves, so the file is current
+        have = self.markers()
+        if any(abs(m["bar"] - bar) < 1e-3 and m["name"] == name for m in have):
+            return {"marker": name, "bar": bar, "added": False}
         self.bridge.call("arrangement.addAutoTimeMarker", self._ticks(bar), name)
+        _clips(self)
+        now = self.markers()
+        if any(abs(m["bar"] - bar) < 1e-3 and m["name"] == name for m in now) and len(now) == len(have) + 1:
+            return {"marker": name, "bar": bar, "added": True}
+        self.bridge.call("general.undoUp")
+        raise FLError(f"FL did not add the marker {name!r} at bar {bar:g} as asked (markers now: {now}). "
+                      "FLLink undid the step.")
 
     def select(self, bars: tuple[float, float] | None) -> None:
         """Select a range in the playlist, which playback then loops. None clears it."""
