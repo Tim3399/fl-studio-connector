@@ -407,6 +407,7 @@ def _one_backup(fl):
         yield
     finally:
         fl._backup = None
+        fl.bridge.call("arrangement.selectionClear")       # the marked bar of a click that never came
 
 
 def arrange(fl, plan: dict, dry: bool = False, timeout: float | None = None) -> dict:

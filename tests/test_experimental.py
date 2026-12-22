@@ -55,11 +55,18 @@ def test_automate_arms_plays_disarms_and_checks(fake, monkeypatch):  # noqa: F81
     cards, sent = [], []
     monkeypatch.setattr("fllink.tap.ask_until", lambda fl, steps, done, timeout, **k: cards.append(steps) or True)
     fake.fl.tempo_wait = 0
-    real = fake.fl.bridge.call
+    placed = []
+    monkeypatch.setattr("fllink.sections.place_pattern", lambda fl, p, bar, track, t=None: placed.append((p, bar, track)))
+    real, many, recorded = fake.fl.bridge.call, fake.fl.bridge.batch, set()
 
-    def call(name, *args, **kw):                      # the song moves 4 bars per position read
-        if name == "transport.getSongPos" and fake.playing:
-            fake.pos += 4 * 384
+    def batch(ops, *a, **k):
+        if fake.playing and ops[0][0] == "transport.getSongPos":
+            fake.pos += 4 * 384                       # the song moves 4 bars per position read
+            recorded.add(fake.pattern)
+        return many(ops, *a, **k)
+    monkeypatch.setattr(fake.fl.bridge, "batch", batch)
+
+    def call(name, *args, **kw):
         if name == "plugins.setParamValue":
             sent.append(args[0])
         return real(name, *args, **kw)
@@ -67,8 +74,13 @@ def test_automate_arms_plays_disarms_and_checks(fake, monkeypatch):  # noqa: F81
     r = fake.fl.automate(fx, "Gain", {1: 0.2, 9: 0.8})
     assert "Arm recording" in cards[0] and "Switch FL's recording off" in cards[1] and not fake.playing
     assert sent and min(sent) >= 0.2 and max(sent) <= 0.8
+    # FL records into the selected pattern: a new one of its own, never one of the song's
+    (p, bar, track), = placed
+    assert recorded == {p} and fake.pats[p] == "Gain 1-9" == r["pattern"] and (bar, track) == (1, "Automation")
+    assert fake.pattern == 1 and fake.pats[1] == "Intro"
     assert r["experimental"] and not r["ok"] and "does not play the curve" in r["note"]   # the fake records nothing
     monkeypatch.setattr(automation, "param_at", lambda fl, fx, name, bar: automation.curve({1: 0.2, 9: 0.8}, bar))
     assert fake.fl.automate(fx, "Gain", {1: 0.2, 9: 0.8})["ok"]
+    assert fake.pats[placed[1][0]] == "Gain 1-9 (2)"
     with pytest.raises(ValueError):
         fake.fl.automate(fx, "Gain", {1: 2, 9: 0.8})

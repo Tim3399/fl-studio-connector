@@ -279,12 +279,14 @@ def place_pattern(fl, pattern, bar: float, track, timeout: float | None = None) 
             return True
         return None
     from . import tap
-    tap.ask_until(fl, f"Place pattern '{p.name}' in FL's playlist on track {t.index} ('{t.name}') at bar {bar:g}: "
-                      f"FL has selected the pattern and marked bar {bar:g}; click there with the pencil. FLLink sees "
-                      "it by itself.", done, timeout or fl.ask_timeout, every=2, what=f"placing {p.name!r}")
+    try:
+        tap.ask_until(fl, f"Place pattern '{p.name}' in FL's playlist on track {t.index} ('{t.name}') at bar {bar:g}: "
+                          f"FL has selected the pattern and marked bar {bar:g}; click there with the pencil. FLLink "
+                          "sees it by itself.", done, timeout or fl.ask_timeout, every=2, what=f"placing {p.name!r}")
+    finally:
+        b.call("arrangement.selectionClear")
     new = next(c for c in found if _has([c], bar, t.index, pattern=p.index))
     other = sorted((_count(found) - _count(before) - Counter([_key(new)])).elements(), key=repr)
-    b.call("arrangement.selectionClear")
     return {"placed": True, "already": False, "other_changes": other}
 
 

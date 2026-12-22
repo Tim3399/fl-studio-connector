@@ -494,7 +494,9 @@ written against (version 37) have no swing, no plug-in mute and no automation po
 time which functions it has (`link.api`), never guesses one, and keeps a write only if reading it back matches:
 `fl.swing(percent)` uses a get/set pair named "shuffle" or "swing", else FLLink Tap asks the user to turn the knob;
 `fx.mute()` uses a plug-in mute pair, else it sets the slot's mix to 0 and `fx.mute(False)` puts the mix back.
-`fl.automate(fx, name, points)` draws a curve: the user arms FL's recording for automation on an FLLink Tap card,
+`fl.automate(fx, name, points)` draws a curve. FL records into the pattern that is selected, so FLLink makes a new
+pattern of the curve's length ("Cutoff 17-25") and FLLink Tap asks the user to place it on the playlist track
+"Automation"; the song's own patterns stay as they are. The user then arms FL's recording for automation on a card,
 FLLink plays the bars and moves the control along the points, the user disarms, and FLLink reads the control at
 every point to check what FL plays. Whether FL records a script's changes at all is the open question.
 

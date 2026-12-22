@@ -133,7 +133,8 @@ fl.tempo_changes({1: 120, 33: 128})            tempo changes: checked per bar wi
                                                play them yet, FLLink Tap asks the user for the tempo automation
 fl.swing(50); fx.mute()                        EXPERIMENTAL: FL's own function if this FL has one (checked by
                                                readback), else Tap card (swing) or mix 0 (mute); "via" says which
-fl.automate(fx, "Cutoff", {17: "200 Hz", 25: "8 kHz"})   EXPERIMENTAL curve: Tap asks the user to arm recording,
+fl.automate(fx, "Cutoff", {17: "200 Hz", 25: "8 kHz"})   EXPERIMENTAL curve: Tap asks the user to place a new
+                                               pattern for it (your patterns stay untouched) and arm recording,
                                                FLLink plays and moves the control, then checks it point by point
 fl.ensure_channel("Bass", "3x Osc")            the channel, created if missing: Alt+C clone, browser item loaded with
                                                Enter, checked; "Kicks/22in Kick.wav" for samples. FL must be in front
