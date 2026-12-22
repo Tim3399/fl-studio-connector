@@ -250,16 +250,32 @@ Where the parameter names come from: for EQ 2, Compressor, Limiter, Reeverb 2, D
 Stereo Enhancer, FLStudioMCP lists names from a running FL 26.1. Single controls in them and all other plug-ins follow
 the FL manual and are unverified. `fllink learn` shows what matches on your system and writes `~/FLLink/effects.json`.
 
+### Maximus
+
+```python
+fx = t.maximus(low={"pre": 3, "attack": 5, "release": 120}, high={"post": -1, "compression": False},
+               crossovers=(120, 5000), low_cut=25, lookahead=2)
+fx.band("master", pre=2, detection="Peak"); fx.compression("low", False)   # COMP OFF of one band
+fx.crossovers(); fx.mapping()     # read the crossovers; which FL parameter FLLink takes for which control
+```
+
+Bands are low, mid, high and master, each with `pre`, `post` (dB), `attack`, `release`, `release2`, `sustain` (ms),
+`curve`, `detection`, `separation`, `solo`, `saturation` and `ceiling` (the last two as the text FL shows). The
+parameter names have not been read from a running FL yet, so FLLink reads them at run time and assigns them strictly: every
+word must say one band and one control, no second parameter may claim the same, and FL must show the expected unit.
+Whatever is not clear is not set and is listed with the reason. Maximus has no threshold or ratio knob; both are points of
+the curve in its window. Drive the curve with `pre`, or load a preset (`t.maximus(preset="...")`).
+
 ### Compression over time (Maximus and other dynamics effects)
 
 ```python
-r = fl.dynamics("Master", bars=(49, 57), bands=(120, 5000))      # the Maximus on the master, its two crossovers in Hz
+r = fl.dynamics("Master", bars=(49, 57))                         # the Maximus on the master, at its crossovers
 r["summary"]; r["moments"]; r["per_bar"]; r["files"]             # files: timeline as CSV, SVG picture and JSON
 fl.dynamics("Drums", slot=2, bars=(17, 21), file="drums-comp")   # any effect, slots count from 0
-fl.dynamics("Master", bars=(49, 57), off={"<COMP OFF parameter>": 1})   # compression alone, see below
+fl.dynamics("Master", bars=(49, 57), off="compression")   # Maximus' compression alone, see below
 ```
 
-On the command line: `fllink dynamics Master 49-57 --bands 120,5000 --out master-comp`.
+On the command line: `fllink dynamics Master 49-57 --compression --out master-comp`.
 
 FL's script API reports no gain reduction of any plug-in, so FLLink measures it: it records the bars in real time with
 the effect and with its mix at 0, lines both passes up and compares 50 ms windows per band. Per band and window the
@@ -268,16 +284,16 @@ CSV holds the level without the effect, the change and the reduction. The number
 - `change_db`: everything the effect does to the band's level, so also its gain and saturation.
 - `reduction_db`: the change below its resting value (where the effect acts least). Fixed output gain drops out. If the
   effect never lets go, it really reduces more: read it as "at least".
-- `off={...}` compares with single parameters switched instead of mix 0. Maximus' COMP OFF turns off only a band's
+- `off="compression"` compares with Maximus' COMP OFF in every band instead of mix 0. That turns off only a band's
   compression envelope and leaves the rest of the band active
-  ([manual](https://flstudio.image-line.com/help/html/plugins/Maximus_Controls.htm)),
-  so with it switched on every band the change is the compression alone. `fx.params()` lists the names; FLLink does not
-  know them yet.
+  ([manual](https://flstudio.image-line.com/help/html/plugins/Maximus_Controls.htm)), so the change is the compression
+  alone. If FLLink cannot tell the switches, it says so before recording. `off={"<parameter>": value}` does the same
+  with any parameters of any effect.
 
 Effects behind the measured one (later slots, buses, the master) are at mix 0 in both passes, because a limiter there
 would even out the difference; every mix is set back and checked. A track other than the master plays solo, so an
-effect keyed by another track may not react. Without `bands` FLLink splits at 200 Hz and 4 kHz, which are not
-Maximus' crossovers. If the song plays differently each time, the answer carries a `warning`. Not yet tested live.
+effect keyed by another track may not react. Without `bands` FLLink takes Maximus' crossovers if FL shows
+them in Hz, else 200 Hz and 4 kHz; `bands` in the answer says which. If the song plays differently each time, the answer carries a `warning`. Not yet tested live.
 
 ## Export
 

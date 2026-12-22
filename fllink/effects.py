@@ -221,6 +221,14 @@ class EffectCommands:
         from .fx.gross_beat import command
         return command(self, time_slot, volume_slot, preset, mix, new, **values)
 
+    def maximus(self, low: dict | None = None, mid: dict | None = None, high: dict | None = None,
+                master: dict | None = None, crossovers: tuple[float, float] | None = None, preset: str | None = None,
+                mix: float | None = None, new: bool = False, **values):
+        """Maximus: low=, mid=, high=, master= take {"pre": dB, "post": dB, "attack": ms, "release": ms, ...,
+        "compression": False}; crossovers=(120, 5000) in Hz; low_cut, lookahead, lmh_mix, linear_phase, slopes."""
+        from .fx.maximus import command
+        return command(self, low, mid, high, master, crossovers, preset, mix, new, **values)
+
     def _bare(self, plugin: str, new: bool, mix: float | None):
         same = [] if new else [f for f in self.fx if f.plugin.lower() == plugin.lower()]
         fx = same[-1] if same else self.add(plugin)

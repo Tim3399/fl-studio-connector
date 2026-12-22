@@ -11,6 +11,7 @@
   "doctor": [],
   "dynamics": [
    "--bands",
+   "--compression",
    "--out",
    "--slot",
    "bars",
@@ -566,6 +567,17 @@
    "_kind=",
    "**values"
   ],
+  "fllink.effects.EffectCommands.maximus": [
+   "low=",
+   "mid=",
+   "high=",
+   "master=",
+   "crossovers=",
+   "preset=",
+   "mix=",
+   "new=",
+   "**values"
+  ],
   "fllink.effects.EffectCommands.overdrive": [
    "_kind=",
    "**values"
@@ -795,6 +807,56 @@
    "**values"
   ],
   "fllink.fx.limiter.Limiter.spec": null,
+  "fllink.fx.maximus": null,
+  "fllink.fx.maximus.Maximus": null,
+  "fllink.fx.maximus.Maximus.band": [
+   "band",
+   "**values"
+  ],
+  "fllink.fx.maximus.Maximus.bypass": [],
+  "fllink.fx.maximus.Maximus.compression": [
+   "band=",
+   "on="
+  ],
+  "fllink.fx.maximus.Maximus.compression_off": [],
+  "fllink.fx.maximus.Maximus.crossovers": [
+   "low=",
+   "high="
+  ],
+  "fllink.fx.maximus.Maximus.get": [
+   "name"
+  ],
+  "fllink.fx.maximus.Maximus.mapping": [],
+  "fllink.fx.maximus.Maximus.mix": [
+   "level"
+  ],
+  "fllink.fx.maximus.Maximus.names": [],
+  "fllink.fx.maximus.Maximus.params": [
+   "search="
+  ],
+  "fllink.fx.maximus.Maximus.set": [
+   "name",
+   "value"
+  ],
+  "fllink.fx.maximus.Maximus.setup": [
+   "**values"
+  ],
+  "fllink.fx.maximus.command": [
+   "track",
+   "low=",
+   "mid=",
+   "high=",
+   "master=",
+   "crossovers=",
+   "preset=",
+   "mix=",
+   "new=",
+   "**values"
+  ],
+  "fllink.fx.maximus.role": [
+   "name",
+   "display"
+  ],
   "fllink.fx.parametric_eq2": null,
   "fllink.fx.parametric_eq2.ParametricEQ2": null,
   "fllink.fx.parametric_eq2.ParametricEQ2.band": [
@@ -1527,6 +1589,17 @@
   "fllink.sdk.Track.info": [],
   "fllink.sdk.Track.limiter": [
    "_kind=",
+   "**values"
+  ],
+  "fllink.sdk.Track.maximus": [
+   "low=",
+   "mid=",
+   "high=",
+   "master=",
+   "crossovers=",
+   "preset=",
+   "mix=",
+   "new=",
    "**values"
   ],
   "fllink.sdk.Track.mute": [

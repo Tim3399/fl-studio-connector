@@ -778,16 +778,16 @@ class FL(ProjectCommands, SkillCommands):
         return master_to(self, lufs, true_peak, bars, tolerance, passes, hear=hear)
 
     def dynamics(self, track: str | int = 0, slot: int | None = None, bars: tuple[float, float] | str = "full",
-                 bands: dict | tuple | None = None, file: str | Path | None = None, off: dict | None = None,
+                 bands: dict | tuple | None = None, file: str | Path | None = None, off: dict | str | None = None,
                  preroll: float = 1) -> dict:
         """How much an effect (Maximus, a compressor, a limiter) changes the level, when and in which band. Records
         `bars` with the effect and without it (two real-time passes) and compares 50 ms windows per band.
-        slot counts from 0; without it the track's Maximus. bands=(120, 5000) are the plug-in's crossovers in Hz, or
-        {"name": (low, high)}. Returns summary, strongest moments and per-bar values; "files" holds the timeline as
+        slot counts from 0; without it the track's Maximus. bands=(120, 5000) are crossovers in Hz, or
+        {"name": (low, high)}; without it Maximus' own, if FL shows them. Returns summary, strongest moments and per-bar values; "files" holds the timeline as
         CSV, SVG picture and JSON (file= names them). change_db includes gain and saturation; reduction_db is the
         change below its resting value, so an effect that never lets go reduces more than it shows.
-        off={"<parameter>": value} compares with these parameters switched instead of mix 0: with the compression of
-        every band turned off (Maximus: COMP OFF, names in fx.params()) the change is the compression alone.
+        off="compression" compares with COMP OFF in every band of a Maximus instead of mix 0: the change is then the
+        compression alone. off={"<parameter>": value} does the same with any parameters.
         Effects behind it are at mix 0 meanwhile, a track other than the master plays solo."""
         from . import dynamics
         return dynamics.measure(self, track, slot, bars, bands, file, off, preroll)

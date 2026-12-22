@@ -134,6 +134,7 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("track", nargs="?", default="0"); s.add_argument("bars", nargs="?", default="full", help="e.g. 17-25")
     s.add_argument("--slot", type=int, help="slot of the effect, from 0; default: the track's Maximus")
     s.add_argument("--bands", help="crossovers in Hz, e.g. 120,5000"); s.add_argument("--out", help="file name of the timeline")
+    s.add_argument("--compression", action="store_true", help="Maximus: compare with COMP OFF instead of mix 0")
     s = sub.add_parser("notes", help="show the notes of a range")
     s.add_argument("bars", nargs="?", default="full"); s.add_argument("--file", help=".flp or .mid; else the open project")
     s = sub.add_parser("run", help="run a Python file with `fl`"); s.add_argument("file")
@@ -245,7 +246,8 @@ def _command(fl: FL, a) -> None:
     elif a.cmd == "dynamics":
         bars = "full" if a.bars == "full" else tuple(float(x) for x in a.bars.split("-"))
         bands = tuple(float(x) for x in a.bands.split(",")) if a.bands else None
-        print(json.dumps(fl.dynamics(int(a.track) if a.track.isdigit() else a.track, a.slot, bars, bands, a.out),
+        print(json.dumps(fl.dynamics(int(a.track) if a.track.isdigit() else a.track, a.slot, bars, bands, a.out,
+                                     "compression" if a.compression else None),
                          indent=1, ensure_ascii=False))
     elif a.cmd == "run":
         exec(compile(Path(a.file).read_text(encoding="utf-8"), a.file, "exec"),

@@ -11,8 +11,7 @@ What the numbers mean:
   "at least".
 - With off={parameter: value} the second pass keeps the effect and only switches those parameters, e.g. Maximus' COMP
   OFF of each band, which leaves gain and saturation on (FL manual). The change is then the compression itself and the
-  resting change counts as 0. FLLink does not know Maximus' parameter names yet [needs `fllink learn`], so the caller
-  takes them from fx.params().
+  resting change counts as 0. off="compression" finds Maximus' switches by the names FL gives them (fx/maximus.py).
 
 Effects behind the measured one would react to its output (a limiter after Maximus evens the difference out), so they
 are at mix 0 in both passes and set back afterwards. [Live untested.]
@@ -31,7 +30,7 @@ from scipy.signal import butter, correlate, sosfiltfilt
 
 from .bridge import FLError
 
-CROSSOVERS = (200.0, 4000.0)                                   # FLLink's own; Maximus' are set by the user
+CROSSOVERS = (200.0, 4000.0)                                   # FLLink's own; used when the plug-in's are unknown
 WINDOW = 0.05                                                  # seconds per row
 FLOOR = -60.0                                                  # quieter windows say nothing about the effect
 CHUNK = 30.0                                                   # seconds filtered at once: a whole song is large
@@ -275,7 +274,7 @@ def _switched(fx, off: dict):
             fx.set(n, v)
 
 
-def measure(fl, track, slot: int | None = None, bars="full", bands=None, file=None, off: dict | None = None,
+def measure(fl, track, slot: int | None = None, bars="full", bands=None, file=None, off: dict | str | None = None,
             preroll: float = 1) -> dict:
     """Record `bars` with the effect and without it, compare, write the files. See FL.dynamics."""
     from . import paths
@@ -286,6 +285,17 @@ def measure(fl, track, slot: int | None = None, bars="full", bands=None, file=No
     mix = float(fl.bridge.call("mixer.getPluginMixLevel", t.index, fx.slot))
     if mix <= 0:
         raise ValueError(f"{fx.plugin} on {t.name!r} is at mix 0, so it does nothing. Set fx.mix(1) first.")
+    if isinstance(off, str):
+        if off != "compression" or not hasattr(fx, "compression_off"):
+            raise ValueError('off is {"<parameter>": value}, or "compression" for a Maximus')
+        off = fx.compression_off()
+        if not off:
+            raise ValueError("No band of this Maximus compresses (COMP OFF, muted or off). Nothing to measure.")
+    source = "as passed" if bands is not None else "FLLink's default, not the plug-in's crossovers"
+    if bands is None and hasattr(fx, "crossovers"):
+        bands = fx.crossovers()
+        if bands:
+            source = "the plug-in's crossovers, read from FL"
     for n in off or {}:
         fx.get(n)                                                  # an unknown name fails before the recording too
     with fl._section(bars, preroll) as (record, _seconds, rows, i):
@@ -305,7 +315,7 @@ def measure(fl, track, slot: int | None = None, bars="full", bands=None, file=No
     names = {r["index"]: {f["slot"]: f["plugin"] for f in r["fx"]} for r in rows}
     head = {"plugin": fx.plugin, "track": t.name, "slot": fx.slot, "bars": bars if bars == "full" else list(bars),
             "compared_with": {"parameters": off} if off else "mix 0",
-            "bands": "as passed" if bands is not None else "FLLink's default, not the plug-in's crossovers",
+            "bands": source,
             "bypassed_meanwhile": [f"{names[n][s]} (track {n}, slot {s})" for n, s, _ in others]}
     if result["match"] < MATCH:
         head["warning"] = (f"The two passes are not alike (correlation {result['match']}). The song may play differently "

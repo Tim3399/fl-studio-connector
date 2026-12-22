@@ -65,11 +65,17 @@ returns the plug-in again, so calls chain; print(fx) shows what FL now displays 
   t.pitcher(key="A minor")        Pitcher: key (all scales of p.fit_scale), notes(["A", "C", "E"]), allowed(), speed,
                                   fine_tune, formant. Key unknown: fl.key() lists likely ones from the notes
   fx.setup(name=value, ...)       several controls of a known plug-in at once
-fl.dynamics("Master", bars=(49, 57), bands=(120, 5000))   how much the track's Maximus reduces, when, in which band
-                                  (slot=3 for any other effect; bands = its crossovers in Hz, ask the user). Two passes,
-                                  with it and at mix 0; summary, moments, per bar, timeline files CSV/SVG/JSON. change_db
-                                  holds gain and saturation too; reduction_db is "at least". off={"<param>": value}
-                                  switches parameters (COMP OFF of each band, see fx.params()) for compression alone
+t.maximus(low={"pre": 3, "attack": 5, "release": 120}, high={"post": -1}, crossovers=(120, 5000), low_cut=25)
+                                  Maximus per band low/mid/high/master: pre, post (dB), attack, release, release2,
+                                  sustain (ms), curve 1..8, detection "Peak"/"RMS", separation -100 mono..100 wide,
+                                  compression False = COMP OFF. FLLink reads the names from FL; what is not clear is
+                                  NOT SET and named; fx.mapping() shows all. No threshold/ratio: they are the curve in
+                                  its window; drive it with pre, or load preset= from fl.presets("Maximus")
+fl.dynamics("Master", bars=(49, 57))   how much the track's Maximus reduces, when, in which band (slot=3 for any other
+                                  effect; bands=(120, 5000) if "bands" in the answer says default). Two passes, with it
+                                  and at mix 0; summary, moments, per bar, timeline files CSV/SVG/JSON. change_db holds
+                                  gain and saturation too; reduction_db is "at least". off="compression" compares with
+                                  COMP OFF: the compression alone, prefer it for Maximus
 fl.master_to(lufs=-14, true_peak=-1, bars=(49, 57))   loudness target on the master's limiter, measured per pass,
                                   set back if not reached; use the loudest section, each pass plays in real time
 t.add("Distructor", preset="...") with one of fl.presets("Distructor")
