@@ -128,6 +128,9 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("plugins", help="search effects"); s.add_argument("search", nargs="?", default="")
     s = sub.add_parser("listen", help="record and measure")
     s.add_argument("bars", nargs="?", default="full", help="e.g. 17-25, else the whole song"); s.add_argument("--solo")
+    s = sub.add_parser("export", help="write the mix to a file; without a path an MP3 for a model in ~/FLLink/exports")
+    s.add_argument("path", nargs="?", help="mix.wav, .flac, .aiff, .mp3 or .ogg"); s.add_argument("--bars", default="full", help="e.g. 17-25")
+    s.add_argument("--live", action="store_true", help="record in real time, never ask for FL's export")
     s = sub.add_parser("multitrack", help="record and compare the master and single tracks")
     s.add_argument("bars", help="e.g. 17-25"); s.add_argument("--folder", help="folder with FL's split mixer tracks export")
     s = sub.add_parser("dynamics", help="how much an effect (default: Maximus) reduces per band over time, as CSV, SVG, JSON")
@@ -251,6 +254,9 @@ def _command(fl: FL, a) -> None:
         bars = "full" if a.bars == "full" else tuple(float(x) for x in a.bars.split("-"))
         c = fl.listen(bars, solo=a.solo)
         print(c.path, json.dumps(c.stats, indent=2, ensure_ascii=False), sep="\n")
+    elif a.cmd == "export":
+        bars = "full" if a.bars == "full" else tuple(float(x) for x in a.bars.split("-"))
+        print(json.dumps(fl.export(a.path, bars, offline=False if a.live else None), indent=2, ensure_ascii=False))
     elif a.cmd == "multitrack":
         bars = "full" if a.bars == "full" else tuple(float(x) for x in a.bars.split("-"))
         m = fl.multitrack(bars, folder=a.folder)

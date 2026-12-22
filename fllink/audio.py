@@ -23,6 +23,12 @@ class Clip:
     seconds: float
     stats: dict = field(repr=False, default_factory=dict)
 
+    def mp3(self) -> Path:
+        """An MP3 of this recording for a model or an upload: 192 kbit/s, at most about 10 MB, next to the WAV. If the
+        recording goes above 0 dBFS the MP3 is turned down instead of clipped. The WAV and .stats stay as recorded."""
+        from .export.files import listening_copy
+        return listening_copy(self)[0]
+
     def __str__(self):
         return f"{self.label} ({self.seconds:.1f} s): {self.stats}"
 
@@ -169,5 +175,6 @@ def for_api(path: Path, max_mb: float = 40) -> tuple[bytes, float]:
     if channels == 1:
         x = x.mean(axis=1, keepdims=True)
     buf = io.BytesIO()
-    sf.write(buf, np.clip(x, -1, 1), target, format="WAV", subtype="PCM_16")
+    x = x / max(1.0, float(np.abs(x).max(initial=0.0)))         # above 0 dBFS: turned down, not clipped
+    sf.write(buf, x, target, format="WAV", subtype="PCM_16")
     return buf.getvalue(), mb

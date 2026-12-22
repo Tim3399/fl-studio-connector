@@ -34,7 +34,7 @@ def _analyse(source, fl, bars) -> dict:
             raise FLError(f"FLLink cannot read the audio file {file}: {e}") from None
         return {"file": str(file), **sibilance.find(x, rate)}
     import soundfile as sf
-    clip = fl.listen(bars, solo=source, hear=False)
+    clip = fl.listen(bars, solo=source, hear=False, offline=False)
     i = fl.info()
     x, rate = sf.read(str(clip.path), always_2d=True)
     return {"file": str(clip.path), **sibilance.find(x, rate, 1 if bars == "full" else bars[0], _bar(i))}

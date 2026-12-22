@@ -28,7 +28,7 @@ def master_to(fl, lufs: float = -14.0, true_peak: float = -1.0, bars: tuple[floa
     log = []
     try:
         for n in range(passes):
-            clip = fl.listen(bars, hear=False, label=f"master pass {n + 1}")
+            clip = fl.listen(bars, hear=False, label=f"master pass {n + 1}", offline=False)
             got, peak = clip.stats.get("lufs"), clip.stats.get("true_peak_db")
             if got is None:
                 raise FLError("The master is silent in these bars. Nothing to measure.")

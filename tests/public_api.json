@@ -22,6 +22,11 @@
    "-m",
    "file"
   ],
+  "export": [
+   "--bars",
+   "--live",
+   "path"
+  ],
   "install": [],
   "install-plugin": [
    "--bundle",
@@ -351,6 +356,7 @@
   ],
   "fllink.audio": null,
   "fllink.audio.Clip": null,
+  "fllink.audio.Clip.mp3": [],
   "fllink.audio.difference": [
    "before",
    "after"
@@ -681,24 +687,106 @@
   ],
   "fllink.effects.reference": [],
   "fllink.export": null,
+  "fllink.export.files": null,
+  "fllink.export.files.check": [
+   "fmt",
+   "bits",
+   "bitrate",
+   "clipping"
+  ],
+  "fllink.export.files.default_path": [
+   "project",
+   "name",
+   "fmt"
+  ],
+  "fllink.export.files.encode": [
+   "source",
+   "target",
+   "fmt",
+   "bits=",
+   "bitrate=",
+   "gain_db=",
+   "frames=",
+   "title=",
+   "comment="
+  ],
+  "fllink.export.files.format_of": [
+   "path",
+   "fmt",
+   "folder="
+  ],
+  "fllink.export.files.listening_copy": [
+   "clip"
+  ],
+  "fllink.export.files.llm_bitrate": [
+   "seconds"
+  ],
+  "fllink.export.files.lower_by": [
+   "clips",
+   "bits",
+   "clipping"
+  ],
+  "fllink.export.files.safe_name": [
+   "name"
+  ],
+  "fllink.export.files.scan": [
+   "path"
+  ],
+  "fllink.export.files.write_all": [
+   "items",
+   "fmt",
+   "overwrite=",
+   "bits=",
+   "bitrate=",
+   "clipping=",
+   "song_seconds=",
+   "comment="
+  ],
   "fllink.export.offline": null,
+  "fllink.export.offline.NotStarted": null,
   "fllink.export.offline.arm": [
    "fl",
    "path",
    "bars",
    "fmt",
    "stems",
-   "overwrite"
+   "overwrite",
+   "preroll=",
+   "options="
   ],
   "fllink.export.offline.collect": [
    "fl",
-   "timeout="
+   "timeout=",
+   "start_within="
   ],
   "fllink.export.offline.cut": [
    "x",
    "idx",
    "rate",
+   "job",
+   "beats="
+  ],
+  "fllink.export.offline.disarm": [
+   "fl",
    "job"
+  ],
+  "fllink.export.offline.load_job": [],
+  "fllink.export.offline.render": [
+   "fl",
+   "job",
+   "timeout=",
+   "start_within="
+  ],
+  "fllink.export.route": null,
+  "fllink.export.route.choose": [
+   "seconds",
+   "offline",
+   "tap",
+   "solo=",
+   "stems="
+  ],
+  "fllink.export.route.patience": [
+   "seconds"
   ],
   "fllink.features": null,
   "fllink.features.find": [
@@ -1531,7 +1619,7 @@
    "track="
   ],
   "fllink.sdk.FL.export": [
-   "path",
+   "path=",
    "bars=",
    "format=",
    "stems=",
@@ -1539,7 +1627,11 @@
    "preroll=",
    "overwrite=",
    "offline=",
-   "timeout="
+   "timeout=",
+   "bits=",
+   "bitrate=",
+   "clipping=",
+   "tail="
   ],
   "fllink.sdk.FL.export_finish": [
    "timeout="
@@ -1557,7 +1649,9 @@
    "solo=",
    "label=",
    "hear=",
-   "preroll="
+   "preroll=",
+   "offline=",
+   "tail="
   ],
   "fllink.sdk.FL.marker": [
    "bar",
@@ -1589,7 +1683,8 @@
    "max_minutes=",
    "notes=",
    "one_pass=",
-   "preroll="
+   "preroll=",
+   "tail="
   ],
   "fllink.sdk.FL.newtone": [
    "channel",

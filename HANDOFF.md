@@ -85,6 +85,7 @@ tap.py ◄── ~/FLLink/tap/take*.f32 ◄── FLLink Tap (VST3 in FL's mixer
 | `fllink/sibilance.py`, `skills/deess.py`, `fx/multiband.py` | Sibilants of a voice (pure audio), the de-esser loop (record, set, measure, correct) and Fruity Multiband Compressor, whose parameters are sorted by the words in their names at run time |
 | `fllink/skills/reference.py` | `fl.compare_reference`: the mix against a finished song at equal loudness (bands, density, width), judged by the song's own range |
 | `fllink/knowledge/` | Search and `knowledge()`; one Markdown file per article in `articles/` |
+| `fllink/export/` | `route.py`: live or offline, decided from numbers (16 s limit, fallback to live). `offline.py`: FL's own export recorded by the tap, cut at beats. `files.py`: formats, MP3 for models, gain instead of clipping, measurements |
 | `fllink/tap.py` | FLLink Tap: build, install, start check, recording, status file for its window |
 | `fllink/changelog.py` | Per-project log of every change made through the bridge |
 | `fllink/effects.py` | Effect commands in real units, table `SPECS` |
@@ -261,7 +262,7 @@ Codex / ChatGPT desktop (checked 19 Dec 2026, codex-cli 0.146.0 on macOS):
 
 ### Known weaknesses in the code
 
-- With tempo changes, the length of a range is off, because one tempo is used.
+- With tempo changes, the length of a live range is off, because one tempo is used (the offline way cuts at beats).
 - `score.py` reads only the first arrangement and does not detect muted clips.
 - `restore` does not bring back notes, markers or pattern lengths.
 - `_resolve` allows whole modules except a block list. A real allow list per function would be stricter.

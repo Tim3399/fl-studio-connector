@@ -163,6 +163,7 @@ fllink learn                         load every effect once and check it (empty 
 fllink connect                       start after FL and leave open: runs the scripts models send
 fllink exec script.py                a whole script, `fl` is ready; prints output, recordings and measurements
 fllink exec -m "purpose" <<'PY'      the same from stdin, the way a model sends it
+fllink export --bars 17-25           an MP3 for a model in ~/FLLink/exports (or name a file)
 fllink log                           what FLLink changed in the open project
 fllink restore start                 back to the snapshot "start"
 fllink docs                          the guide for models (--write DIR puts it into DIR/AGENTS.md)
@@ -354,19 +355,44 @@ them in Hz, else 200 Hz and 4 kHz; `bands` in the answer says which. If the song
 
 ## Export
 
-`fl.export(path, bars="full", format=None, stems=False, preroll=0)` renders audio through FLLink Tap, without FL's
-export dialog and in real time: WAV (24 bit) or MP3 (320 kbit/s, via libsndfile, which `soundfile` ships). A file name
-exports the mixdown; with `stems=True` (or a list of tracks) a folder gets the master and every playing track as its own
-file, each track soloed and recorded at the master (one playback per track). `preroll=1` starts a bar early so reverb
-and delay tails from before the range are in it.
+```python
+fl.export(bars=(17, 25))                          # MP3 for a model: ~/FLLink/exports/<project>/<time> bars 17-25.mp3
+fl.export("~/Music/mix.flac")                     # whole song with its reverb tail; wav, flac, aiff, mp3, ogg
+fl.export("~/Music/mix.wav", bits=16)             # 16 (dithered), 24 (default) or 32 bit float
+fl.export("~/Music/stems", stems=True)            # master and every playing track as its own file
+```
 
-Long songs, faster than real time: `fl.export(path, offline=True)` arms FLLink Tap (parameter "Offline") for FL's own
-export, and FLLink Tap asks the user to press Ctrl+R and Start in FL. FL renders offline, the tap records that render
-(the host reports VST3 `kOffline` processing), and the same call waits for it (up to `timeout`, 900 s), cuts the bars
-and writes the file to FLLink's path; the answer is the same as without `offline`. The file FL writes itself does not
-matter. FL's script API has no render command
-and its command-line renderer (`FL64.exe /R`) does not run while FL is open, so one click by the user is needed.
-With FLLink Stems in the master's last slot the same render also writes its aux inputs as stems.
+`fl.export` renders audio through FLLink Tap. The answer names each file with its size, length, LUFS, true peak, spectrum
+and stereo image, all measured on the written file, plus the bar range, the tempo and how it was recorded.
+
+- **For a language model:** without a path the file is an MP3 at 192 kbit/s, less for very long songs so that it stays
+  at about 10 MB. Every recording FLLink reports (`fl.listen`, `fl.multitrack`, `fl.ab`) also names an MP3 copy
+  next to its WAV; `clip.mp3()` returns it. An MP3 you name yourself has 320 kbit/s (`bitrate=` changes it).
+- **Never clipped in silence:** a recording above 0 dBFS is turned down until its true peak is -1 dBTP. All files of one
+  export get the same gain, so stems keep their balance. `gain_db` and `warning` say so. `clipping="clip"` keeps the
+  level and cuts the peaks like a DAW export, `bits=32` keeps everything.
+- **End of the song:** the whole song is recorded up to 8 s beyond its end (`tail=`), so reverb and delay ring out;
+  silence is cut off. `preroll=1` starts a bar early so tails from before a range are in it.
+- **Stems:** each track is soloed and recorded at the master, one playback per track.
+
+How it is recorded is decided by FLLink, for `fl.listen` too, not by the model:
+
+| What | Way |
+| --- | --- |
+| up to 16 s, a solo track, stems | live: FL plays, FLLink Tap records |
+| longer | FL's own export, faster than real time: FLLink Tap asks the user to press Ctrl+R and Start |
+| longer, but nobody starts the export within the length of the range (at most 30 s), or the user clicks "Record live now" | live |
+
+`offline=False` always records live, `offline=True` waits for the export (up to `timeout`, 900 s). `route` and `why` in
+the answer (`clip.stats["route"]`) say what happened. FL's meters per track exist only in live recordings.
+
+For the offline way FLLink selects the bars in the playlist, so FL renders only them, and arms FLLink Tap (parameter
+"Offline"); the tap records the render (the host reports VST3 `kOffline` processing), FLLink cuts the bars at the beats FL
+reported, also across tempo changes, and writes its own file. The file FL writes itself does not matter. FL's script API
+has no render command and its command-line renderer (`FL64.exe /R`) does not run while FL is open, so one click by the
+user is needed. With FLLink Stems in the master's last slot `offline=True, stems=True` also writes its aux inputs as
+stems. The automatic choice, the tail and the cut at tempo changes are not tested live yet; the last one needs a FLLink
+Tap built from 0.7.0 on.
 
 Project files: at most two per song, the main project and one FLLink project `<name>_fllink.flp`. Work
 happens in the main project, with `fl.snapshot()`/`fl.restore()` as undo; `fl.save()` overwrites the open file and

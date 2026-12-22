@@ -17,6 +17,7 @@
 // While armed, a writer thread stores in <home>/FLLink/tap:
 //   take<T>-track<N>.f32   interleaved float32 stereo
 //   take<T>-track<N>.idx   one record per audio block: int64 projectTimeSamples, int32 frames, int32 flags
+//   take<T>-track<N>.ppq   one float64 per audio block: song position in quarter notes, -1 if the host gives none
 //   take<T>-track<N>.json  {"rate", "frames", "overflow", "done"}; done turns true once all is on disk
 // The audio thread never allocates, locks or touches files.
 //
@@ -127,6 +128,7 @@ struct Event
 	int32 channels;   // interleaved channels per frame
 	int64 projectTime;
 	double rate;
+	double ppq;       // Block: song position in quarter notes, -1 unknown
 };
 
 class Tap : public SingleComponentEffect
@@ -278,6 +280,7 @@ public:
 
 		int64 projectTime = -1;
 		int32 flags = 0;
+		double ppq = -1.0;
 		if (auto* ctx = data.processContext)
 		{
 			if (ctx->state & ProcessContext::kPlaying)
@@ -285,8 +288,9 @@ public:
 			projectTime = ctx->projectTimeSamples;
 			ui.playing.store ((ctx->state & ProcessContext::kPlaying) != 0, std::memory_order_relaxed);
 			ui.tempo.store (ctx->state & ProcessContext::kTempoValid ? ctx->tempo : 0.0, std::memory_order_relaxed);
-			ui.ppq.store (ctx->state & ProcessContext::kProjectTimeMusicValid ? ctx->projectTimeMusic : -1.0,
-			              std::memory_order_relaxed);
+			if (ctx->state & ProcessContext::kProjectTimeMusicValid)
+				ppq = ctx->projectTimeMusic;
+			ui.ppq.store (ppq, std::memory_order_relaxed);
 			ui.barStart.store (ctx->state & ProcessContext::kBarPositionValid ? ctx->barPositionMusic : -1.0,
 			                   std::memory_order_relaxed);
 			bool sig = (ctx->state & ProcessContext::kTimeSigValid) != 0;
@@ -319,14 +323,14 @@ public:
 			else
 			{
 				to = switchAt < 0 ? 0 : switchAt;
-				write (data, 0, to, projectTime, flags);
+				write (data, 0, to, projectTime, flags, ppq);
 				stop ();
 				return kResultOk;
 			}
 		}
 		if (recording)
 		{
-			write (data, from, to, projectTime < 0 ? -1 : projectTime + from, flags);
+			write (data, from, to, projectTime < 0 ? -1 : projectTime + from, flags, ppq);
 			ui.recFrames.fetch_add (std::max (0, to - from), std::memory_order_relaxed);
 		}
 		return kResultOk;
@@ -370,7 +374,7 @@ private:
 	void start (int64 projectTime)
 	{
 		offlineFlag = offlineTake ? 1 : 0;
-		Event e {Event::Start, offlineFlag, 0, take, track, channels (), projectTime, rate};
+		Event e {Event::Start, offlineFlag, 0, take, track, channels (), projectTime, rate, -1.0};
 		overflow = !events.push (&e, 1);
 		recording = true;
 		ui.recFrames = 0;
@@ -384,7 +388,7 @@ private:
 			offlineTake = false;
 			offlineArmed = false;
 		}
-		Event e {Event::Stop, offlineFlag, 0, take, track, channels (), -1, rate};
+		Event e {Event::Stop, offlineFlag, 0, take, track, channels (), -1, rate, -1.0};
 		while (!events.push (&e, 1))         // never lose the end marker; the writer drains within ms
 			std::this_thread::yield ();
 		recording = false;
@@ -394,7 +398,7 @@ private:
 	int32 channels () const { return 2 * (1 + aux); }
 
 	// Interleaves the main input and, for FLLink Stems, every aux input (silence where FL gives no buffer).
-	void write (ProcessData& data, int32 from, int32 to, int64 projectTime, int32 flags)
+	void write (ProcessData& data, int32 from, int32 to, int64 projectTime, int32 flags, double ppq)
 	{
 		int32 n = to - from, c = channels ();
 		if (n <= 0)
@@ -431,7 +435,7 @@ private:
 			audio.push (frame, (size_t)k * c);
 			i += k;
 		}
-		Event e {Event::Block, n, flags, take, track, c, projectTime, rate};
+		Event e {Event::Block, n, flags, take, track, c, projectTime, rate, ppq};
 		events.push (&e, 1);
 	}
 
@@ -469,6 +473,7 @@ private:
 		std::vector<float> chunk;
 		FILE* wav = nullptr;
 		FILE* idx = nullptr;
+		FILE* beats = nullptr;
 		std::filesystem::path base;
 		int64 frames = 0;
 		double fileRate = 0;
@@ -479,7 +484,9 @@ private:
 				std::fclose (wav);
 			if (idx)
 				std::fclose (idx);
-			wav = idx = nullptr;
+			if (beats)
+				std::fclose (beats);
+			wav = idx = beats = nullptr;
 			if (!base.empty ())
 			{
 				writeJson (base, fileRate, frames, overflow.load (), done, fileChannels, fileOffline);
@@ -511,6 +518,8 @@ private:
 					wav = std::fopen ((p += ".f32").string ().c_str (), "wb");
 					p = base;
 					idx = std::fopen ((p += ".idx").string ().c_str (), "wb");
+					p = base;
+					beats = std::fopen ((p += ".ppq").string ().c_str (), "wb");
 					writeJson (base, fileRate, 0, false, false, fileChannels, fileOffline);
 				}
 				else if (e.kind == Event::Block)
@@ -528,6 +537,8 @@ private:
 						std::fwrite (&t, sizeof t, 1, idx);
 						std::fwrite (rec, sizeof rec, 1, idx);
 					}
+					if (beats)
+						std::fwrite (&e.ppq, sizeof e.ppq, 1, beats);
 					frames += e.frames;
 				}
 				else

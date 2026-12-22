@@ -17,6 +17,9 @@ from . import audio, paths, plugindb, score, tap
 from .arrange import Labelled, ProjectCommands
 from .bridge import Bridge, FLError
 from .effects import EffectCommands
+from .export import files as audio_files
+from .export import route
+from .export.files import safe_name
 from .fx.base import Effect, parse_value  # noqa: F401  (their home is fllink.fx.base; these names stay valid)
 from .meters import MeterWatch
 from .platforms import current as platform
@@ -152,34 +155,6 @@ class Multitrack:
 
     def __repr__(self):
         return json.dumps(self.summary(), ensure_ascii=False)
-
-
-def _safe(name: str) -> str:
-    """A file name on macOS and Windows."""
-    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", str(name)).strip(" .")
-    return name[:80] or "Track"
-
-
-def _write_audio(clip: audio.Clip, target: Path, fmt: str, overwrite: bool = False) -> dict:
-    """WAV 24 bit or MP3 320 kbit/s (libsndfile's LAME, which soundfile ships). The numbers returned are measured
-    on the written file, not taken from the recording: PCM and MP3 clip above 0 dBFS and MP3 changes peaks."""
-    if target.exists() and not overwrite:
-        raise FileExistsError(f"{target} exists. Choose another name, or pass overwrite=True.")
-    x, rate = sf.read(clip.path, dtype="float32", always_2d=True)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if fmt == "mp3":                                     # MP3 has no headroom above 0 dBFS: clip like a DAW export
-        sf.write(target, x.clip(-1.0, 1.0), rate, format="MP3", subtype="MPEG_LAYER_III",
-                 compression_level=0.0, bitrate_mode="CONSTANT")
-    else:
-        sf.write(target, x, rate, subtype="PCM_24")
-    s = audio.measure(target)
-    out = {"file": str(target), "seconds": round(clip.seconds, 2), "lufs": s.get("lufs"),
-           "true_peak_db": s.get("true_peak_db"), "source_true_peak_db": clip.stats.get("true_peak_db")}
-    over = int((abs(x) > 1.0).sum())
-    if over:
-        out["clipped_samples"] = over
-        out["warning"] = f"{over} samples were above 0 dBFS and are clipped in this file."
-    return out
 
 
 def _where(bars) -> str:
@@ -327,15 +302,16 @@ class FL(ProjectCommands, SkillCommands):
 
     # ---- listening ----
     @contextmanager
-    def _section(self, bars, preroll: float = 0):
+    def _section(self, bars, preroll: float = 0, tail: float = 0):
         """Set FL up to play `bars` and give a function that records one pass. Puts everything back afterwards.
         Its solo, mute, selection and tap steps are undone here, so the change log leaves them out.
-        preroll: bars played before the range and cut off, so reverbs, delays and compressors are already running."""
-        with self.changes.quiet(), self.busy("Recording") as update, self._section_steps(bars, preroll, update) as found:
+        preroll: bars played before the range and cut off, so reverbs, delays and compressors are already running.
+        tail: seconds recorded after the end of the whole song ("full"), so reverb and delay ring out."""
+        with self.changes.quiet(), self.busy("Recording") as update, self._section_steps(bars, preroll, update, tail) as found:
             yield found
 
     @contextmanager
-    def _section_steps(self, bars, preroll: float = 0, update=None):
+    def _section_steps(self, bars, preroll: float = 0, update=None, tail: float = 0):
         i, b = self.info(), self.bridge
         if i["recording"]:
             raise FLError("FL is recording. Stop it first.")
@@ -353,6 +329,11 @@ class FL(ProjectCommands, SkillCommands):
             raise FLError("The playlist is empty.")
         if preroll < 0:
             raise ValueError("preroll is a number of bars >= 0")
+        if tail and end is not None:
+            raise ValueError('tail is for the whole song (bars="full"); after a range the next bars play.')
+        song_end = i.get("song_ticks") if tail > 0 else None
+        if not (song_end and i["can_select"]):
+            tail = 0
         pre_ticks = min(start, round(preroll * i["ppb"]))
         pre = self._seconds(start - pre_ticks, start, i) if pre_ticks else 0.0
         if seconds > 20 * 60:
@@ -366,7 +347,7 @@ class FL(ProjectCommands, SkillCommands):
                    inputs: bool = False):
             """(audio, meters, latency). Give the latency of the first pass to line later ones up with it.
             tracks=[...] records these mixer tracks in the same pass (FLLink Tap only): audio is then {index: array}."""
-            meters = MeterWatch(b, {r["index"]: r["name"] for r in rows}, i["ppb"], start, end)
+            meters = MeterWatch(b, {r["index"]: r["name"] for r in rows}, i["ppb"], start, end or song_end)
 
             def start_song():
                 # transport.start is play/pause: if the user just pressed Play too, it would pause (Tim). So stop a
@@ -380,7 +361,7 @@ class FL(ProjectCommands, SkillCommands):
 
             b.call("transport.setSongPos", start - pre_ticks, 2)
             if update:
-                update(f"Recording: {_where(bars)}" + (f", track {solo} solo" if solo else ""), pre + seconds + 0.4)
+                update(f"Recording: {_where(bars)}" + (f", track {solo} solo" if solo else ""), pre + seconds + tail + 0.4)
             if solo:
                 b.call("mixer.soloTrack", solo, 1, 3)
             from .tap import Interrupted
@@ -388,11 +369,11 @@ class FL(ProjectCommands, SkillCommands):
                 for attempt in range(1, TAKES + 1):
                     try:
                         if inputs:
-                            x = self.recorder.record_stems(pre + seconds + 0.4, start_song)
+                            x = self.recorder.record_stems(pre + seconds + tail + 0.4, start_song)
                         elif tracks:
-                            x = self.recorder.record_tracks(tracks, pre + seconds + 0.4, start_song)
+                            x = self.recorder.record_tracks(tracks, pre + seconds + tail + 0.4, start_song)
                         else:
-                            x = self.recorder.record(pre + seconds + 0.4, start_song)
+                            x = self.recorder.record(pre + seconds + tail + 0.4, start_song)
                         break
                     except Interrupted as e:          # Tim: user and model pressed Play at the same time
                         meters.stop()
@@ -402,8 +383,8 @@ class FL(ProjectCommands, SkillCommands):
                                           "itself while it records; nothing was measured.") from e
                         if update:
                             update(f"Playback was interrupted ({e}). Recording again: please do not press Play or "
-                                   "Stop in FL.", pre + seconds + 0.4)
-                        meters = MeterWatch(b, {r["index"]: r["name"] for r in rows}, i["ppb"], start, end)
+                                   "Stop in FL.", pre + seconds + tail + 0.4)
+                        meters = MeterWatch(b, {r["index"]: r["name"] for r in rows}, i["ppb"], start, end or song_end)
                         b.call("transport.setSongPos", start - pre_ticks, 2)
             finally:
                 meters.stop()
@@ -412,7 +393,7 @@ class FL(ProjectCommands, SkillCommands):
                 found = offset
             else:
                     found = 0 if getattr(self.recorder, "aligned", False) else audio.latency(x, 0.4)
-            n, skip = int(seconds * audio.RATE), round(pre * audio.RATE)
+            n, skip = int((seconds + tail) * audio.RATE), round(pre * audio.RATE)
             if tracks or inputs:
                 return {t: y[skip:][:n] for t, y in x.items()}, meters.result(), 0
             return x[found + skip:][:n], meters.result(), found
@@ -427,8 +408,15 @@ class FL(ProjectCommands, SkillCommands):
                 b.call("arrangement.selectionClear")
                 if end is not None:
                     b.call("arrangement.selectionSet", start - pre_ticks, end, False, True, False)
+                elif tail:                                    # FL plays on into the empty bars instead of looping
+                    b.call("arrangement.selectionSet", 0, song_end + math.ceil(tail * i["tempo"] / 60 * i["ppq"]),
+                           False, True, False)
+            if tail and hasattr(self.recorder, "tail"):
+                self.recorder.tail = tail
             yield record, seconds, rows, i
         finally:
+            if hasattr(self.recorder, "tail"):
+                self.recorder.tail = 0.0
             restore = []
             if i["can_select"]:
                 restore.append(("arrangement.selectionClear", []))
@@ -450,8 +438,8 @@ class FL(ProjectCommands, SkillCommands):
         peak = float(abs(x).max(initial=0.0))
         stats = {**audio.measure(x), "sample_peak_db": round(20 * math.log10(peak), 2) if peak > 0 else None, **extra}
         if peak > 1.0:
-            stats["warning"] = ("Sample peaks above 0 dBFS: a 24-bit WAV or MP3 export clips them. Lower the master "
-                                "or set a limiter ceiling before exporting.")
+            stats["warning"] = ("Sample peaks above 0 dBFS: fl.export and the MP3 copy are turned down so that they do "
+                                "not clip. Lower the master or set a limiter ceiling.")
         return audio.Clip(path, label, len(x) / audio.RATE, stats)
 
     @staticmethod
@@ -460,18 +448,64 @@ class FL(ProjectCommands, SkillCommands):
             raise FLError("The recording is silent. Check that something plays in this range and that FLLink Tap is "
                           "active in the master's last slot (`fllink doctor`).")
 
+    def _render(self, bars, preroll: float, seconds: float):
+        """The master from FL's own offline export, or None and the reason when nobody started it in time."""
+        from .export import offline as off
+        job = off.arm(self, None, bars if bars == "full" else list(bars), "wav", False, False, preroll)
+        with self.changes.quiet():
+            try:
+                return off.render(self, job, start_within=route.patience(seconds))[:, :2], ""
+            except off.NotStarted as e:
+                return None, str(e)
+            except FLError:
+                raise
+            except RuntimeError as e:                        # the render does not hold these bars
+                return None, str(e)
+
+    def _length(self, bars, i: dict) -> float:
+        """Seconds of a range or of the whole song."""
+        if bars == "full":
+            return i["song_ms"] / 1000 if isinstance(i.get("song_ms"), (int, float)) else float(i["song_seconds"])
+        first, last = bars
+        if not 1 <= first < last:
+            raise ValueError("bars=(start, end) with 1 <= start < end")
+        return self._seconds(round((first - 1) * i["ppb"]), round((last - 1) * i["ppb"]), i)
+
     def listen(self, bars: tuple[float, float] | str = "full", solo: str | int | None = None,
-               label: str | None = None, hear: bool = True, preroll: float = 0) -> audio.Clip:
+               label: str | None = None, hear: bool = True, preroll: float = 0,
+               offline: bool | None = None, tail: float = 0) -> audio.Clip:
         """Play and record. bars=(17, 25) is bar 17 up to the start of bar 25, "full" is the whole song.
-        Recording runs in real time. hear=False only measures and reports nothing.
+        hear=False only measures and reports nothing.
+        FLLink chooses the way: up to 16 s, or with solo, FL plays the range in real time. Longer ranges come from
+        FL's own export, faster than real time: FLLink Tap asks the user for Ctrl+R and Start, and if nobody starts it
+        within the length of the range (at most 30 s) FLLink records live. offline=False always records live,
+        offline=True waits for the export. stats["route"] says which way it was and why.
         stats holds loudness, true peak, spectrum and stereo of the recording, and under "tracks" what
-        FL's mixer meters showed for every track during the same playback (FL's display scale, not sample peaks).
-        preroll=1 plays one bar before the range and cuts it off, so reverb and delay tails from before are in it."""
+        FL's mixer meters showed for every track during the same playback (FL's display scale, not sample peaks);
+        only live recordings have it.
+        preroll=1 plays one bar before the range and cuts it off, so reverb and delay tails from before are in it.
+        tail: seconds recorded after the end of the whole song, live (an offline render has FL's own tail)."""
         target = self.track(solo) if solo is not None else None
-        with self._section(bars, preroll) as (record, *_):
-            x, meters, _ = record(target.index if target else None)
+        if offline and target:
+            raise ValueError("offline=True records the master only; solo needs a live recording.")
+        seconds = self._length(bars, self.info())
+        way, why = route.choose(seconds, offline, isinstance(self.recorder, tap.PluginTap), solo=bool(target))
+        x, meters = None, {}
+        if way == "offline":
+            if offline:
+                from .export import offline as off
+                job = off.arm(self, None, bars if bars == "full" else list(bars), "wav", False, False, preroll)
+                x = off.render(self, job)[:, :2]
+            else:
+                x, failed = self._render(bars, preroll, seconds)
+                if x is None:
+                    way, why = "live", failed
+        if x is None:
+            with self._section(bars, preroll, tail) as (record, *_):
+                x, meters, _ = record(target.index if target else None)
         self._check(x)
-        clip = self._clip(x, label or _where(bars) + (f", only {target.name}" if target else ""), tracks=meters)
+        clip = self._clip(x, label or _where(bars) + (f", only {target.name}" if target else ""), tracks=meters,
+                          route={"way": way, "why": why})
         self._report(clip, bars)
         if hear:
             self.outbox.append(clip)
@@ -483,66 +517,102 @@ class FL(ProjectCommands, SkillCommands):
         except FLError:
             return ""
 
-    def export(self, path: str | Path, bars: tuple[float, float] | str = "full", format: str | None = None,
-               stems: bool | list[str | int] = False, one_pass: bool = False, preroll: float = 0,
-               overwrite: bool = False, offline: bool = False, timeout: float = 900) -> dict:
-        """Render audio to files, through FLLink Tap, without FL's export dialog. Plays in real time.
+    def _project_name(self) -> str:
+        try:
+            return self._project_file()[0].stem
+        except Exception:                                    # never saved, or not found
+            return self._title() or "Unsaved project"
 
-        path: a file for the mixdown ("mix.mp3"), or a folder when stems are wanted.
+    def export(self, path: str | Path | None = None, bars: tuple[float, float] | str = "full", format: str | None = None,
+               stems: bool | list[str | int] = False, one_pass: bool = False, preroll: float = 0,
+               overwrite: bool = False, offline: bool | None = None, timeout: float = 900, bits: int | None = None,
+               bitrate: int | None = None, clipping: str = "lower", tail: float = 8) -> dict:
+        """Render audio to files, through FLLink Tap.
+
+        path: a file for the mixdown ("mix.mp3"), or a folder when stems are wanted. Without a path FLLink writes an
+        MP3 made for a model (192 kbit/s, about 10 MB at most) to ~/FLLink/exports/<project>/<time> <bars>.mp3.
         bars: (17, 25) is bar 17 up to the start of bar 25; "full" is the whole song.
-        format: "wav" (24 bit) or "mp3" (320 kbit/s); by default from the file name, else wav.
+        format: "wav", "flac", "aiff", "mp3" or "ogg"; by default from the file name, else wav. bits: 16 (dithered),
+        24 (default) or 32 (float; wav and aiff). bitrate: mp3 in kbit/s, 320 by default when you give a path.
+        clipping: a recording above 0 dBFS is turned down until nothing clips ("lower"; every file of the export by
+        the same "gain_db") or cut as in a DAW export ("clip"). Both are reported as "warning".
         stems=True writes the master and every track that plays, each to its own file; stems=["Bass", "Kick"] only
         these. Each stem is the track soloed and recorded at the master's FLLink Tap: its effects, fader, pan and buses
         are in it, the master's own effects are not. One playback per stem, in real time.
         one_pass=True records all stems in ONE playback instead, but needs FLLink Tap in the LAST slot of every track
         (tracks without it are left out, see "_skipped"); those stems have no pan and no bus effects.
         preroll=1 starts one bar early and cuts it off, so tails of reverb and delay from before the range are in it.
-        overwrite=False refuses to replace an existing file. Returns the written files with length, and LUFS and true
-        peak MEASURED ON EACH FILE (source_true_peak_db is the recording's), plus a warning if samples clipped.
+        tail: the whole song is recorded this many seconds beyond its end, so reverb and delay ring out; silence at
+        the end is cut off.
+        overwrite=False refuses to replace an existing file. Returns route, range and the written files with size,
+        length, LUFS, true peak, spectrum and stereo MEASURED ON EACH FILE (source_true_peak_db is the recording's).
 
-        offline=True: faster than real time, for long songs. FL renders with its own export and FLLink Tap records
-        it. FL's API cannot start that export, so FLLink Tap asks the user to press Ctrl+R and Start, and FLLink
-        waits (up to `timeout` seconds) and writes the files itself; same answer as without offline. stems=True
-        then needs FLLink Stems in the master's last slot (its aux inputs become the stems)."""
-        path = Path(path).expanduser()
-        fmt = (format or (path.suffix[1:] if path.suffix and not stems else "wav")).lower()
-        if fmt not in ("wav", "mp3"):
-            raise ValueError(f"There is no format {fmt!r}: 'wav' or 'mp3'.")
-        if offline:
+        offline: FLLink chooses. Up to 16 s, and stems, are recorded live. Longer mixdowns come from FL's own export,
+        faster than real time: FL's API cannot start it, so FLLink Tap asks the user to press Ctrl+R and Start and
+        FLLink writes the files itself. If nobody starts it within the length of the range (at most 30 s), FLLink
+        records live. offline=False always records live. offline=True waits for the export (up to `timeout` seconds);
+        with stems=True it needs FLLink Stems in the master's last slot (its aux inputs become the stems)."""
+        own = path is None
+        path = None if own else Path(path).expanduser()
+        if not own and stems and path.suffix:
+            raise ValueError("For single tracks give a folder, not a file.")
+        fmt = audio_files.format_of(path, format, bool(stems))
+        audio_files.check(fmt, bits, bitrate, clipping)
+        if offline and stems not in (False, True):
+            raise ValueError("offline=True records all aux inputs of FLLink Stems; stems=True or False.")
+        info = self.info()
+        seconds = self._length(bars, info)
+        where = _where(bars)
+        if own:
+            path = audio_files.default_path(self._project_name(), where + (" stems" if stems else ""),
+                                            None if stems else fmt)
+            if fmt == "mp3" and bitrate is None:
+                bitrate = audio_files.llm_bitrate(seconds + (tail if bars == "full" else 0))
+        elif not stems and not path.suffix:
+            path = path / f"{safe_name(self._title() or 'FLLink Export')}.{fmt}"
+        options = {"bits": bits, "bitrate": bitrate, "clipping": clipping,
+                   "comment": f"FLLink, {where}, {info['tempo']:g} BPM"}
+        way, why = route.choose(seconds, offline, isinstance(self.recorder, tap.PluginTap), stems=bool(stems))
+        if not stems and path.exists() and not overwrite:             # check before recording
+            raise FileExistsError(f"{path} exists. Choose another name, or pass overwrite=True.")
+        result = None
+        if way == "offline":
             from .export import offline as off
-            if stems not in (False, True):
-                raise ValueError("offline=True records all aux inputs of FLLink Stems; stems=True or False.")
-            if stems and path.suffix:
-                raise ValueError("For single tracks give a folder, not a file.")
-            target = path if path.suffix or stems else path / f"{_safe(self._title() or 'FLLink Export')}.{fmt}"
-            off.arm(self, target, bars if bars == "full" else list(bars), fmt, bool(stems), overwrite)
-            return off.collect(self, timeout)
-        where = _where(bars) if bars != "full" else "whole song"
-        if not stems:
-            target = path if path.suffix else path / f"{_safe(self._title() or 'FLLink Export')}.{fmt}"
-            if target.exists() and not overwrite:                 # check before the real-time recording
-                raise FileExistsError(f"{target} exists. Choose another name, or pass overwrite=True.")
-            clip = self.listen(bars, label=f"Export, {where}", hear=False, preroll=preroll)
-            files = {"Master": _write_audio(clip, target, fmt, overwrite)}
-        else:
-            if path.suffix:
-                raise ValueError("For single tracks give a folder, not a file.")
-            old = sorted(path.glob(f"[0-9][0-9] *.{fmt}")) if path.is_dir() else []
-            if old and not overwrite:
-                raise FileExistsError(f"{path} already holds stems ({old[0].name}, ...). Choose another folder, or pass "
-                                      "overwrite=True.")
-            m = self.multitrack(bars, tracks=None if stems is True else list(stems), hear=False, notes=False,
-                                one_pass=one_pass, max_minutes=60, preroll=preroll)
-            if m.master is None:
-                raise FLError("No recording of the master.")
-            files = {"Master": _write_audio(m.master, path / f"00 Master.{fmt}", fmt, overwrite)}
-            for n, (label, clip) in enumerate(m.stems.items(), 1):
-                files[label] = _write_audio(clip, path / f"{n:02d} {_safe(label)}.{fmt}", fmt, overwrite)
-            if m.silent:
-                files["_silent"] = m.silent
-            if m.skipped:
-                files["_skipped"] = m.skipped
-        return {"format": fmt, "range": where, "files": files}
+            off.arm(self, path, bars if bars == "full" else list(bars), fmt, bool(stems), overwrite, preroll, options)
+            try:
+                result = off.collect(self, timeout, None if offline else route.patience(seconds))
+            except off.NotStarted as e:
+                way, why = "live", str(e)
+            except FLError:
+                raise
+            except RuntimeError as e:                                 # the render does not hold these bars
+                if offline:
+                    raise
+                way, why = "live", str(e)
+        if result is None:
+            ring = tail if bars == "full" else 0
+            if not stems:
+                clip = self.listen(bars, label=f"Export, {where}", hear=False, preroll=preroll, offline=False, tail=ring)
+                items, extra = [("Master", clip, path)], {}
+            else:
+                items, extra = self._live_stems(path, bars, stems, one_pass, preroll, overwrite, fmt, ring)
+            song = seconds if bars == "full" else None
+            result = {"format": fmt, "range": where,
+                      "files": {**audio_files.write_all(items, fmt, overwrite, song_seconds=song, **options), **extra}}
+        return {**result, "route": way, "why": why, "tempo": info["tempo"], "beats_per_bar": info["ppb"] / info["ppq"]}
+
+    def _live_stems(self, path, bars, stems, one_pass, preroll, overwrite, fmt, tail) -> tuple[list, dict]:
+        old = sorted(path.glob(f"[0-9][0-9] *.{fmt}")) if path.is_dir() else []
+        if old and not overwrite:
+            raise FileExistsError(f"{path} already holds stems ({old[0].name}, ...). Choose another folder, or pass "
+                                  "overwrite=True.")
+        m = self.multitrack(bars, tracks=None if stems is True else list(stems), hear=False, notes=False,
+                            one_pass=one_pass, max_minutes=60, preroll=preroll, tail=tail)
+        if m.master is None:
+            raise FLError("No recording of the master.")
+        items = [("Master", m.master, path / f"00 Master.{fmt}")]
+        items += [(label, clip, path / f"{n:02d} {safe_name(label)}.{fmt}") for n, (label, clip) in enumerate(m.stems.items(), 1)]
+        return items, {**({"_silent": m.silent} if m.silent else {}), **({"_skipped": m.skipped} if m.skipped else {})}
 
     def export_finish(self, timeout: float = 900) -> dict:
         """Second step of export(..., offline=True): wait until FL's export has been rendered through FLLink Tap,
@@ -552,7 +622,8 @@ class FL(ProjectCommands, SkillCommands):
 
     def multitrack(self, bars: tuple[float, float], tracks: list[str | int] | None = None, hear: bool | list[str] = True,
                    folder: str | Path | None = None, max_minutes: float = 10,
-                   notes: bool | str | Path = True, one_pass: bool = False, preroll: float = 0) -> Multitrack:
+                   notes: bool | str | Path = True, one_pass: bool = False, preroll: float = 0,
+                   tail: float = 0) -> Multitrack:
         """The master plus every instrument on its own, lined up, measured and compared for overlaps.
 
         FLLink Tap sits only on the master, in its last slot. FL plays the section once for the master and once per
@@ -565,16 +636,17 @@ class FL(ProjectCommands, SkillCommands):
         one_pass=True (option) records the master and all tracks in ONE playback, but only tracks that have FLLink Tap
         in their LAST slot; the others are left out and named in .skipped. Those stems are taken after the track's
         effects, scaled by its fader, without pan and bus effects. The master keeps its effects.
-        preroll=1 plays one bar before the range and cuts it off."""
-        if bars == "full" and folder is None and not (one_pass and hasattr(self.recorder, "record_tracks")):
-            raise ValueError("The whole song as single tracks takes too long. Give bars or use folder=.")
+        preroll=1 plays one bar before the range and cuts it off. The whole song (bars="full") needs a raised
+        max_minutes; tail then records so many seconds after its end."""
+        if bars == "full" and folder is None and max_minutes <= 10 and not (one_pass and hasattr(self.recorder, "record_tracks")):
+            raise ValueError("The whole song as single tracks takes too long. Give bars, raise max_minutes or use folder=.")
         if folder is not None:
             return self._with_notes(self._from_folder(Path(folder), bars, tracks, hear), bars, notes, hear)
         wanted = [self.track(t).index for t in tracks] if tracks else None
         if one_pass and hasattr(self.recorder, "record_tracks"):
-            return self._with_notes(self._one_pass(bars, wanted, hear, preroll), bars, notes, hear)
+            return self._with_notes(self._one_pass(bars, wanted, hear, preroll, tail), bars, notes, hear)
         stems, quiet, skipped = {}, [], {}
-        with self._section(bars, preroll) as (record, seconds, rows, i):
+        with self._section(bars, preroll, tail) as (record, seconds, rows, i):
             x, meters, offset = record()
             self._check(x)
             names = [r["name"] for r in rows]
@@ -641,8 +713,8 @@ class FL(ProjectCommands, SkillCommands):
                 stems[label] = y
         return self._bundle(bars, x, stems, hear, quiet, {"tracks": meters})
 
-    def _one_pass(self, bars, wanted, hear, preroll=0) -> Multitrack:
-        with self._section(bars, preroll) as (record, _seconds, rows, _i):
+    def _one_pass(self, bars, wanted, hear, preroll=0, tail=0) -> Multitrack:
+        with self._section(bars, preroll, tail) as (record, _seconds, rows, _i):
             names = [r["name"] for r in rows]
             parts = {r["index"]: (r["name"] if names.count(r["name"]) == 1 else f"{r['name']} ({r['index']})", r)
                      for r in rows if r["index"] != 0 and (r["index"] in wanted if wanted else r["channels"] and not r["muted"])}
@@ -810,7 +882,7 @@ class FL(ProjectCommands, SkillCommands):
         files = sorted(folder.glob("*.wav"))
         if not files:
             raise ValueError(f"No .wav files in {folder}")
-        shared = os.path.commonprefix([f.stem for f in files]) if len(files) > 1 else ""  # noqa: RUF071 - text prefix
+        shared = os.path.commonprefix([f.stem for f in files]) if len(files) > 1 else ""
         shared = shared[: max(shared.rfind(c) for c in "_- ") + 1]          # cut the song name at a separator only
         i = self.info()
         per_bar = i["ppb"] / i["ppq"] * 60 / i["tempo"]

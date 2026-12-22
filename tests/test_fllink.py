@@ -783,7 +783,7 @@ def test_export_mix_and_stems(fake, tmp_path):
     with pytest.raises(ValueError, match="folder"):
         fake.fl.export(tmp_path / "x.wav", stems=True)
     with pytest.raises(ValueError, match="no format"):
-        fake.fl.export(tmp_path / "x.flac")
+        fake.fl.export(tmp_path / "x.wma")
 
 
 def test_full_song_length_is_exact(fake):
@@ -915,14 +915,17 @@ def test_float_recordings_and_measured_exports(fake, tmp_path):
     clip = fl._clip(hot, "hot")
     back, _ = sf.read(clip.path, always_2d=True)
     assert abs(back).max() > 1.3 and clip.stats["true_peak_db"] > 2 and "warning" in clip.stats
-    from fllink.sdk import _write_audio
-    wav = _write_audio(clip, tmp_path / "hot.wav", "wav")
+    from fllink.export.files import write_all
+
+    def write(name, **more):
+        return write_all([("Master", clip, tmp_path / name)], name[-3:], **more)["Master"]
+    wav = write("hot.wav", clipping="clip")
     assert wav["true_peak_db"] < 0.5 < wav["source_true_peak_db"] and wav["clipped_samples"] > 0
-    mp3 = _write_audio(clip, tmp_path / "hot.mp3", "mp3")
+    mp3 = write("hot.mp3", clipping="clip")
     assert mp3["true_peak_db"] < 1.0 and "warning" in mp3
     with pytest.raises(FileExistsError):
-        _write_audio(clip, tmp_path / "hot.wav", "wav")
-    assert _write_audio(clip, tmp_path / "hot.wav", "wav", overwrite=True)["file"].endswith("hot.wav")
+        write("hot.wav")
+    assert write("hot.wav", overwrite=True)["file"].endswith("hot.wav")
 
 
 def test_level_matched_reports_the_new_level(fake):
@@ -1125,7 +1128,7 @@ def test_offline_export_arms_tap_and_cuts_bars(fake, tmp_path):
     f.fx[0] = {last: Plugin("FLLink Tap")}
     target = tmp_path / "out" / "mix.wav"
     # 120 BPM, 4/4: a bar is 2 s. Bars 2-4 are 2 s to 6 s of the song.
-    rate, n = audio.RATE, audio.RATE * 8
+    rate, n = audio.RATE, round(audio.RATE * 24.387)                         # the whole song, as FL reports it
     x = np.zeros((n, 2))
     x[2 * rate: 6 * rate] = 0.25
     seen = _user_exports(f, x)                                               # the user presses Ctrl+R in FL

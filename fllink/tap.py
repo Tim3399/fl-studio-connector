@@ -26,6 +26,7 @@ NAME = "FLLink Tap"
 STEMS = "FLLink Stems"          # prototype: the tap with 16 extra inputs, for stems in one playback
 TAPS = (NAME, STEMS)
 RECORD, TAKE, TRACK = 0, 1, 2
+PARTS = (".f32", ".idx", ".ppq", ".json")   # files of a take; .ppq (beats per block) since 0.7.0
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -369,6 +370,7 @@ class PluginTap:
     def __init__(self, fl):
         self.fl = fl
         fl.bridge.on_answer = status
+        self.tail = 0.0                            # seconds of the next recordings that lie after the song's end
         self.problems: dict[int, str] = {}         # tracks the last record_tracks left out, with the reason
 
     def slots(self, tracks: list[int]) -> dict[int, int]:
@@ -402,7 +404,7 @@ class PluginTap:
         d = folder()
         d.mkdir(parents=True, exist_ok=True)
         for t in slots:
-            for ext in (".f32", ".idx", ".json"):
+            for ext in PARTS:
                 (d / f"take{take}-track{t}{ext}").unlink(missing_ok=True)
         b.batch([op for t, s in slots.items() for op in (
             ("plugins.setParamValue", [take / 9999, TAKE, t, s, 0, False]),
@@ -414,7 +416,7 @@ class PluginTap:
             time.sleep(seconds)
         finally:
             self._disarm(slots, session)
-        return {t: self._read(d / f"take{take}-track{t}", seconds)[:, :2] for t in slots}
+        return {t: self._read(d / f"take{take}-track{t}", seconds, tail=self.tail)[:, :2] for t in slots}
 
     def _disarm(self, slots: dict[int, int], session) -> None:
         """Stop the taps, but only if FL still has the same project and the taps where they were: after a project
@@ -453,11 +455,11 @@ class PluginTap:
             time.sleep(seconds)
         finally:
             self._disarm({0: slot}, session)
-        x = self._read(d / f"take{take}-track0", seconds)
+        x = self._read(d / f"take{take}-track0", seconds, tail=self.tail)
         return {n: x[:, 2 * n: 2 * n + 2] for n in range(x.shape[1] // 2)}
 
     @staticmethod
-    def _read(base: Path, seconds: float, timeout: float = 10.0) -> np.ndarray:
+    def _read(base: Path, seconds: float, timeout: float = 10.0, tail: float = 0.0) -> np.ndarray:
         meta, deadline = {}, time.monotonic() + timeout
         while not meta.get("done"):
             if time.monotonic() > deadline:
@@ -479,15 +481,30 @@ class PluginTap:
         x = x[first:]
         try:
             if len(playing):
-                PluginTap._check_playback(idx[playing[0]:], rate, int((seconds - 0.5) * rate))
+                PluginTap._check_playback(idx[playing[0]:], rate, int((seconds - tail - 0.5) * rate))
+                if tail:                                    # FL jumped back to bar 1: that is not the tail any more
+                    x = x[:PluginTap._until_jump(idx[playing[0]:], rate, int((seconds - tail - 0.5) * rate))]
         finally:
-            for ext in (".f32", ".idx", ".json"):
+            for ext in PARTS:
                 base.with_suffix(ext).unlink(missing_ok=True)
         if rate != audio.RATE:
             import math
             g = math.gcd(audio.RATE, rate)
             x = resample_poly(x, audio.RATE // g, rate // g, axis=0)
         return x[: int(seconds * audio.RATE)]
+
+    @staticmethod
+    def _until_jump(idx, rate: int, start: int) -> int:
+        """Frames until FL plays from another song position, looked for after `start` frames. A stopped transport is
+        fine: effects ring out then."""
+        done, end = 0, None
+        for t, frames, flags in zip(idx["time"].tolist(), idx["frames"].tolist(), idx["flags"].tolist()):
+            if flags & 1 and t >= 0:
+                if end is not None and done > start and abs(t - end) > rate // 1000:
+                    return done
+                end = t + frames
+            done += frames
+        return done
 
     @staticmethod
     def _check_playback(idx, rate: int, need: int) -> None:

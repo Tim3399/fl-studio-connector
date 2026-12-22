@@ -170,8 +170,8 @@ fl.tap_window(open_on_job=None)  open FLLink Tap's window now; open_on_job=False
                                   when a job starts after 30 s of quiet (default on).
 with fl.busy("what", seconds=20, keys=True):  ...   FLLink Tap's window warns the user not to touch mouse/keyboard,
                                   with the time left. Sorting, the notes shortcut and recordings do this by themselves.
-c = fl.listen(bars=(17, 25))      plays and records that range (real time); its measurements and WAV path come back
-c = fl.listen("full")             the whole song, in real time
+c = fl.listen(bars=(17, 25))      records that range; its measurements, its WAV and an MP3 copy (c.mp3()) come back
+c = fl.listen("full")             the whole song; add offline=False if you need c.stats["tracks"] (live recordings only)
 c = fl.listen(bars=(17,25), solo="Vocals")     one track alone
 m = fl.multitrack((17, 25))       the master AND every instrument alone, lined up; print(m) shows
                                   loudness, bands and "overlaps" (pairs of tracks competing in an octave). Each track is
@@ -190,17 +190,22 @@ fl.notes((17, 25))                only the notes: what each channel plays and wh
 c.stats                           every recording is already measured, do not compute these yourself: lufs,
                                   lufs_short_max, true_peak_db, peak_to_loudness, bands_db, stereo, stereo_below_120hz,
                                   and "tracks": FL's meters for ALL tracks in the same pass (meter_peak_db,
-                                  meter_typical_db, active, left_minus_right_db, loudest_bar). Meter values are FL's
+                                  meter_typical_db, active, left_minus_right_db, loudest_bar; live recordings only). Meter values are FL's
                                   DISPLAY scale, several dB above real peaks: use them to see what plays where and to
                                   compare tracks, take real levels (LUFS, true peak) from recordings only.
 fl.listen(..., hear=False)        only measure: c.stats
-fl.export("~/Music/mix.mp3", bars=(17, 25))       render to a file without FL's dialog, in real time: wav (24 bit) or mp3
+fl.export(bars=(17, 25))          an MP3 made for YOU (or to attach in a chat): 192 kbit/s, about 10 MB at most, always in
+                                  ~/FLLink/exports/<project>/. The answer has file, mb, range, tempo, route and the
+                                  measurements of the file. bars="full" (default) is the whole song with its reverb tail
+fl.export("~/Music/mix.wav", bars=(17, 25))     a file for the user: wav, flac, aiff (bits=16/24/32), mp3 (bitrate=320), ogg.
+                                  Above 0 dBFS the file is turned down, not clipped: "gain_db" and "warning" say so, tell
+                                  the user. clipping="clip" keeps the level and cuts the peaks
 fl.export("~/Music/stems", stems=True)          master and every playing track to their own files ("full" by default),
-                                                one solo playback per track; stems=["Bass"] some; format="mp3";
-                                                preroll=1; returns the files with LUFS and peak
-fl.export("~/Music/mix.wav", offline=True)      LONG songs (> ~3 min): faster than real time. FLLink Tap asks the
-                                                user to press Ctrl+R and Start, FLLink waits and writes YOUR path. Short
-                                                songs: record live as above. Stems offline need FLLink Stems.
+                                                one solo playback per track; stems=["Bass"] some; format="mp3"; preroll=1
+How it is recorded is FLLink's choice (listen and export), do not plan it: up to 16 s, solo and stems live; longer from
+                                  FL's own export, faster than real time, which FLLink Tap asks the user to start; if
+                                  nobody does, live. "route" says which. Only if the user wants it: offline=False (always
+                                  live) or offline=True (wait for the user)
 fl.save()                         overwrites the OPEN project file and returns its checked path. At most TWO files
                                   per song: the main project and <name>_fllink.flp. Work in the main project (snapshot
                                   as undo). Never create other copies; fl.save_new_version() is refused.
@@ -214,7 +219,7 @@ How to work
 0. Rely on FLLink for every precondition, also on your first call: it checks it, does it itself, or shows the user
    the step in FLLink Tap and waits until it is done. You never tell the user to do something in FL; just call the
    function. An FLError means the step really failed; its message says what happened.
-1. fl.scan(), then fl.listen("full") once. Note problems with bar numbers. Then fl.multitrack on the busiest 4 to 8
+1. fl.scan(), then fl.listen("full", offline=False) once (it has all tracks' meters). Note problems with bar numbers. Then fl.multitrack on the busiest 4 to 8
    bars. After a change record only the changed tracks and the master again, not everything.
 2. Work on short ranges. Snapshot before a change, change little, listen to the same bars again, compare with
    fl.ab, and restore if it is not clearly better. Louder is not better.
@@ -276,5 +281,12 @@ def drain(fl) -> list:
 def describe(item) -> str:
     if isinstance(item, str):
         return item
-    return (f"Recording: {item.label}, {item.seconds:.1f} s, file {item.path}\n"
+    try:
+        from .export.files import listening_copy
+        mp3, gain = listening_copy(item)
+        copy = f"MP3 to listen to or attach: {mp3} ({mp3.stat().st_size / 1e6:.1f} MB)" + (
+            f", {-gain:g} dB quieter than the recording, which goes above 0 dBFS" if gain else "") + "\n"
+    except Exception as e:                                  # the measurements matter more than the copy
+        copy = f"No MP3 copy: {e}\n"
+    return (f"Recording: {item.label}, {item.seconds:.1f} s, file {item.path}\n{copy}"
             f"Measurements: {json.dumps(item.stats, ensure_ascii=False, default=str)}")
