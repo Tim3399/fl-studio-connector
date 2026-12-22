@@ -170,6 +170,9 @@
   "fllink.arrange.Pattern.rename": [
    "name"
   ],
+  "fllink.arrange.Pattern.split_by_channel": [
+   "names="
+  ],
   "fllink.arrange.Pattern.steps": [
    "channel",
    "grid"
@@ -282,6 +285,13 @@
   "fllink.arrange.ProjectCommands.stop": [],
   "fllink.arrange.ProjectCommands.tempo": [
    "bpm="
+  ],
+  "fllink.arrange.ProjectCommands.tempo_at": [
+   "bar"
+  ],
+  "fllink.arrange.ProjectCommands.tempo_changes": [
+   "changes",
+   "timeout="
   ],
   "fllink.arrange.ProjectCommands.why_silent": [
    "channel",
@@ -1182,6 +1192,13 @@
   ],
   "fllink.sdk.FL.tempo": [
    "bpm="
+  ],
+  "fllink.sdk.FL.tempo_at": [
+   "bar"
+  ],
+  "fllink.sdk.FL.tempo_changes": [
+   "changes",
+   "timeout="
   ],
   "fllink.sdk.FL.theme": [],
   "fllink.sdk.FL.track": [

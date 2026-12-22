@@ -258,6 +258,7 @@ p.quantize("Bass", "1/16"); p.humanize("Keys", seed=0)        # each returns "be
 p.transpose("Lead", -12); p.fit_scale("Lead", "A minor")
 p.key(); fl.key()                                             # likely keys (Krumhansl-Schmuckler) of a pattern or the song
 b = p.clone("Drums B")                                        # a copy for a variation; repeats reuse ONE pattern
+p.split_by_channel()                                          # one checked pattern per channel; the original stays
 fl.marker(17, "Drop"); fl.markers()                           # added once, checked in the saved file
 fl.select((17, 25)); fl.play(17); fl.stop()
 ```
@@ -306,6 +307,7 @@ ch = fl.channel("Lead")
 ch.volume(db=-6); ch.pan(-0.2); ch.pitch(20); ch.mute(); ch.solo(False)   # channel rack levels, read back
 ch.set("Cutoff", "2 kHz"); ch.get("Cutoff"); ch.instrument().params("cut")  # the instrument's parameters
 fl.tempo(92)                                  # song tempo in BPM, read back
+fl.tempo_at(33); fl.tempo_changes({1: 120, 33: 128})   # tempo automation: read per bar; Tap asks for the points
 ```
 
 Channel levels and instrument parameters are part of `fl.snapshot()`/`fl.restore()`. `ch.set` works like an effect's

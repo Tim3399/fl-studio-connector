@@ -93,6 +93,8 @@ fl.channel("Lead").presets(); .preset("Pluck") the generator's internal presets 
 ch.volume(db=-6); ch.pan(-0.2); ch.pitch(cents=20); ch.mute(); ch.solo(False)   channel rack levels, read back
 ch.set("Cutoff", "2 kHz"); ch.get("Cutoff")   the instrument's parameters, raw 0..1 or by FL's display text
 fl.tempo(); fl.tempo(92)                       song tempo in BPM, read back (FLLink Tap asks if FL cannot set it)
+fl.tempo_changes({1: 120, 33: 128})            tempo changes: checked per bar with fl.tempo_at(bar); if FL does not
+                                               play them yet, FLLink Tap asks the user for the tempo automation
 fl.ensure_channel("Bass", "3x Osc")            the channel, created if missing: Alt+C clone, browser item loaded with
                                                Enter, checked; "Kicks/22in Kick.wav" for samples. FL must be in front
 fl.channel("Lead").load("Pluck.fst")          load a preset file, sample or plug-in from FL's browser into a channel
@@ -117,6 +119,8 @@ fl.ensure_automation("Bass Cutoff", "the Cutoff knob of 'Bass'")   FLLink Tap as
                                                names it and checks it is on the playlist; its curve is drawn by hand
 fl.marker(17, "Drop"); fl.markers()            add a marker once (checked in the saved file); list them
 p.clone("Drums B")                             a copy of a pattern for a VARIATION; a repeat is the same pattern again
+p.split_by_channel()                           one new pattern per channel, checked note by note; the original and
+                                               the playlist stay; "placements" says where to put the parts
 fl.playlist_track(1).mute(); fl.select((17, 25)); fl.play(17); fl.stop()
 fl.ensure_tap()                   start check: FLLink Tap (records inside FL) must sit in the master's LAST slot.
                                   If it is not ok, recording refuses: tell the user its note (load or drag it there).

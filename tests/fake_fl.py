@@ -123,6 +123,7 @@ class Fake:
         self.flp_patterns, self.pl_undo, self.clipboard, self.saves = None, [], [], 0
         self.markers = []            # (tick, name, None) saved into the .flp
         self.sep, self.polarity = {}, set()
+        self.tempo_map = {}          # song position tick -> tempo * 1000 (tempo automation)
         self.roll_stuck = None       # channel the piano roll keeps showing even after a reopen (FL misbehaving)
         system = tmp / "FL" / "Data" / "System"
         system.mkdir(parents=True)
@@ -204,7 +205,7 @@ class Fake:
             f.pats.__setitem__(i, n) if n else f.pats.pop(i, None)
 
         def clone_pattern(i=None):
-            new = max([*f.pats, f.pattern]) + 1
+            new = max([*f.pats, f.pattern, 2]) + 1         # pattern 2 is never default in this fake
             f.pats[new] = f"{f.pats.get(i, f'Pattern {i}')} #2"
             f.pattern = new
         def pat_len(i, n):
@@ -265,7 +266,7 @@ class Fake:
             getLoopMode=lambda: f.loop, setLoopMode=lambda: setattr(f, "loop", 1 - f.loop), getSongPos=lambda m: f.pos,
             setSongPos=lambda p, m: setattr(f, "pos", p), start=lambda: setattr(f, "playing", not f.playing),
             stop=lambda: setattr(f, "playing", False), record=lambda: f.log.append("RECORD"))
-        mx = {"getCurrentTempo": lambda: f.tempo, "setCurrentTempo": lambda v, as_int=False: setattr(f, "tempo", int(v) if as_int else f.tempo), "trackCount": lambda: 8, "getTrackName": lambda t: f.names.get(t, f"Insert {t}"),
+        mx = {"getCurrentTempo": lambda: next((v for k, v in sorted(f.tempo_map.items(), reverse=True) if k <= f.pos), f.tempo), "setCurrentTempo": lambda v, as_int=False: setattr(f, "tempo", int(v) if as_int else f.tempo), "trackCount": lambda: 8, "getTrackName": lambda t: f.names.get(t, f"Insert {t}"),
                   "setTrackName": lambda t, n: f.names.__setitem__(t, n), "getTrackColor": cm["get"], "setTrackColor": cm["set"],
                   "getTrackVolume": vol, "setTrackVolume": lambda t, v: f._set(lambda: f.vol.__setitem__(t, v)),
                   "getTrackPan": lambda t: f.pan.get(t, 0.0), "setTrackPan": lambda t, v: f.pan.__setitem__(t, v),

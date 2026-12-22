@@ -151,3 +151,63 @@ def test_marker_is_added_once_and_checked_in_the_saved_file(edits):
     r = edits.fl.marker(9, "Drop")
     assert r["added"] and edits.fl.markers() == [{"bar": 9, "name": "Drop"}]
     assert edits.fl.marker(9, "Drop")["added"] is False and len(edits.markers) == 1
+
+
+def test_tempo_at_reads_each_bar_and_puts_the_position_back(edits):
+    edits.fl.tempo_wait = 0
+    edits.tempo_map = {32 * BAR: 128000}
+    edits.pos = 5
+    assert edits.fl.tempo_at(1) == 120 and edits.fl.tempo_at(33) == 128 and edits.pos == 5
+    assert edits.fl.tempo_changes({1: 120, 33: 128}) == {"tempos": {1: 120, 33: 128}, "asked": False}
+
+
+def test_tempo_changes_asks_for_the_points_and_checks_them(edits, monkeypatch):
+    edits.fl.tempo_wait = 0
+    asked = []
+    monkeypatch.setattr("fllink.sections.ensure_automation", lambda fl, name, what, timeout=None: asked.append(name))
+
+    def user_sets_points(fl, steps, done, timeout, **kw):
+        asked.append(kw.get("confirm"))
+        edits.tempo_map = {16 * BAR: 140000}
+        return True
+    monkeypatch.setattr("fllink.tap.ask_until", user_sets_points)
+    r = edits.fl.tempo_changes({1: 120, 17: 140})
+    assert r == {"tempos": {1: 120, 17: 140}, "asked": True} and asked == ["Tempo", "Done"]
+    edits.tempo_map = {}
+    monkeypatch.setattr("fllink.tap.ask_until", lambda *a, **k: True)
+    with pytest.raises(FLError, match="does not play"):
+        edits.fl.tempo_changes({17: 140})
+
+
+def test_split_by_channel_makes_one_checked_pattern_per_channel(fake, tmp_path, monkeypatch):  # noqa: F811
+    from fllink.arrange import Pattern
+    kick, snare = flp_maker.note(0, 0, 96, 60), flp_maker.note(BAR, 1, 96, 62)
+    file = tmp_path / "Split.flp"
+    fake.pl_clips = [(0, 1, 2 * BAR, 1), (8 * BAR, 1, 2 * BAR, 1)]
+    fake.flp_patterns = {1: ("Drums", [kick, snare])}
+    fake.pats = {1: "Drums"}
+    file.write_bytes(flp_maker.flp(fake.pl_clips, fake.flp_patterns))
+    fake.project = file
+    monkeypatch.setenv("FLLINK_PROJECT", str(file))
+    rolls = {(1, "808"): [{"pitch": 60, "start": 0, "length": 1}], (1, "Voc"): [{"pitch": 62, "start": 4, "length": 1}]}
+    monkeypatch.setattr(Pattern, "read", lambda self, ch: list(rolls.get((self.index, ch), [])))
+
+    def write(self, ch, notes, replace=True):
+        rolls[(self.index, ch)] = list(notes)
+    monkeypatch.setattr(Pattern, "write", write)
+    orig_clone = Pattern.clone
+
+    def clone(self, name=None):
+        c = orig_clone(self, name)
+        for (i, ch), n in list(rolls.items()):
+            if i == self.index:
+                rolls[(c.index, ch)] = list(n)
+        return c
+    monkeypatch.setattr(Pattern, "clone", clone)
+    r = fake.fl.pattern("Drums").split_by_channel(names={"Voc": "Snare"})
+    assert r["split"] and r["placements"] == [1, 9]
+    assert [(p["name"], p["channel"], p["notes"]) for p in r["patterns"]] == [("Drums | 808", "808", 1), ("Snare", "Voc", 1)]
+    assert rolls[(1, "808")] and rolls[(1, "Voc")]                       # the original is unchanged
+    monkeypatch.setattr(Pattern, "write", lambda self, ch, notes, replace=True: None)   # FL keeps the other notes
+    with pytest.raises(FLError, match="unchanged"):
+        fake.fl.pattern("Drums").split_by_channel()

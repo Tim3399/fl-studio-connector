@@ -400,6 +400,41 @@ class Pattern(Labelled):
         from . import notetools
         return self._rework(channel, lambda ns: notetools.fit_scale(ns, key), f"fitting to {key}")
 
+    def split_by_channel(self, names: dict | None = None) -> dict:
+        """One new pattern per channel that has notes here ("Drums | Kick", or names={"Kick": "Kick Verse"}), each
+        a clone with the other channels' notes removed, checked note by note against this pattern. This pattern is
+        not changed, nor the playlist: "placements" lists where it lies, to put the parts there instead
+        (fl.place_pattern) and then delete its clips. Which channels have notes comes from the saved file."""
+        from collections import Counter
+
+        from . import score
+        from .playlist import _source
+        from .sections import _clips
+        placed = [c["bar"] for c in _clips(self.fl) if c.get("pattern") == self.index]   # saves first
+        file, _ = _source(self.fl, None)
+        song = score.read_flp(file)
+        chans = sorted({n[1] for n in song.patterns.get(self.index, {"notes": []})["notes"]})
+        live = {i: n for i, n, _ in self.fl.bridge.call("link.project")["channels"]}
+        used = [live.get(c, song.channels.get(c, {}).get("name") or f"Channel {c}") for c in chans]
+        if len(used) < 2:
+            return {"split": False, "channels": used, "patterns": [], "placements": placed,
+                    "note": "Notes of one channel or none: nothing to split."}
+        original = {c: self.read(c) for c in used}
+        parts = []
+        for c in used:
+            copy = self.clone((names or {}).get(c) or f"{self.name} | {c}")
+            for other in used:
+                if other != c:
+                    copy.write(other, [])
+            got = {o: copy.read(o) for o in used}
+            if Counter(map(note_key, got[c])) != Counter(map(note_key, original[c])) or any(
+                    got[o] for o in used if o != c):
+                raise FLError(f"Split of {self.name!r}: the copy {copy.name!r} (pattern {copy.index}) does not hold "
+                              f"exactly the notes of {c!r}. {self.name!r} is unchanged; check or delete "
+                              f"{[x['pattern'] for x in parts] + [copy.index]}.")
+            parts.append({"pattern": copy.index, "name": copy.name, "channel": c, "notes": len(got[c])})
+        return {"split": True, "channels": used, "patterns": parts, "placements": placed}
+
     def key(self, channels=None, top: int = 3) -> list[dict]:
         """The likely keys of this pattern's notes (all channels with notes, or `channels`), read in the piano roll:
         [{"key": "A minor", "score": 0.83}, ...]."""
@@ -615,6 +650,7 @@ class ProjectCommands:
     notes_timeout = 120
     roll_reopen_wait = 0.5           # TR: hideWindow(3), ~0.5 s, showWindow(3) makes the piano roll take the selection
     edit_wait = 0.5                  # after each playlist edit key
+    tempo_wait = 0.15                    # FL's tempo after a song-position change [live untested]
     ask_timeout = 300                    # how long FLLink Tap asks the user for a step FLLink cannot do itself
     run_last_script = staticmethod(hotkey.run_last_script)
 
@@ -676,6 +712,49 @@ class ProjectCommands:
                               lambda: abs(b.call("mixer.getCurrentTempo") / 1000 - bpm) < 0.01, self.ask_timeout,
                               what=f"setting the tempo to {bpm:g}")
         return round(b.call("mixer.getCurrentTempo") / 1000, 3)
+
+    def tempo_at(self, bar: float) -> float:
+        """The tempo FL plays at this bar, tempo automation included: FLLink moves the song position there while
+        stopped, reads FL's tempo and puts the position back. [Live untested: whether FL applies the tempo
+        automation on a position change while stopped.]"""
+        b = self.bridge
+        if b.call("transport.isPlaying"):
+            raise FLError("FL is playing. tempo_at() reads while stopped; fl.stop() first.")
+        was = b.call("transport.getSongPos", 2)
+        try:
+            b.call("transport.setSongPos", self._ticks(bar), 2)
+            time.sleep(self.tempo_wait)
+            return round(b.call("mixer.getCurrentTempo") / 1000, 3)
+        finally:
+            b.call("transport.setSongPos", was, 2)
+
+    def tempo_changes(self, changes: dict, timeout: float | None = None) -> dict:
+        """Tempo changes over the song, {bar: bpm}, e.g. {1: 120, 33: 128}. FL's API cannot write automation
+        points, so if FL does not play these tempos yet, FLLink Tap asks the user to create the tempo automation
+        ("Tempo") and set the points, then FLLink checks every bar with tempo_at(). {"tempos", "asked"}."""
+        from . import tap
+        from .sections import ensure_automation
+        want = {float(k): float(v) for k, v in changes.items()}
+        if not want or any(not 10 <= v <= 522 for v in want.values()):
+            raise ValueError("changes={bar: bpm} with 10..522 BPM")
+
+        def wrong():
+            got = {bar: self.tempo_at(bar) for bar in want}
+            return got, {bar: got[bar] for bar in want if abs(got[bar] - want[bar]) >= 0.01}
+        got, off = wrong()
+        if not off:
+            return {"tempos": got, "asked": False}
+        ensure_automation(self, "Tempo", "the song tempo (the tempo box in FL's toolbar)", timeout)
+        points = ", ".join(f"bar {bar:g} = {bpm:g} BPM" for bar, bpm in sorted(want.items()))
+        for _ in range(2):
+            tap.ask_until(self, f"Open the automation clip 'Tempo' and set these points: {points}. Right-click a "
+                                "point > 'Type in value'. FL holds a value until the next point, so put each new "
+                                "tempo right at its bar. Click Done when finished.",
+                          lambda: None, timeout or self.ask_timeout, what="setting the tempo points", confirm="Done")
+            got, off = wrong()
+            if not off:
+                return {"tempos": got, "asked": True}
+        raise FLError(f"FL does not play the asked tempos at bars {sorted(off)}: it plays {off}. Asked: {want}.")
 
     def sidechain(self, source, target, bars=(1, 5), threshold: float = -24, ratio: float = 4, attack: float = 1,
                   release: float = 120, min_db: float = 1.5, timeout: float | None = None) -> dict:
