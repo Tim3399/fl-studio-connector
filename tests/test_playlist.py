@@ -338,7 +338,7 @@ def test_a_range_that_cuts_through_a_clip_presses_no_key(edits):
     from fllink.sections import NotAsExpected
     before = _where(edits)
     for call in (lambda: edits.fl.delete_bars((2, 5)), lambda: edits.fl.duplicate_bars((1, 4))):
-        with pytest.raises(NotAsExpected, match="reach over the edge.*clean bar edges near") as e:  # Bass 3-4
+        with pytest.raises(NotAsExpected, match=r"reach over the edge.*clean bar edges near") as e:  # Bass 3-4
             call()
         assert e.value.undone
     assert _where(edits) == before and not any(x[0] == "edit" for x in edits.log if isinstance(x, tuple))
@@ -350,3 +350,14 @@ def test_clean_edges_skip_long_clips():
     edges = clean_edges(clips)
     assert edges[:2] == [1, 66] and 33 not in edges and 98 not in edges
     assert _near(edges, 33) == "1, 66, 67"
+
+
+def test_clean_edges_look_at_every_track():
+    from fllink.sections import _near, clean_edges
+    clips = [{"track": 3, "bar": 1, "bars": 64.9}]
+    clips += [{"track": 1, "bar": b, "bars": 8} for b in range(1, 97, 8)]        # 8-bar clips on another track
+    clips += [{"track": 2, "bar": b, "bars": 8} for b in range(5, 93, 8)]        # shifted by 4 bars on a third
+    clips += [{"track": 4, "bar": 97, "bars": 1}, {"track": 4, "bar": 98, "bars": 1}]
+    edges = clean_edges(clips)
+    assert edges == [1, 97, 98, 99]
+    assert _near(edges, 33) == "1, 97, 98"

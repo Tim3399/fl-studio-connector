@@ -12,6 +12,7 @@ edges cut through a clip before it presses anything.
 """
 from __future__ import annotations
 
+import math
 import shutil
 import time
 from collections import Counter
@@ -144,7 +145,7 @@ def clean_edges(clips: list[dict]) -> list[int]:
     """Whole bars no clip reaches over (a clip may start or end there): where a range for FL's playlist keys can
     begin or end. From bar 1 to the bar after the last clip."""
     end = max((c["bar"] + c["bars"] for c in clips), default=1)
-    return [b for b in range(1, int(end) + 2) if not any(c["bar"] < b - 1e-3 < c["bar"] + c["bars"] - 2e-3 for c in clips)]
+    return [b for b in range(1, math.ceil(end - 1e-3) + 1) if not any(c["bar"] < b - 1e-3 < c["bar"] + c["bars"] - 2e-3 for c in clips)]
 
 
 def _near(edges: list[int], bar: float) -> str:
