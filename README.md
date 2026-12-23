@@ -165,7 +165,7 @@ fllink listen                        the whole song
 fllink reference ref.wav 49-57       compare the master with a finished song
 fllink multitrack 17-25              master and every track alone, with overlaps
 fllink notes 17-25 --file song.flp   notes of a range, from the file, without FL
-fllink learn                         load every effect once and check it (empty project only!)
+fllink learn                         load every effect once and check it (empty project only!); --yes without a terminal
 fllink connect                       start after FL and leave open: runs the scripts models send
 fllink exec script.py                a whole script, `fl` is ready; prints output, recordings and measurements
 fllink exec -m "purpose" <<'PY'      the same from stdin, the way a model sends it
@@ -489,15 +489,17 @@ ch.volume(db=-6); ch.pan(-0.2); ch.pitch(20); ch.mute(); ch.solo(False)   # chan
 ch.set("Cutoff", "2 kHz"); ch.get("Cutoff"); ch.instrument().params("cut")  # the instrument's parameters
 fl.tempo(92)                                  # song tempo in BPM, read back
 fl.tempo_at(33); fl.tempo_changes({1: 120, 33: 128})   # tempo automation: read per bar; Tap asks for the points
-fl.swing(50)                                  # experimental: FL's own swing function if this FL has one, else Tap
+fl.swing(50)                                  # experimental: FL's main swing control, read back, else Tap
 fl.automate(fl.track("Bass").fx[0], "Cutoff", {17: "200 Hz", 25: "8 kHz"})   # experimental curve, see below
 ```
 
 **Experimental, not yet tried in FL.** FL adds script functions with new versions, and the API stubs FLLink was
 written against (version 37) have no swing, no plug-in mute and no automation points. FLLink therefore asks FL at run
 time which functions it has (`link.api`), never guesses one, and keeps a write only if reading it back matches:
-`fl.swing(percent)` uses a get/set pair named "shuffle" or "swing", else FLLink Tap asks the user to turn the knob;
-`fx.mute()` uses a plug-in mute pair, else it sets the slot's mix to 0 and `fx.mute(False)` puts the mix back.
+`fl.swing(percent)` sets FL's main swing control (REC_MainShuffle; FL 2026 has no swing function for scripts) through
+FLLink's script in FL, never while FL records, and reads it back; else FLLink Tap asks the user to turn the knob.
+`fx.mute()` uses FL's plug-in mute (`mixer.setPluginMuteState`, API 45), else it sets the slot's mix to 0 and
+`fx.mute(False)` puts the mix back.
 `fl.automate(fx, name, points)` draws a curve. FL records into the pattern that is selected, so FLLink makes a new
 pattern of the curve's length ("Cutoff 17-25") and FLLink Tap asks the user to place it on the playlist track
 "Automation"; the song's own patterns stay as they are. The user then arms FL's recording for automation on a card,

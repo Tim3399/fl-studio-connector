@@ -900,43 +900,26 @@ class ProjectCommands:
         return {**done, "asked": True}
 
     def swing(self, percent: float | None = None, timeout: float | None = None) -> dict:
-        """Read or set the main swing (channel rack), 0..100 %. EXPERIMENTAL: the stubs FLLink was built against
-        have no swing function. FLLink looks for one in this FL (a get/set pair named with "shuffle" or "swing",
-        no channel argument), writes and reads back, and keeps a write only if the readback matches. If FL has no
-        such pair, FLLink Tap asks the user to turn the knob. {"swing", "via", "checked"[, "raw"]}."""
-        from . import features, tap
-        b = self.bridge
-        get = [n for n in features.find(self, r"^(get|is)\w*(shuffle|swing)") if "chan" not in n.lower()]
-        put = [n for n in features.find(self, r"^set\w*(shuffle|swing)") if "chan" not in n.lower()]
+        """Read or set the main swing (channel rack), 0..100 %. EXPERIMENTAL until tried in FL: FL 2026 (API 45) has
+        no swing function for scripts, only the control REC_MainShuffle. FLLink sets that through FLLink's script in
+        FL (script 9, never while FL records) and reads it back (device.getLinkedValue, 0..1, and FL's text). If the
+        readback does not match, or the script is older, FLLink Tap asks the user to turn the knob.
+        {"swing", "via", "checked"[, "text"]}."""
+        from . import tap
         if percent is not None and not 0 <= percent <= 100:
             raise ValueError("swing is 0..100 %")
-        for g in get:
-            try:
-                before = b.call(g)
-            except FLError:                                    # needs arguments: not the global swing
-                continue
-            if percent is None:
-                return {"swing": None, "raw": before, "via": g, "checked": True,
-                        "note": "FL's raw value; its scale is not known yet."}
-            for s in put:
-                def keeps(raw, s=s, g=g) -> bool:
-                    try:
-                        b.call(s, raw)
-                        got = b.call(g)
-                    except FLError:
-                        return False
-                    return isinstance(got, (int, float)) and abs(got - raw) <= 0.002
-                # the scale first, with values only one scale keeps: 100 % of 0..1 would pass as 1 of 0..128
-                top = next((t for t, probe in ((1, 0.5), (128, 128), (100, 100)) if keeps(probe)), None)
-                raw = top and (percent / 100 if top == 1 else round(percent / 100 * top))
-                if top and keeps(raw):
-                    return {"swing": percent, "raw": b.call(g), "via": s, "checked": True}
-                try:
-                    b.call(s, before)                              # nothing matched: as it was
-                except FLError:
-                    pass
+        b = self.bridge
+        try:
+            got = b.call("link.rec", "main_swing", None if percent is None else percent / 100)
+        except FLError:                                        # script older than 9, or FL is recording
+            got = {"value": None}
+        if got.get("value") is not None and got["value"] >= 0:
+            now = round(got["value"] * 100, 1)
+            if percent is None or abs(now - percent) <= 1:
+                return {"swing": now, "text": got.get("text"), "via": "REC_MainShuffle", "checked": True}
         if percent is None:
-            raise FLError("This FL offers no readable swing to scripts (no get...Shuffle/Swing function).")
+            raise FLError("FL does not report the main swing to scripts (FLLink's script in FL is older than 9: "
+                          "run `fllink install` and restart FL).")
         tap.ask_until(self, f"Set the main swing in FL to {percent:g} %: the Swing knob at the top of the channel "
                             "rack. Click Done when it is set.", lambda: None, timeout or self.ask_timeout,
                       what=f"setting the swing to {percent:g} %", confirm="Done")

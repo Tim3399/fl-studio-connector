@@ -125,6 +125,7 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("learn", help="load every effect once and note its parameters (in an empty project only)")
     s.add_argument("--track", type=int, default=20, help="first free mixer track")
     s.add_argument("--plugin", action="append", help="learn only this plug-in (repeatable), e.g. --plugin Pitcher")
+    s.add_argument("--yes", action="store_true", help="an empty project is open: skip the question (no terminal)")
     s = sub.add_parser("plugins", help="search effects"); s.add_argument("search", nargs="?", default="")
     s = sub.add_parser("listen", help="record and measure")
     s.add_argument("bars", nargs="?", default="full", help="e.g. 17-25, else the whole song"); s.add_argument("--solo")
@@ -246,8 +247,21 @@ def _command(fl: FL, a) -> None:
             vol = f"{t['volume_db']:.1f}" if t['volume_db'] is not None else "?"
             print(f"{t['index']:>3} {t['name']:<24} {vol:>7} dB  {[f['plugin'] for f in t['fx']]}")
     elif a.cmd == "learn":
-        what = f"{len(a.plugin)} Plugin(s)" if a.plugin else "14 effects"
-        if input(f"This loads {what}, which scripts cannot remove again. Is an empty project open? [y/n] ").lower() in ("y", "yes", "j", "ja"):
+        what = f"{len(a.plugin)} plug-in(s)" if a.plugin else "14 effects"
+        if a.yes:
+            ok = True                                    # the user confirmed on the command line; the check stays
+        else:
+            try:
+                ok = input(f"This loads {what}, which scripts cannot remove again. Is an empty project open? [y/n] "
+                           ).lower() in ("y", "yes", "j", "ja")
+            except EOFError:                            # no terminal (a sandbox, a pipe): never load unasked
+                raise SystemExit(f"fllink learn loads {what} into the open project and asks first. Without a "
+                                 "terminal, confirm with --yes that an empty project is open.") from None
+        if ok:
+            busy = [t["name"] for t in fl.scan() if t["index"] != 0 and t["fx"]]
+            if busy:
+                raise SystemExit(f"Not an empty project: mixer tracks {busy[:8]} hold effects. "
+                                 "Open an empty project for fllink learn.")
             print(f"Report: {learn(fl, a.track, a.plugin)}")
     elif a.cmd == "plugins":
         print("\n".join(fl.plugins(a.search)))

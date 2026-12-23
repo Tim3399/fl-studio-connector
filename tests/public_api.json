@@ -36,7 +36,8 @@
   ],
   "learn": [
    "--plugin",
-   "--track"
+   "--track",
+   "--yes"
   ],
   "listen": [
    "--solo",

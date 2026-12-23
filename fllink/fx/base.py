@@ -213,8 +213,9 @@ class Effect:
 
     def mute(self, on: bool = True) -> dict:
         """Switch the slot off (on=True) or on again, like FL's slot switch, which keeps the mix knob as it is.
-        EXPERIMENTAL: FL 2026's API may have a plug-in mute (not in the stubs FLLink was built against); FLLink
-        looks for a set/is pair with "plugin" and "mute" in its name, writes (track, slot, state) and reads back.
+        EXPERIMENTAL: FL 2026 (API 45) has mixer.setPluginMuteState / getPluginMuteState (not in the stubs FLLink
+        was built against, so no signature): FLLink finds a set/get pair with "plugin" and "mute" in its name,
+        writes (track, slot, state) and reads back.
         Without it, or when the readback differs, it falls back to the mix: 0 for off, the mix from before
         mute() for on. {"muted", "via"}."""
         from .. import features

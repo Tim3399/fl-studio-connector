@@ -22,11 +22,16 @@ import transport
 import ui
 
 try:
+    import device           # REC event readback (getLinkedValue); FL's controller scripts always have it
+except ImportError:
+    device = None
+
+try:
     import ilmcp            # FL 2026's own module for its assistant: places and clears effects in a given slot
 except ImportError:
     ilmcp = None
 
-VERSION = 8
+VERSION = 9
 BASE = r"@@BASE@@"          # filled in by `fllink install`
 WAKE_STATUS = 0xBF          # CC on MIDI channel 16
 WAKE_CC = 119
@@ -199,8 +204,27 @@ def api():
     return out
 
 
+# general.processRECEvent stays blocked (it can record into the project); these named controls are the only ones
+# FLLink sets through it, never while FL records. The value is 0..1 (REC_MIDIController: 0..2^30).
+_REC = {"main_swing": "REC_MainShuffle"}
+
+
+def rec(key, value=None):
+    eid = getattr(midi, _REC[key])
+    if value is not None:
+        if transport.isRecording():
+            raise RuntimeError("FL is recording; FLLink sends no control changes then")
+        v = max(0.0, min(1.0, float(value)))
+        general.processRECEvent(eid, round(v * (1 << 30)),
+                                midi.REC_UpdateValue | midi.REC_UpdateControl | midi.REC_MIDIController)
+    if device is None:
+        return {"value": None, "text": None}
+    return {"value": device.getLinkedValue(eid), "text": _try(device.getLinkedValueString, eid)}
+
+
 _OWN = {"link.info": info, "link.track": track, "link.scan": scan, "link.project": project, "link.targets": targets, "link.peaks": peaks, "link.params": params,
-        "link.param": param, "link.slots": _slots, "link.place": place, "link.clear": clear, "link.save": save, "link.api": api}
+        "link.param": param, "link.slots": _slots, "link.place": place, "link.clear": clear, "link.save": save, "link.api": api,
+        "link.rec": rec}
 
 
 def _resolve(name):

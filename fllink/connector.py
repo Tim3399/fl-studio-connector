@@ -329,7 +329,7 @@ def serve(fl=None, once: bool = False, with_tap: bool = False) -> None:
     try:                                                      # the MIDI port first: FL needs it to hear FLLink
         port = fl.bridge.ensure_port()
         if port["created"]:
-            print(f"FLLink connector: created the MIDI port '{port['port']}'; it exists while this window is open.",
+            print(f"FLLink connector: created the MIDI port '{port['port']}'; it exists while the connector runs.",
                   flush=True)
     except Exception as e:
         print(f"FLLink connector: MIDI port problem: {e}", flush=True)
@@ -340,7 +340,8 @@ def serve(fl=None, once: bool = False, with_tap: bool = False) -> None:
         print(f"FLLink connector: FL does not answer yet ({e}). Scripts will try again when they come.", flush=True)
     for b in served[1:]:
         print(f"Also serving {b}", flush=True)
-    print("Leave this window open; Ctrl+C ends it.", flush=True)
+    print("Started by FLLink Tap without a window; it ends when no FLLink Tap runs any more." if with_tap else
+          "Leave this window open; Ctrl+C ends it.", flush=True)
     import signal
     stop = threading.Event()
 

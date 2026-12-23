@@ -85,13 +85,11 @@ def test_channel_volume_stays_when_fl_cannot_reach_it(fake):  # noqa: F811
     assert fake.cvol[1] == 0.4
 
 
-@pytest.mark.parametrize(("top", "percent", "raw"), [(1, 100, 1.0), (128, 100, 128), (128, 1, 1), (100, 100, 100)])
-def test_swing_scale(fake, top, percent, raw):  # noqa: F811
-    from test_experimental import _api
-    box = {"v": 0}
-    _api(fake, **{"patterns.getSwing": lambda: box["v"],
-                  "patterns.setSwing": lambda v: box.update(v=min(top, v if top == 1 else round(v)))})
-    assert fake.fl.swing(percent)["raw"] == raw
+def test_swing_out_of_reach_leaves_the_control_and_asks(fake, monkeypatch):  # noqa: F811
+    fake.rec[4] = 0.2
+    monkeypatch.setattr(fake.mods["general"], "processRECEvent", lambda e, v, flags: None)   # FL does not take it
+    monkeypatch.setattr("fllink.tap.ask_until", lambda *a, **k: True)
+    assert fake.fl.swing(70)["via"] == "user (FLLink Tap)" and fake.rec[4] == 0.2
 
 
 def _add_channel(f, at, name):

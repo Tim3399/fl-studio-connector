@@ -153,6 +153,7 @@ class Fake:
         self.samples = {}            # channel -> path of its audio file, saved into the .flp
         self.tempo_map = {}          # song position tick -> tempo * 1000 (tempo automation)
         self.ppb = 384               # pulses per bar: 4/4 at PPQ 96
+        self.rec = {}                # REC event id -> value 0..1 (processRECEvent with REC_MIDIController)
         self.roll_stuck = None       # channel the piano roll keeps showing even after a reopen (FL misbehaving)
         system = tmp / "FL" / "Data" / "System"
         system.mkdir(parents=True)
@@ -206,8 +207,10 @@ class Fake:
         cm, cc, cp, cl = map(colors, ("mixer", "channel", "pattern", "playlist"))
         def steps(i): return f.steps.setdefault((f.pattern, i), set())
 
-        mod("midi", __file__=str(f.tmp / "FL" / "Shared" / "Python" / "Lib" / "midi.py"), FPT_Save=92, FPT_SaveNew=93)
-        mod("general", getProjectTitle=lambda: "Mein: Song", getChangedFlag=lambda: f.changed, getVersion=lambda: 45, getRecPPB=lambda: f.ppb, getRecPPQ=lambda: 96,
+        mod("midi", __file__=str(f.tmp / "FL" / "Shared" / "Python" / "Lib" / "midi.py"), FPT_Save=92, FPT_SaveNew=93,
+            REC_MainShuffle=4, REC_UpdateValue=1 << 0, REC_UpdateControl=1 << 4, REC_MIDIController=1 << 13)
+        mod("device", getLinkedValue=lambda e: f.rec.get(e, 0.0), getLinkedValueString=lambda e: f"{round(f.rec.get(e, 0) * 100)}%")
+        mod("general", processRECEvent=lambda e, v, flags: f.rec.__setitem__(e, v / (1 << 30)), getProjectTitle=lambda: "Mein: Song", getChangedFlag=lambda: f.changed, getVersion=lambda: 45, getRecPPB=lambda: f.ppb, getRecPPQ=lambda: 96,
             undoUp=lambda: f.undo_up(), undoDown=lambda: f.redo())
         def target(c, t, g): f.targets[c] = t; f.log.append(("link", c, t))
         mod("channels", channelCount=lambda g: len(f.chan), getTargetFxTrack=lambda c, g: f.targets[c], getChannelName=lambda c, g: f.chan[c],

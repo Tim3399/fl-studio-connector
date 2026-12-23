@@ -1583,3 +1583,20 @@ def test_connector_started_by_the_tap_ends_without_a_tap(fake, monkeypatch):
     (alive / "1-2.txt").unlink()                                             # FL unloads the tap
     t.join(8)
     assert not t.is_alive()
+
+
+def test_learn_without_a_terminal_needs_yes_and_an_empty_project(fake, monkeypatch, capsys):
+    from fllink import cli
+
+    def no_tty(*a):
+        raise EOFError
+    monkeypatch.setattr("builtins.input", no_tty)
+    monkeypatch.setattr(cli, "FL", lambda *a, **k: fake.fl)
+    monkeypatch.setattr(cli, "learn", lambda fl, track, only: "learned.json")
+    with pytest.raises(SystemExit, match="--yes"):
+        cli.main(["learn", "--plugin", "Pitcher"])
+    with pytest.raises(SystemExit, match="Not an empty project"):          # the fake's tracks hold effects
+        cli.main(["learn", "--plugin", "Pitcher", "--yes"])
+    fake.fx = {0: {}}
+    cli.main(["learn", "--plugin", "Pitcher", "--yes"])
+    assert "Report: learned.json" in capsys.readouterr().out
