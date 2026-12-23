@@ -361,3 +361,16 @@ def test_clean_edges_look_at_every_track():
     edges = clean_edges(clips)
     assert edges == [1, 97, 98, 99]
     assert _near(edges, 33) == "1, 97, 98"
+
+
+def test_clean_edges_with_clips_from_a_real_song():
+    """Measured on Windows: clips near bar 64 on many tracks, a 65-bar audio clip, short hats over bars 81 and 89."""
+    from fllink.sections import _overhang, clean_edges
+    clips = [{"track": 3, "bar": 1, "bars": 64.883}, {"track": 16, "bar": 64.0026, "bars": 9.4349},
+             {"track": 17, "bar": 64.1875, "bars": 9.25}, {"track": 11, "bar": 64.2031, "bars": 9.3724},
+             {"track": 26, "bar": 80.9375, "bars": 0.0755}, {"track": 26, "bar": 88.9375, "bars": 0.0755},
+             {"track": 1, "bar": 73, "bars": 24}, {"track": 4, "bar": 97, "bars": 2}]
+    edges = clean_edges(clips)
+    assert 66 not in edges and 67 not in edges and 81 not in edges and 89 not in edges
+    assert edges[0] == 1 and 97 in edges and 99 in edges
+    assert _overhang(clips[4], 81, 85) == ", only 0.013 bars over bar 81" and _overhang(clips[1], 66, 70) == ""

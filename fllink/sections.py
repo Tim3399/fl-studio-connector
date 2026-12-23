@@ -148,6 +148,14 @@ def clean_edges(clips: list[dict]) -> list[int]:
     return [b for b in range(1, math.ceil(end - 1e-3) + 1) if not any(c["bar"] < b - 1e-3 < c["bar"] + c["bars"] - 2e-3 for c in clips)]
 
 
+def _overhang(c: dict, first: float, last: float) -> str:
+    """", only 0.013 bars over bar 81" for a short drum hit just before an edge: FL deletes it too, so it counts."""
+    end = c["bar"] + c["bars"]
+    edge = first if c["bar"] < first < end else last
+    over = min(end - edge, edge - c["bar"])
+    return f", only {over:.3g} bars over bar {edge:g}" if over < 0.1 else ""
+
+
 def _near(edges: list[int], bar: float) -> str:
     below = [e for e in edges if e <= bar + 1e-6][-2:]
     above = [e for e in edges if e > bar + 1e-6][:2]
@@ -164,7 +172,7 @@ def _edit(fl, what: str, first: float, last: float, keys: list[str], expect, at:
     old, should = _count(before), _count(want)
     if over:                                       # checked before any key: nothing changes (rule 15)
         edges = clean_edges(before)
-        show = [f"track {c['track']}, bar {c['bar']:g}, {c['bars']:g} bars" for c in over[:8]]
+        show = [f"track {c['track']}, bar {c['bar']:g}, {c['bars']:g} bars" + _overhang(c, first, last) for c in over[:8]]
         raise NotAsExpected(f"{what}: {len(over)} clip(s) reach over the edge of bars {first:g}-{last:g} ({'; '.join(show)}"
                       f"{' ...' if len(over) > 8 else ''}). FL's time selection takes such clips whole, so its keys "
                       "would also delete, copy or shift them. FLLink pressed no key; nothing was changed. Pick bars "
