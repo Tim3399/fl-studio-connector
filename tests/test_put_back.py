@@ -166,3 +166,9 @@ def test_automation_clip_between_the_other_channels_is_found(fake, monkeypatch):
     monkeypatch.setattr("fllink.tap.ask_until", user)
     r = fake.fl.ensure_automation("Sweep", "the Cutoff knob")
     assert r["index"] == 1 and fake.chan == ["808", "Sweep", "Voc"]
+
+
+def test_listen_plays_on_when_the_song_played_before(fake):  # noqa: F811
+    fake.playing, fake.pos = True, 1000
+    fake.fl.listen((1, 3), hear=False)
+    assert fake.playing and fake.pos == 1000

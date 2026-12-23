@@ -440,7 +440,14 @@ class FL(ProjectCommands, SkillCommands):
                     restore.append(("arrangement.selectionSet", [*selection, False, True, False]))
             if i["loop_mode"] != 1:
                 restore.append(("transport.setLoopMode", []))
-            b.batch([*restore, ("transport.setSongPos", [i["pos_ticks"], 2])])
+            restore.append(("transport.setSongPos", [i["pos_ticks"], 2]))
+            if i["playing"]:                                  # it played before: play on from where it was (TR R7)
+                restore.append(("transport.start", []))
+            for op in restore:                               # one by one: a failed step must not skip the others
+                try:
+                    b.call(op[0], *op[1])
+                except Exception:  # noqa: S112 - also after Ctrl+C: put back what can be put back
+                    continue
 
     def _report(self, clip, bars) -> None:
         from .tap import PluginTap, report
