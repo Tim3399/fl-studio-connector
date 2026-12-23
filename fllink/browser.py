@@ -14,10 +14,11 @@ from .platforms import current as platform
 
 BROWSER, RACK = 4, 1                    # ui.showWindow numbers
 FOLDER = -100                           # getFocusedNodeFileType: folders and collections are <= -100
-NEXT, PREV, TAB_RIGHT = 41, 40, 43
-# ui.navigateBrowserTabs cycles through all tabs, Starred and Tags included (Tim, live c7fa201: the browser ended up in
-# Starred and found nothing). It returns the new tab's name, so FLLink only uses it to go to the tab "ALL", checked by
-# that name, and stops there.
+NEXT, PREV, TAB_RIGHT, TAB_LEFT = 41, 40, 43, 42
+# FL 26.1.6 (TR): the tabs are ALL, PROJECT, PLUGINS, PRESETS, SOUNDS, STARRED from left to right, and
+# ui.navigateBrowserTabs does NOT wrap: right from SOUNDS stays on STARRED, left from PROJECT stays on ALL. It returns
+# the new tab's name. Tim: FLLink never goes into STARRED, and if the browser is there, FLLink gets it out. So FLLink
+# only steps LEFT, which reaches ALL from every tab and passes STARRED never (only a start there leaves it).
 
 
 def _plain(text: str) -> str:
@@ -50,17 +51,50 @@ class Browser:
         self.fl.bridge.batch([("ui.showWindow", [BROWSER]), ("ui.setFocused", [BROWSER])])
 
     def to_all_tab(self) -> bool:
-        """Go to the browser tab "ALL" (TR: in TAGS the search finds only "FL CLOUD"). Steps right through the tabs
-        and stops at the one FL names "ALL"; False if no tab has that name."""
+        """Go to the browser tab "ALL" by stepping LEFT only (TR: going right ended in STARRED, Tim's bug). Remembers
+        how many steps it took, so restore_tab() can go back; False if no tab is called "ALL"."""
         seen: list[str] = []
-        for _ in range(16):
-            name = self.fl.bridge.call("ui.navigateBrowserTabs", TAB_RIGHT) or ""
-            if _plain(name) == "all":
-                return True
-            if name in seen:                                     # once round: there is no "ALL"
-                return False
+        for _ in range(10):
+            name = self.fl.bridge.call("ui.navigateBrowserTabs", TAB_LEFT) or ""
             seen.append(name)
+            if _plain(name) == "all":
+                # from ALL itself the first step also says ALL: then (and from PROJECT) FLLink cannot tell, and stays
+                if not getattr(self, "_back", 0):                # the first call of a job counts, not later ones
+                    self._back = len(seen) if len(seen) > 1 else 0
+                    if _plain(seen[0]) == "sounds":              # it started in STARRED (right of SOUNDS): back to
+                        self._back -= 1                          # SOUNDS only, never into STARRED again (Tim)
+                return True
+            if len(seen) > 1 and name == seen[-2]:               # it no longer moves and is not ALL
+                return False
         return False
+
+    def restore_tab(self) -> str:
+        """Back to the tab the browser showed before to_all_tab(), but never STARRED (Tim); returns the tab FL names.
+        Called after every browser step, also after a failure."""
+        b = self.fl.bridge
+        name = "ALL"
+        for _ in range(getattr(self, "_back", 0)):
+            nxt = b.call("ui.navigateBrowserTabs", TAB_RIGHT) or ""
+            if _plain(nxt) == "starred":                         # should not happen; never leave it there
+                name = b.call("ui.navigateBrowserTabs", TAB_LEFT) or ""
+                break
+            name = nxt
+        self._back = 0
+        return name
+
+    def to_top(self, most: int = 4000, step: int = 40) -> int:
+        """Go to the first item of the list, without opening or closing folders (TR: FLLink's own walk had left the
+        tree open deep in ZGameEditor Visualizer, and the next walk started there). Returns the steps taken."""
+        b = self.fl.bridge
+        moved = 0
+        while moved < most:
+            got = b.batch([op for _ in range(step) for op in (("ui.navigateBrowser", [PREV, False]),
+                                                               ("ui.getFocusedNodeCaption", []))])
+            caps = got[1::2]
+            moved += step
+            if len(set(caps[-8:])) == 1 and caps[-1] == caps[-2]:  # nothing moves any more: the top
+                break
+        return moved
 
     def listing(self, timeout: float = 120) -> None:
         """Make sure the browser shows the tab ALL and lists items. FLLink does it itself; if that fails FLLink Tap
@@ -92,13 +126,17 @@ class Browser:
         the short result list, opening its folders; walking the whole browser only as a fallback (Tim: too slow).
         Returns (caption, file type); FLError if it is not found."""
         try:
-            return self.search(item, hits)
-        except FLError as e:
-            first = str(e)
-        try:
-            return self.walk(item, max_steps, step)
-        except FLError as e:
-            raise FLError(f"{first} Walking the browser: {e}") from None
+            try:
+                return self.search(item, hits)
+            except FLError as e:
+                first = str(e)
+            try:
+                return self.walk(item, max_steps, step)
+            except FLError as e:
+                raise FLError(f"{first} Walking the browser: {e}") from None
+        except BaseException:
+            self.restore_tab()                                    # also on failure: never stuck in STARRED (Tim)
+            raise
 
     def search(self, item: str, hits: int = 200) -> tuple[str, int]:
         """FL's browser search: Ctrl+F, the name, Enter. FL shows the results with their folders (TR: the selection
@@ -109,12 +147,22 @@ class Browser:
         from .tap import check_input, focus_for_keys
         check_input("FL's browser search")
         focus_for_keys(self.fl, BROWSER, what="Ctrl+F (FL's browser search)")   # TR: FLLink Tap kept the keyboard
-        if not platform.press_browser_search(name.rsplit(".", 1)[0] if "." in name else name):
-            raise FLError("FL's browser search needs FL in front (keys did not reach it).")
-        time.sleep(0.6)
-        now = self.selected()
-        if self._hit(now, name, parent):
-            return now
+        before = self.selected()
+        for attempt in range(2):
+            if not platform.press_browser_search(name.rsplit(".", 1)[0] if "." in name else name):
+                raise FLError("FL's browser search needs FL in front (keys did not reach it).")
+            time.sleep(0.6)
+            now = self.selected()
+            if self._hit(now, name, parent):
+                return now
+            if now != before:                                     # the search moved the selection: it took the text
+                break
+            if attempt == 0:                                     # TR: the search did not take; the walk then
+                platform.press_escape()                          # started deep in a folder far away
+                self.focus()
+                time.sleep(0.3)
+        else:
+            raise FLError(f"FL's browser search did not take {name!r} (the selection did not move).")
         try:
             return self._scan(name, parent, hits, 20)
         except FLError:
@@ -144,6 +192,7 @@ class Browser:
         """Walk the browser (opening folders on the way) until `item` is selected. Slow on a big library."""
         parent, name = _split(item)
         self.listing()
+        self.to_top()                                             # from the first item, wherever the user was
         return self._scan(name, parent, max_steps, step)
 
     def _scan(self, name: str, parent: str | None, max_steps: int, step: int) -> tuple[str, int]:
@@ -232,10 +281,17 @@ def load_into(fl, index: int, item: str, browser: Browser | None = None, rows: l
     preset into it). Checked: before Enter the channel is selected and the browser is on the item; afterwards no
     other channel changed. must_change=False accepts an unchanged list (a preset keeps name and type).
     Returns the caption that was loaded."""
-    b = fl.bridge
     browser = browser or Browser(fl)
     rows = rows if rows is not None else _channels(fl)
     browser.find(item)
+    try:
+        return _enter(fl, index, item, browser, rows, must_change, settle)
+    finally:
+        browser.restore_tab()                                     # the user's tab again, never STARRED (Tim)
+
+
+def _enter(fl, index, item, browser, rows, must_change, settle) -> str:
+    b = fl.bridge
     # Astra: Enter only reached the channel after its editor was shown, then a short pause and a new selection
     b.batch([("ui.showWindow", [RACK]), ("ui.setFocused", [RACK]), ("channels.selectOneChannel", [index, True]),
              ("channels.showEditor", [index, 1, True])])

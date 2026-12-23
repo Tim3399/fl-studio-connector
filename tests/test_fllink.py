@@ -1436,11 +1436,37 @@ def test_ensure_channel_removes_the_clone_when_enter_loads_nothing(rack):
     assert rack.chan == ["808", "Voc", "Bass"]
 
 
-def test_browser_goes_to_all_by_name_never_stays_in_starred(rack):
-    """Tim/TR: the browser ended up in Starred/Tags and found nothing. FLLink steps to the tab FL names ALL."""
-    rack.tab = 3                                                                 # TAGS
+@pytest.mark.parametrize("start", ["ALL", "PLUGINS", "PRESETS", "SOUNDS", "STARRED"])
+def test_browser_never_goes_into_starred_and_gets_out_of_it(rack, start):
+    """Tim: "FLLink should NEVER go into STARRED, and if it is there it must get out by itself." FL 26.1.6 (TR): the
+    tabs run ALL..STARRED and do not wrap, so stepping right ended in STARRED. FLLink only steps left to ALL, and
+    afterwards goes back to the user's tab, but never into STARRED."""
+    rack.tab = rack.tabs.index(start)
     assert rack.fl.ensure_channel("Lead", "FLEX")["loaded"] == "FLEX.fst"
-    assert rack.tabs[rack.tab] == "ALL"
+    visited = [e[1] for e in rack.log if isinstance(e, tuple) and e[0] == "tab"]
+    assert "ALL" in visited and "STARRED" not in visited
+    assert rack.tabs[rack.tab] == ("SOUNDS" if start == "STARRED" else start)
+
+
+def test_browser_gets_out_of_starred_also_when_the_item_is_missing(rack):
+    rack.tab = rack.tabs.index("STARRED")
+    with pytest.raises(FLError, match="not found in FL's browser"):
+        rack.fl.ensure_channel("Lead", "Harmor")
+    assert rack.tabs[rack.tab] == "SOUNDS"
+    assert "STARRED" not in [e[1] for e in rack.log if isinstance(e, tuple) and e[0] == "tab"]
+
+
+def test_browser_walk_starts_at_the_top_of_the_list(rack, monkeypatch):
+    """TR: the tree was still open deep in a folder (GroupPresets) and the walk started there and missed the item."""
+    from fllink.browser import Browser
+    real = Browser.listing
+
+    def listing(self, *a, **k):
+        got = real(self, *a, **k)
+        rack.cursor = len(rack.browser) - 1                                      # FL left it deep down
+        return got
+    monkeypatch.setattr(Browser, "listing", listing)
+    assert rack.fl.browser.walk("FLEX")[0] == "FLEX.fst"
 
 
 def test_ensure_channel_unknown_item_changes_nothing(rack):

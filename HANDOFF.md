@@ -163,6 +163,12 @@ plug-in keeps in the project, used to name the change log).
     without a time selection, act on ALL clips: `sections._edit` checks both before each key.
 17. **Numbers move.** A new channel or a cloned pattern may land in the middle of the list, so compare the whole list
     before and after (`sections.inserted`, `Pattern._clone`, `FL._same_channels`) instead of taking the last one.
+18. **FLLink never goes into the browser tab STARRED, and if the browser is there, FLLink gets it out** (Tim,
+    23 Dec 2026). FL 26.1.6 names the tabs ALL, PROJECT, PLUGINS, PRESETS, SOUNDS, STARRED from left to right, and
+    `ui.navigateBrowserTabs` does not wrap, so stepping right (43) ends in STARRED. `Browser.to_all_tab` only steps
+    left (42) until FL answers "ALL"; `restore_tab` goes back to the user's tab afterwards, also after a failure, but
+    never into STARRED (from STARRED it stops at SOUNDS). A walk starts at the top of the list (`to_top`), not where
+    an open folder left the selection. Tests: `test_browser_never_goes_into_starred_and_gets_out_of_it`.
 
 18. **A script is read before it runs, and only certain errors stop it.** `check.py` takes commands, arguments and types
     from the classes and annotations themselves, so keep annotations true: a parameter that also takes text is
