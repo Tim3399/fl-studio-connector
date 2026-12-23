@@ -212,31 +212,31 @@ class Effect:
         self.mix(0)
 
     def mute(self, on: bool = True) -> dict:
-        """Switch the slot off (on=True) or on again, like FL's slot switch, which keeps the mix knob as it is.
-        EXPERIMENTAL: FL 2026 (API 45) has mixer.setPluginMuteState / getPluginMuteState (not in the stubs FLLink
-        was built against, so no signature): FLLink finds a set/get pair with "plugin" and "mute" in its name,
-        writes (track, slot, state) and reads back.
-        Without it, or when the readback differs, it falls back to the mix: 0 for off, the mix from before
-        mute() for on. {"muted", "via"}."""
-        from .. import features
+        """Take the slot out of the sound (on=True) or bring it back, through its mix knob: 0 for off, the mix from
+        before mute() for on, both read back. FL 2026's mixer.setPluginMuteState / getPluginMuteState are NOT used:
+        on TR (API 45) the getter returned 0 whatever the slot did, so FLLink could not check them.
+        {"muted", "via", "mix", "checked"}; FLError when FL does not show the mix it should."""
         from ..bridge import FLError
         b, t, s = self.fl.bridge, self.track.index, self.slot
-        rx = r"plugin\w*mute|mute\w*plugin"
-        found = features.find(self.fl, rx, ("mixer", "plugins"))
-        put = [n for n in found if n.split(".")[1].lower().startswith(("set", "mute"))]
-        get = [n for n in found if n.split(".")[1].lower().startswith(("is", "get"))]
-        for p in put:
-            for g in get:
-                try:
-                    b.call(p, t, s, bool(on))
-                    if bool(b.call(g, t, s)) == bool(on):
-                        return {"muted": bool(on), "via": p}
-                except FLError:                             # other arguments; try the next pair
-                    continue
         cache = self.fl.__dict__.setdefault("_mix_before_mute", {})
+        now = float(b.call("mixer.getPluginMixLevel", t, s))
         if on:
-            cache.setdefault((t, s), b.call("mixer.getPluginMixLevel", t, s))
-            self.mix(0)
+            if (t, s) not in cache:
+                if now <= 0:
+                    raise FLError(f"FL shows mix 0 for {self.plugin} (track {t}, slot {s + 1}): it is out of the sound "
+                                  "already, or FL does not report its mix. FLLink changed nothing, because it could "
+                                  "not put the mix back later.")
+                cache[(t, s)] = now
+            want = 0.0
         else:
-            self.mix(cache.pop((t, s), 1.0))
-        return {"muted": bool(on), "via": "mix " + ("0" if on else "restored")}
+            if (t, s) not in cache:
+                return {"muted": now <= 0, "via": "mix", "mix": now, "checked": True,
+                        "note": "FLLink did not mute this slot, so it left the mix alone."}
+            want = cache[(t, s)]
+        self.mix(want)
+        got = float(b.call("mixer.getPluginMixLevel", t, s))
+        if abs(got - want) > 0.01:
+            raise FLError(f"FL shows mix {got:.2f} for {self.plugin} (track {t}, slot {s + 1}) instead of {want:.2f}.")
+        if not on:
+            cache.pop((t, s), None)
+        return {"muted": bool(on), "via": "mix", "mix": round(got, 3), "checked": True}

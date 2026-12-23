@@ -311,8 +311,9 @@ def test_snapshot_restore(fake):
     fl.snapshot("start")
     v = fl.track("Vocals")
     v.volume(db=-10); v.pan(.4); v.mute(); v.eq(0, gain=5, freq=100); v.send("Kick", .3); v.send("Reverb Bus", .9)
-    v.fx[0].set("Gain", "6 dB"); v.add("My VST"); fl.track(5).add("My VST")
+    v.fx[0].set("Gain", "6 dB"); v.add("My VST"); fl.track(5).add("My VST"); v.stereo(-0.5); v.polarity(True)
     assert fl.restore("start")["skipped"] == []
+    assert v.stereo() == 0 and v.polarity() is False                        # TR: the stereo change stayed
     r = {r["name"]: r for r in fl.scan()}["Vocals"]
     assert (r["volume"], r["pan"], r["muted"], r["eq"][0]["gain"], r["sends"]) == (.8, 0, False, .5, [[0, .8], [3, .5]])
     assert v.fx[0].get("Gain")["value"] == .5
@@ -1671,3 +1672,15 @@ def test_learn_takes_free_tracks_that_exist(fake):
     free = cli._free_tracks(fake.fl, None)
     used = {r["index"] for r in fake.fl.scan()}
     assert free and not set(free) & used and 0 not in free
+
+
+def test_mcp_scripts_show_their_steps_in_the_tap(fake, monkeypatch):
+    from fllink import mcp_server
+    seen = []
+    real = _tap.status
+    monkeypatch.setattr(_tap, "status", lambda **f: seen.append(f.get("step", "-")) or real(**f))
+    mcp_server._env.clear()
+    mcp_server._env.update(fl=fake.fl, measure=audio.measure, difference=audio.difference, np=np)
+    mcp_server.run_python("Two steps", "a = 1\n# Second\nb = 2")
+    steps = [s for s in seen if s != "-"]
+    assert steps[0]["total"] == 2 and steps[1]["name"] == "Second" and steps[-1] is None

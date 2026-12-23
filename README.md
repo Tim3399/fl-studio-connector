@@ -501,8 +501,9 @@ written against (version 37) have no swing, no plug-in mute and no automation po
 time which functions it has (`link.api`), never guesses one, and keeps a write only if reading it back matches:
 `fl.swing(percent)` sets FL's main swing control (REC_MainShuffle; FL 2026 has no swing function for scripts) through
 FLLink's script in FL, never while FL records, and reads it back; else FLLink Tap asks the user to turn the knob.
-`fx.mute()` uses FL's plug-in mute (`mixer.setPluginMuteState`, API 45), else it sets the slot's mix to 0 and
-`fx.mute(False)` puts the mix back.
+`fx.mute()` sets the slot's mix to 0 and `fx.mute(False)` puts the mix from before back, both read back. FL 2026's
+`mixer.setPluginMuteState` is not used: on Windows its getter returned 0 whatever the slot did, so it could not be
+checked. If FL reports mix 0 already, `mute()` changes nothing and says why.
 `fl.automate(fx, name, points)` draws a curve. FL records into the pattern that is selected, so FLLink makes a new
 pattern of the curve's length ("Cutoff 17-25") and FLLink Tap asks the user to place it on the playlist track
 "Automation"; the song's own patterns stay as they are. The user then arms FL's recording for automation on a card,

@@ -1029,10 +1029,22 @@ class FL(ProjectCommands, SkillCommands):
                     values += [[p[0], p[2]] for p in got["params"]]
                     page, total = page + 300, got["total"]
                 s["params"] = values
+        self._track_extras(rows)
         snap = {"labels": self.bridge.call("link.project"), "channels": self._channel_state(), "targets": self.bridge.call("link.targets"), "name": name, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "tracks": rows}
         safe = re.sub(r"[^\w-]+", "_", name)
         (paths.session_dir() / f"{safe}.json").write_text(json.dumps(snap), encoding="utf-8")
         return snap
+
+    def _track_extras(self, rows: list[dict]) -> None:
+        """Stereo separation and polarity of every track (TR: a snapshot missed a changed stereo separation). An FL
+        without these functions leaves them out."""
+        try:
+            got = self.bridge.batch([op for r in rows for op in (("mixer.getTrackStereoSep", [r["index"]]),
+                                                                ("mixer.isTrackRevPolarity", [r["index"]]))])
+        except FLError:
+            return
+        for r, sep, rev in zip(rows, got[0::2], got[1::2]):
+            r["stereo"], r["polarity"] = round(float(sep), 4), bool(rev)
 
     def _channel_state(self) -> list[dict]:
         """Volume, pan, pitch, mute and the instrument's parameters of every channel (global index)."""
@@ -1104,6 +1116,10 @@ class FL(ProjectCommands, SkillCommands):
                     ops.append((fn, [t, old[key]]))
             if cur.get("muted") != old["muted"]:
                 ops.append(("mixer.muteTrack", [t, int(old["muted"])]))
+            if "stereo" in old and "stereo" in cur and abs(cur["stereo"] - old["stereo"]) > 1e-3:
+                ops.append(("mixer.setTrackStereoSep", [t, float(old["stereo"])]))
+            if "polarity" in old and "polarity" in cur and cur["polarity"] != old["polarity"]:
+                ops.append(("mixer.revTrackPolarity", [t, bool(old["polarity"])]))
             for b, (o, c) in enumerate(zip(old["eq"], cur["eq"])):
                 for key, fn in (("gain", "mixer.setEqGain"), ("freq", "mixer.setEqFrequency"), ("width", "mixer.setEqBandwidth")):
                     if o[key] is not None and c.get(key) != o[key]:

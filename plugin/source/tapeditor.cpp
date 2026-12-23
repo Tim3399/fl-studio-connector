@@ -967,7 +967,7 @@ private:
 		for (size_t k = 0; k < reason.size () && y + 62 + (k + 1) * 16 <= barTop; ++k)
 			dc->drawString (reason[k].c_str (), CRect (left, y + 62 + k * 16, right, y + 62 + (k + 1) * 16), kLeftText);
 		std::string left_;
-		bool steps = connectorUp && jobStarted > 0 && stepTotal > 1 && stepDone < stepTotal;
+		bool steps = (stepFromStatus || (connectorUp && jobStarted > 0)) && stepTotal > 1 && stepDone < stepTotal;
 		if (steps && !busyAsk)
 		{
 			// the script's own steps (Tim): "Step 2 of 14" and the name of the step, one bar for the whole script
@@ -1147,6 +1147,18 @@ private:
 		busySince = number (busy, "since", 0.0);
 		busyUntil = number (busy, "until", 0.0);
 		busyKeys = field (busy, "keys") == "true";
+		stepFromStatus = false;
+		if (stepTotal == 0)                                        // MCP runs scripts without the connector
+		{
+			std::string st = field (json, "step");
+			if (!st.empty () && st != "null")
+			{
+				stepDone = (int)number (st, "done", 0.0);
+				stepTotal = (int)number (st, "total", 0.0);
+				stepName = field (st, "name");
+				stepFromStatus = stepTotal > 0;
+			}
+		}
 		busyReason = field (busy, "reason");
 		busyAsk = field (busy, "ask") == "true";
 		busyConfirm = field (busy, "confirm");
@@ -1210,7 +1222,8 @@ private:
 	double busySince = 0, busyUntil = 0;
 	bool busyKeys = false, busyAsk = false;    // busyAsk: FLLink waits for the user (blue card, "Your turn in FL")
 	std::string busyReason;
-	int stepDone = 0, stepTotal = 0;           // steps inside the running script (connector.json job "step")
+	int stepDone = 0, stepTotal = 0;
+	bool stepFromStatus = false;               // the steps came from status.json (an MCP call), not the connector           // steps inside the running script (connector.json job "step")
 	std::string stepName;
 	int batchDone = 0, batchTotal = 0;         // jobs that came in a row (connector.json "batch"): one bar for all
 	double batchSince = 0, busyBatch = 0;      // busyBatch: the batch in which a warning was shown

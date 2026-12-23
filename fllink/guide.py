@@ -143,8 +143,8 @@ ch.set("Cutoff", "2 kHz"); ch.get("Cutoff")   the instrument's parameters, raw 0
 fl.tempo(); fl.tempo(92)                       song tempo in BPM, read back (FLLink Tap asks if FL cannot set it)
 fl.tempo_changes({1: 120, 33: 128})            tempo changes: checked per bar with fl.tempo_at(bar); if FL does not
                                                play them yet, FLLink Tap asks the user for the tempo automation
-fl.swing(50); fx.mute()                        EXPERIMENTAL: FL's main swing control / plug-in mute, checked by
-                                               readback, else Tap card (swing) or mix 0 (mute); "via" says which
+fl.swing(50); fx.mute()                        EXPERIMENTAL: FL's main swing control (checked by readback, else
+                                               a Tap card) / slot mix 0, mute(False) puts the old mix back
 fl.automate(fx, "Cutoff", {17: "200 Hz", 25: "8 kHz"})   EXPERIMENTAL curve: Tap asks the user to place a new
                                                pattern for it (your patterns stay untouched) and arm recording,
                                                FLLink plays and moves the control, then checks it point by point

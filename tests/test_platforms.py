@@ -3,6 +3,8 @@ import inspect
 import re
 from pathlib import Path
 
+import pytest
+
 from fllink import connector, hotkey, paths, wake
 from fllink.platforms import current, macos, windows
 
@@ -55,6 +57,12 @@ def test_wake_and_hotkeys_go_through_the_platform(monkeypatch):
     port = wake.open_port()
     port()
     assert port.name == "IAC FLLink Bus" and sent == [(0xBF, 119, 127)]          # CC 119 = 127 on channel 16
+    from fllink import tap
+    from fllink.bridge import FLError
+    tap.new_job()
+    with pytest.raises(FLError, match="pressed no key"):                   # not allowed in this job yet
+        hotkey.move_mixer_track(1)
+    monkeypatch.setitem(tap._input, "ok", True)
     assert hotkey.move_mixer_track(-3) and hotkey.move_mixer_track(2) and hotkey.move_mixer_track(0)
     assert pressed == [(True, 3), (False, 2)]
 

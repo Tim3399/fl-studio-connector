@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 
 import numpy as np
 from mcp.server.mcpserver import Audio, MCPServer
@@ -99,8 +100,17 @@ def _run(purpose: str, code: str, source: str) -> list:
     fl = env["fl"]
     from . import tap
     tap.new_job()                                  # mouse and keyboard: the user allows them again for this call
-    with fl.changes.action(source, purpose, code):
-        out: list = [run_code(code, env)]
+    started = round(time.time(), 1)
+
+    def progress(done, total, name):                # FLLink Tap's "Step 2 of 14" (status.json; no connector here)
+        tap.status(step=None if done >= total else
+                   {"done": done, "total": total, "name": name, "purpose": purpose, "started": started})
+
+    try:
+        with fl.changes.action(source, purpose, code):
+            out: list = [run_code(code, env, progress)]
+    finally:
+        tap.status(step=None)
     from .connector import _project_line
     out.insert(0, _project_line(fl))
     for item in drain(fl):

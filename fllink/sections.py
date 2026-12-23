@@ -144,19 +144,19 @@ def _edit(fl, what: str, first: float, last: float, keys: list[str], expect, at:
     if not 1 <= first < last:
         raise ValueError("bars=(first, last) with 1 <= first < last; last is the first bar NOT included")
     b = fl.bridge
+    before = _clips(fl)                                # checks first: no "Allow" card for a step with nothing to do
+    over = crossing(before, first, last)
+    want = expect(before)
+    old, should = _count(before), _count(want)
+    if over:                                       # checked before any key: nothing changes (rule 15)
+        show = [f"track {c['track']}, bar {c['bar']:g}, {c['bars']:g} bars" for c in over[:8]]
+        raise NotAsExpected(f"{what}: {len(over)} clip(s) reach over the edge of bars {first:g}-{last:g} ({'; '.join(show)}"
+                      f"{' ...' if len(over) > 8 else ''}). FL's time selection takes such clips whole, so its keys "
+                      "would also delete, copy or shift them. FLLink pressed no key; nothing was changed. Pick bars "
+                      "at the borders of these clips, or shorten or move the clips first.", True)
+    if old == should and not over:                     # no clip there: a key could only hit something else
+        return {"done": what, "clips": len(before), "changed": [], "note": "No clip starts in these bars."}
     with fl.busy(f"{what} (FL's playlist keys; FLLink saves before and after to check)", keys=True):
-        before = _clips(fl)
-        over = crossing(before, first, last)
-        if over:                                       # checked before any key: nothing changes (rule 15)
-            show = [f"track {c['track']}, bar {c['bar']:g}, {c['bars']:g} bars" for c in over[:8]]
-            raise NotAsExpected(f"{what}: {len(over)} clip(s) reach over the edge of bars {first:g}-{last:g} ({'; '.join(show)}"
-                          f"{' ...' if len(over) > 8 else ''}). FL's time selection takes such clips whole, so its keys "
-                          "would also delete, copy or shift them. FLLink pressed no key; nothing was changed. Pick bars "
-                          "at the borders of these clips, or shorten or move the clips first.", True)
-        want = expect(before)
-        old, should = _count(before), _count(want)
-        if old == should:                              # no clip there: a key could only hit something else
-            return {"done": what, "clips": len(before), "changed": [], "note": "No clip starts in these bars."}
         kept = backup(fl)
         ends = [fl._ticks(first), fl._ticks(last)]
         b.batch([("ui.showWindow", [PLAYLIST]), ("ui.setFocused", [PLAYLIST]), ("arrangement.selectionClear", []),

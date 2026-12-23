@@ -3,6 +3,7 @@ import pytest
 from test_fllink import fake  # noqa: F401 - the fixture
 
 from fllink import automation
+from fllink.bridge import FLError
 
 
 def _api(f, **extra):
@@ -27,16 +28,16 @@ def test_swing_asks_on_the_tap_card_when_fl_does_not_take_it(fake, monkeypatch):
     assert fake.fl.swing(30) == {"swing": 30, "via": "user (FLLink Tap)", "checked": False} and seen == ["Done"]
 
 
-def test_mute_uses_fl_when_it_can_and_the_mix_otherwise(fake):  # noqa: F811
+def test_mute_goes_through_the_mix_and_puts_it_back(fake):  # noqa: F811
     fx = fake.fl.track(2).fx[0]
-    _api(fake)
-    assert fx.mute() == {"muted": True, "via": "mix 0"} and fake.fx[2][0].mix == 0
-    assert fx.mute(False)["via"] == "mix restored" and fake.fx[2][0].mix == 1
-    muted = set()
-    _api(fake, **{"mixer.getPluginMuteState": lambda t, s: int((t, s) in muted),
-                  "mixer.setPluginMuteState": lambda t, s, v: (muted.add if v else muted.discard)((t, s))})
-    assert fx.mute() == {"muted": True, "via": "mixer.setPluginMuteState"} and (2, 0) in muted
-    assert fake.fx[2][0].mix == 1
+    fake.fx[2][0].mix = 0.7
+    assert fx.mute() == {"muted": True, "via": "mix", "mix": 0.0, "checked": True} and fake.fx[2][0].mix == 0
+    assert fx.mute(False)["mix"] == 0.7 and fake.fx[2][0].mix == 0.7          # TR: the old mix, not 0 or 1
+    assert "left the mix alone" in fx.mute(False)["note"]
+    fake.fx[2][0].mix = 0.0
+    with pytest.raises(FLError, match="changed nothing"):                     # no mix FLLink could put back
+        fx.mute()
+    assert fake.fx[2][0].mix == 0.0
 
 
 def test_curve_is_linear_and_held_at_the_ends():

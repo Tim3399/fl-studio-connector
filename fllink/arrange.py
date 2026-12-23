@@ -851,7 +851,9 @@ class ProjectCommands:
             before = b.call("mixer.getCurrentTempo") / 1000
 
             def put(to: float) -> bool:
-                for args in ((round(to * 1000), True), (float(to), False)):   # units differ between FL versions
+                # TR (API 45): (92500,) and (92500, False) work, (92500, True) and (92.5, False) raise "Range error"
+                for args in ((round(to * 1000),), (round(to * 1000), False), (round(to * 1000), True),
+                             (float(to), False)):
                     try:
                         b.call("mixer.setCurrentTempo", *args)
                     except FLError:
@@ -911,17 +913,16 @@ class ProjectCommands:
         if percent is not None and not 0 <= percent <= 100:
             raise ValueError("swing is 0..100 %")
         b = self.bridge
-        try:
-            got = b.call("link.rec", "main_swing", None if percent is None else percent / 100)
-        except FLError:                                        # script older than 9, or FL is recording
-            got = {"value": None}
+        if (self.info().get("script") or 0) < 9:               # TR: the card waited 300 s for an old script
+            raise FLError("FLLink's script in FL is older than 9, which sets and reads the main swing: run `fllink "
+                          "install` and restart FL. Nothing was changed.")
+        got = b.call("link.rec", "main_swing", None if percent is None else percent / 100)  # FLError while recording
         if got.get("value") is not None and got["value"] >= 0:
             now = round(got["value"] * 100, 1)
             if percent is None or abs(now - percent) <= 1:
                 return {"swing": now, "text": got.get("text"), "via": "REC_MainShuffle", "checked": True}
         if percent is None:
-            raise FLError("FL does not report the main swing to scripts (FLLink's script in FL is older than 9: "
-                          "run `fllink install` and restart FL).")
+            raise FLError("FL does not report the main swing to scripts (device.getLinkedValue gave nothing).")
         tap.ask_until(self, f"Set the main swing in FL to {percent:g} %: the Swing knob at the top of the channel "
                             "rack. Click Done when it is set.", lambda: None, timeout or self.ask_timeout,
                       what=f"setting the swing to {percent:g} %", confirm="Done")

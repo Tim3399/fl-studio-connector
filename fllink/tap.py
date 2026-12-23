@@ -69,7 +69,9 @@ def status(**fields) -> None:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
-    data.update(fields, time=round(now, 1))
+    data.update(fields)
+    if set(fields) != {"step"}:                    # a script's step says nothing about FL answering
+        data["time"] = round(now, 1)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f"{path.stem}-{os.getpid()}.tmp")    # one per process: no Errno 13 between two
@@ -246,6 +248,14 @@ def confirmed() -> bool:
         return abs(float((folder() / "confirm.txt").read_text(encoding="utf-8")) - _busy["since"]) < 0.05
     except (OSError, ValueError):
         return False
+
+
+def _sleep(seconds: float) -> None:
+    """time.sleep in short steps: on Windows a stop from another thread (_thread.interrupt_main) only takes effect
+    between steps, not inside one long sleep (TR: 21 s until a recording stopped)."""
+    end = time.monotonic() + seconds
+    while (left := end - time.monotonic()) > 0:
+        time.sleep(min(0.1, left))
 
 
 def ask_until(fl, steps: str, done, timeout: float = 300, every: float = 0.5, what: str = "this step",
@@ -468,7 +478,7 @@ class PluginTap:
         session = self.fl.info().get("session")
         try:
             start()
-            time.sleep(seconds)
+            _sleep(seconds)
         finally:
             self._disarm(slots, session)
         return {t: self._read(d / f"take{take}-track{t}", seconds, tail=self.tail)[:, :2] for t in slots}
@@ -507,7 +517,7 @@ class PluginTap:
         session = self.fl.info().get("session")
         try:
             start()
-            time.sleep(seconds)
+            _sleep(seconds)
         finally:
             self._disarm({0: slot}, session)
         x = self._read(d / f"take{take}-track0", seconds, tail=self.tail)
