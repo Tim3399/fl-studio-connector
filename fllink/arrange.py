@@ -306,7 +306,9 @@ class Pattern(Labelled):
     def clone(self, name: str | None = None) -> Pattern:
         """A copy of this pattern with all its notes (FL's clonePattern; FL closes the piano roll for it), renamed
         to `name`. For a variation of a part: clone, then change the copy. Repeats of the same part are placements
-        of ONE pattern, not clones."""
+        of ONE pattern, not clones. FL puts the copy right behind the original and the patterns after it move up by
+        one number (TR): other Pattern objects taken before the clone may then point at the wrong number, so take
+        them again with fl.pattern(name) afterwards."""
         copy, _ = self._clone()
         return copy.rename(name) if name else copy
 

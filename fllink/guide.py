@@ -181,7 +181,8 @@ fl.place_pattern("Drums Verse", 17, "Drums")   one pattern at a bar on a track: 
 fl.ensure_automation("Bass Cutoff", "the Cutoff knob of 'Bass'")   FLLink Tap asks the user to create it, FLLink
                                                names it and checks it is on the playlist; its curve is drawn by hand
 fl.marker(17, "Drop"); fl.markers()            add a marker once (checked in the saved file); list them
-p.clone("Drums B")                             a copy of a pattern for a VARIATION; a repeat is the same pattern again
+p.clone("Drums B")                             a copy of a pattern for a VARIATION; a repeat is the same pattern again.
+                                               The patterns behind it move up one number: fl.pattern(name) again
 p.split_by_channel()                           one new pattern per channel, checked note by note; the original and
                                                the playlist stay; "placements" says where to put the parts
 fl.playlist_track(1).mute(); fl.select((17, 25)); fl.play(17); fl.stop()
