@@ -91,7 +91,7 @@ def boxes() -> list[Path]:
 def _write(path: Path, data: dict) -> None:
     """Atomic: readers see the old or the new file, never half of one. On Windows the rename fails while another
     process has the file open (sharing violation), so it is retried briefly."""
-    tmp = path.with_name(path.name + ".tmp")
+    tmp = path.with_name(f"{path.name}-{os.getpid()}-{threading.get_ident()}.tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     for attempt in range(20):
         try:
@@ -294,15 +294,17 @@ def _project_line(fl) -> str:
         return f"[FL project: unknown, FL did not answer: {e}]"
 
 
-def run(fl, env: dict, code: str, purpose: str = "", source: str = "exec") -> tuple[str, bool]:
-    """Run one script against FL. Returns the text for the model and whether it ran without an error."""
+def run(fl, env: dict, code: str, purpose: str = "", source: str = "exec", progress=None) -> tuple[str, bool]:
+    """Run one script against FL. Returns the text for the model and whether it ran without an error.
+    progress(done, total, name) follows the script's top-level steps (FLLink Tap's "Step 2 of 14")."""
     import numpy as np
-    from . import audio, guide
+    from . import audio, guide, tap
+    tap.new_job()                                   # mouse and keyboard: the user allows them again for this job
     if "fl" not in env:
         from .knowledge import ask
         env.update(fl=fl, measure=audio.measure, difference=audio.difference, np=np, knowledge=ask)
     with fl.changes.action(source, purpose, code):
-        out = guide.run_code(code, env)
+        out = guide.run_code(code, env, progress)
     parts = [_project_line(fl), out] + [guide.describe(item) for item in guide.drain(fl)]
     # run_code prints the traceback after whatever the script printed before it failed
     return "\n".join(p.rstrip("\n") for p in parts), "Traceback (most recent call last):" not in out
@@ -425,8 +427,11 @@ def serve(fl=None, once: bool = False, with_tap: bool = False) -> None:
                 batch = live["batch"] or {"since": round(started, 1), "done": 0, "total": 0}
                 batch["total"] = max(batch["total"], batch["done"] + 1 + live["queue"])
                 live["batch"] = batch
+                def progress(done, total, name, job=live["job"]):
+                    job["step"] = {"done": done, "total": total, "name": name}
+
                 try:
-                    text, ok = run(fl, env, code, purpose, source)
+                    text, ok = run(fl, env, code, purpose, source, progress)
                 except Exception as e:                      # FL gone, port lost: report, keep serving
                     text, ok = f"{type(e).__name__}: {e}", False
                 tap.on_job_end()

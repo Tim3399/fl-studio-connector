@@ -332,3 +332,13 @@ def test_check_song_reports_gaps_mutes_and_the_recording(song, tmp_path, monkeyp
     assert any("not mono" in w for w in text) and any("still runs at the song end" in w for w in text)
     assert [s["name"] for s in r["sections"]][:3] == ["", "Chorus", "Bridge"]
     assert song.fl.check_song(listen=False)["master"] is None
+
+
+def test_a_range_that_cuts_through_a_clip_presses_no_key(edits):
+    from fllink.sections import NotAsExpected
+    before = _where(edits)
+    for call in (lambda: edits.fl.delete_bars((2, 5)), lambda: edits.fl.duplicate_bars((1, 4))):
+        with pytest.raises(NotAsExpected, match="reach over the edge") as e:     # Bass on bars 3-4 reaches past 4
+            call()
+        assert e.value.undone
+    assert _where(edits) == before and not any(x[0] == "edit" for x in edits.log if isinstance(x, tuple))

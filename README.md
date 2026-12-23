@@ -444,7 +444,8 @@ Arranging, with what FL offers:
 ```python
 fl.ensure_playlist_track("Drums", "#ff3b30")          # existing, else the next free track, named and coloured
 fl.duplicate_bars((17, 25))                           # every track's clips in bars 17-24, again from bar 25
-fl.copy_bars((1, 9), to=33); fl.delete_bars((41, 45))
+fl.copy_bars((1, 9), to=33); fl.delete_bars((41, 45))   # refused if a range edge cuts through a clip: FL's time
+                                                         # selection takes such clips whole (tested on Windows)
 fl.arrange({"Drums": {"Drums Verse": [1, 9, 17], "Fill": 16},      # the whole song: {track: {pattern: bars}}
             "Bass": {"Bass Verse": [1, 9, 17]}})                   # dry=True only shows clicks and copies
 fl.place_pattern("Drums Verse", 17, "Drums")          # FLLink Tap asks the user to click there; FLLink checks
@@ -670,11 +671,27 @@ log follows the project across renames and machines. Without a tap the id is the
   (FLLink Tap's song positions show the break), the take is thrown away and recorded again, up to three times; a
   playback that already runs is stopped first, because FL's play command is play/pause.
 
+## Steps, progress and mouse and keyboard
+
+- **Many steps per job.** A model should plan a task and send it as one script, not one call per step. FLLink Tap
+  shows the running job as "Step 2 of 14" with the step's name: every top-level statement is a step, named by the
+  comment line right above it (`# Cut 250 Hz on the vocals`), else by its first line.
+- **Mouse and keyboard need the user's OK, once per job.** Before FLLink presses its first key in a job (new
+  channels, notes, playlist edits, mixer sorting), FLLink Tap shows a blue card with an **Allow** button. After the
+  click the job runs through; the next job (the next `fllink exec` script or MCP call) asks again. Without a click
+  within 3 minutes FLLink presses no key and the job gets an error saying so.
+
 ## MCP (optional)
 
 Use MCP only for apps that cannot run shell commands. `fllink exec` is simpler and cleaner: no server process, no client
 configuration, and the same runner. `fllink mcp` starts an MCP server over stdio. On purpose it offers one main tool,
 `run_python`, which also takes a whole script, instead of dozens of single tools. In addition:
+
+- Tool `help`: the full guide for models (the same text as `fllink docs` and `fllink://docs/api`). The server's
+  instructions tell the model to call it first.
+- Tool `one_call(purpose, call)`: exactly ONE FLLink call, such as `fl.track("Bass").volume(db=-3)` (a chain on one
+  object counts as one); anything longer is refused. Its description tells the model to avoid it: from two steps
+  on, the steps go together as code into `run_python` or `fllink exec`.
 
 - Tool `search_knowledge` works offline with FL closed. Pass an empty query to list topics, search for
   `kick and bass` or `true peak`, then pass a result's slug or URI to read the full article. Search accepts

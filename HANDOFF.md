@@ -31,13 +31,14 @@ and 26.1. Notes, clips and channel names matched. Only three of them contain not
 
 | Requirement | Implementation |
 | --- | --- |
-| Send code and do a lot at once rather than many MCP tools | `fllink exec` runs a whole script; MCP has one tool `run_python` |
+| Send code and do a lot at once rather than many MCP tools | `fllink exec` runs a whole script; MCP has `run_python`, plus `one_call` (exactly one call, its description says avoid it) and `help` (the guide); FLLink Tap shows "Step 2 of 14" |
 | Never need an LLM API key; the model runs in the user's desktop app | No model client in FLLink; `fllink docs` / `AGENTS.md` teach the API |
 | Work from sandboxed agents (Codex, ChatGPT desktop), no config, no absolute paths | `fllink connect` after FL; mailbox in the user's temp folder; `exec.sh` / `exec.cmd` need no Python |
-| Code first: `fllink exec` is the promoted path; MCP stays optional for apps without a shell | `fllink mcp`: `run_python`, `check_start`, docs as resources |
+| Code first: `fllink exec` is the promoted path; MCP stays optional for apps without a shell | `fllink mcp`: `run_python`, `help`, `one_call`, `check_start`, docs as resources |
 | Support macOS and Windows | Wake-up: IAC (Mac) / loopMIDI (Windows); plug-in built from one source |
 | No OS-level audio capture or device permissions | Own VST3 plug-in FLLink Tap records inside FL |
 | Own code, other projects only as reference | See section 8 on licences |
+| The user allows mouse and keyboard in FLLink Tap once per job before FLLink presses a key | `tap.allow_input` in `tap.busy(keys=True)`, `tap.check_input` before every key, `tap.new_job` per exec/MCP call |
 | Load and set up plug-ins on tracks | `Track.add`, `Effect.set`, `effects.py` |
 | EQ, compression, reverb, delay, chorus, stereo shaper, stereo enhancer, Emphasis, Emphasizer, WaveShaper, Distructor, overdrive | All in `effects.SPECS`, EQ as `parametric_eq` |
 | Send a chosen range or the whole song | `FL.listen` |
@@ -104,7 +105,7 @@ tap.py ◄── ~/FLLink/tap/take*.f32 ◄── FLLink Tap (VST3 in FL's mixer
 | `fllink/guide.py` | The model's guide (`INSTRUCTIONS`), `run_code` for whole scripts, reporting recordings |
 | `fllink/wake.py` | MIDI wake-up; sandbox detection (`CODEX_SANDBOX`, macOS only; Windows does not set it) |
 | `fllink/connector.py` | `fllink connect`: mailbox protocol, shims `exec.sh` / `exec.ps1` / `exec.cmd`, one session for all scripts; heartbeat `~/FLLink/tap/connector.json` and launcher `~/FLLink/connect.command` / `connect.cmd` for FLLink Tap's start button |
-| `fllink/mcp_server.py` | MCP server: `run_python`, `check_start`, resources, prompt |
+| `fllink/mcp_server.py` | MCP server: `run_python`, `one_call`, `help`, `check_start`, resources, prompt |
 | `fllink/cli.py` | `install`, `install-plugin`, `check`, `doctor`, `learn`, `scan`, `listen`, `multitrack`, `notes`, `run`, `exec`, `connect`, `docs`, `log`, `restore`, `mcp` |
 | `plugin/` | FLLink Tap: `fllinktap.cpp` (recorder), `tapeditor.cpp` (window, VSTGUI), CMake |
 

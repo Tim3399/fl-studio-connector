@@ -64,6 +64,50 @@ def project_roots() -> list[Path]:
     return list(dict.fromkeys(roots))
 
 
+def save_places() -> list[Path]:
+    """Folders where a user may save a new project: FL's projects and the folders of its recent files (and their
+    parents), the remembered project roots, Documents, Desktop, Music and every OneDrive (Windows names its folder in
+    OneDrive / OneDriveConsumer / OneDriveCommercial, also on another drive)."""
+    home = Path.home()
+    places = [*project_roots()]
+    for f in recent_projects():
+        places += [f.parent, f.parent.parent]
+    for env in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+        if os.environ.get(env):
+            places.append(Path(os.environ[env]))
+    places += [home / "Documents", home / "Desktop", home / "Music", *sorted(home.glob("OneDrive*"))]
+    return [p for p in dict.fromkeys(places) if p.is_dir()]
+
+
+_SKIP = {"appdata", "library", "node_modules", "backup", "$recycle.bin", "windows", "program files"}
+
+
+def fresh_projects(name: str, since: float, depth: int = 3) -> list[Path]:
+    """Files called `name` (from FL's window title) written at or after `since`, up to `depth` folders below each of
+    save_places(). For a project saved the first time: FL writes its recent-files list later (TR), so that list does
+    not know the new file yet."""
+    found, seen = set(), set()
+
+    def walk(folder: Path, left: int) -> None:
+        try:
+            real = folder.resolve()
+            if real in seen:
+                return
+            seen.add(real)
+            with os.scandir(folder) as it:
+                for e in it:
+                    if e.is_file() and e.name.lower() == name.lower() and e.stat().st_mtime >= since - 2:
+                        found.add(Path(e.path).resolve())
+                    elif left and e.is_dir(follow_symlinks=False) and not e.name.startswith(".") \
+                            and e.name.lower() not in _SKIP:
+                        walk(Path(e.path), left - 1)
+        except OSError:
+            pass
+    for place in save_places():
+        walk(place, depth)
+    return sorted(found)
+
+
 def add_project_root(folder) -> list[Path]:
     """Remember a folder in ~/FLLink/config.json so the open project is found there. Returns all roots."""
     import json

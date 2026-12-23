@@ -40,7 +40,7 @@ class Bridge:
         if not self.folder.is_dir() or not (paths.script_dir() / "device_FLLink.py").is_file():
             raise FLError("The FL script is missing. Run `fllink install` first.")
         rid = uuid.uuid4().hex
-        tmp = self.folder / "command.tmp"
+        tmp = self.folder / f"command-{os.getpid()}-{rid[:8]}.tmp"   # two processes at once (TR: Errno 13)
         tmp.write_text(json.dumps({"id": rid, "ops": ops}), encoding="utf-8")
         for _ in range(50):                 # Windows refuses while FL reads the old file
             try:
@@ -49,6 +49,7 @@ class Bridge:
             except PermissionError:
                 time.sleep(0.01)
         else:
+            tmp.unlink(missing_ok=True)
             raise FLError("command.json is locked.")
         deadline, next_wake = time.monotonic() + timeout, 0.0
         while time.monotonic() < deadline:

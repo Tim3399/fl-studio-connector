@@ -19,12 +19,15 @@ from .effects import reference
 from .knowledge import TOPICS, ask, search
 
 GUIDE = """FLLink controls the FL Studio project that is open on this computer.
+Call the tool help first: it returns the full guide (API, way of working, rules). Read it before the first change.
 If you can run shell commands, prefer `fllink exec` (a whole script per call; `fllink docs` prints the API):
 it is the recommended way, and this MCP server is the optional fallback for apps without a shell.
 Use search_knowledge for local mixing and mastering advice, even with FL closed. Read fllink://knowledge/index
 for the topic list. The articles are suggestions. Verify them against the user's goals and the audio.
-Use run_python for session work. Put many steps into one call: the namespace keeps
-`fl` and your variables between calls. Read the resource fllink://docs/api once before the first call.
+Use run_python for session work. Put many steps into one call (a plan of 10-20 lines is normal): the namespace
+keeps `fl` and your variables between calls, and FLLink Tap shows the user "Step 2 of 14". one_call runs exactly one
+FLLink call: avoid it; from two steps on use run_python. Mouse and keyboard need the user's click in FLLink Tap once
+per call, so keep key-driven steps in one call.
 
 Recordings: fl.listen and fl.multitrack record inside FL with the FLLink Tap plug-in and come back as
 measurements (LUFS, true peak, bands, stereo, FL's meters per track) plus the paths of a WAV file and an MP3 copy.
@@ -48,12 +51,55 @@ def _session() -> dict:
                          "with fl.listen, fl.multitrack or fl.ab follow with their measurements. See fllink://docs/api.")
 def run_python(purpose: str, code: str) -> list:
     """purpose: one short sentence for the user. code: Python to run."""
+    return _run(purpose, code, "mcp")
+
+
+@server.tool(description="Avoid this tool. It runs exactly ONE FLLink call, such as fl.track('Bass').volume(db=-3) "
+                         "or fl.scan(), and refuses anything longer. From two steps on, send them together as code with "
+                         "run_python (or `fllink exec`): one plan, one call, and the user sees its progress.")
+def one_call(purpose: str, call: str) -> list:
+    """purpose: one short sentence for the user. call: one Python expression that calls FLLink."""
+    import ast
+    try:
+        tree = ast.parse(call.strip(), mode="eval")
+    except SyntaxError:
+        return ["one_call takes exactly one expression (one FLLink call). For two or more steps use run_python."]
+    if not isinstance(tree.body, ast.Call) or not _one_chain(tree.body):
+        return ["one_call takes one FLLink call (a chain on one object such as fl.track('Bass').limiter().ceiling(-1) "
+                "counts as one). For two or more steps use run_python: one script, many steps."]
+    return _run(purpose, call.strip(), "mcp-one")
+
+
+def _one_chain(node) -> bool:
+    """fl.track("Bass").limiter().ceiling(-1): calls that hang on each other, starting at a name; their arguments
+    may hold values but no further calls."""
+    import ast
+    while True:
+        if isinstance(node, ast.Call):
+            if any(isinstance(n, ast.Call) for a in [*node.args, *(k.value for k in node.keywords)] for n in ast.walk(a)):
+                return False
+            node = node.func
+        elif isinstance(node, (ast.Attribute, ast.Subscript)):
+            node = node.value
+        else:
+            return isinstance(node, ast.Name)
+
+
+@server.tool(name="help", description="The full FLLink guide for models: how to send code, the whole API, the rules. Call it once "
+                         "before your first change; the same text as `fllink docs` and fllink://docs/api.")
+def guide_text() -> str:
+    return INSTRUCTIONS
+
+
+def _run(purpose: str, code: str, source: str) -> list:
     try:
         env = _session()
     except Exception as e:                                  # FL closed, port missing, script not installed
         return [f"FLLink is not connected: {e}"]
     fl = env["fl"]
-    with fl.changes.action("mcp", purpose, code):
+    from . import tap
+    tap.new_job()                                  # mouse and keyboard: the user allows them again for this call
+    with fl.changes.action(source, purpose, code):
         out: list = [run_code(code, env)]
     from .connector import _project_line
     out.insert(0, _project_line(fl))

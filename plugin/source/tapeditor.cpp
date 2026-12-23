@@ -614,6 +614,8 @@ public:
 		if (connectorUp && !jobPurpose.empty ())
 		{
 			jobLine = jobPurpose + format ("  \xC2\xB7  %s", clock (t - jobStarted).c_str ());
+			if (stepTotal > 1)
+				jobLine += format ("  \xC2\xB7  step %d/%d", std::min (stepDone + 1, stepTotal), stepTotal);
 			jobShape = 3, jobColor = Theme::blue;
 		}
 		else if (connectorUp && jobStarted > 0)
@@ -965,7 +967,25 @@ private:
 		for (size_t k = 0; k < reason.size () && y + 62 + (k + 1) * 16 <= barTop; ++k)
 			dc->drawString (reason[k].c_str (), CRect (left, y + 62 + k * 16, right, y + 62 + (k + 1) * 16), kLeftText);
 		std::string left_;
-		if (batchTotal > 1)
+		bool steps = connectorUp && jobStarted > 0 && stepTotal > 1 && stepDone < stepTotal;
+		if (steps && !busyAsk)
+		{
+			// the script's own steps (Tim): "Step 2 of 14" and the name of the step, one bar for the whole script
+			double done = std::min ((double)stepTotal, (double)stepDone);
+			left_ = format ("Step %d of %d", stepDone + 1, stepTotal);
+			if (!stepName.empty ())
+				left_ += "  \xC2\xB7  " + stepName;
+			if (batchTotal > 1)
+				left_ += format ("  \xC2\xB7  task %d of %d", std::min (batchDone + 1, batchTotal), batchTotal);
+			CRect track (left, barTop + 24, right, barTop + 30);
+			rounded (dc, track, 3, CColor (0, 0, 0, 60));
+			CRect bar = track;
+			bar.right = track.left + track.getWidth () * (batchTotal > 1 ?
+			            (batchDone + done / stepTotal) / batchTotal : done / stepTotal);
+			if (bar.right > bar.left + 1)
+				rounded (dc, bar, 3, ink);
+		}
+		else if (batchTotal > 1)
 		{
 			// several tasks in a row (Tim): one bar over all of them, not a countdown per step
 			double step = busyUntil > 0 && !busyHeld ?
@@ -1094,6 +1114,10 @@ private:
 		std::string job = field (beat, "job");
 		jobPurpose = field (job, "purpose");
 		jobStarted = number (job, "started", 0.0);
+		std::string step = field (job, "step");                // the script's top-level steps (Tim: "2/14")
+		stepDone = (int)number (step, "done", 0.0);
+		stepTotal = (int)number (step, "total", 0.0);
+		stepName = field (step, "name");
 		std::string last = field (beat, "last");
 		lastPurpose = field (last, "purpose");
 		lastOk = field (last, "ok") == "true";
@@ -1186,6 +1210,8 @@ private:
 	double busySince = 0, busyUntil = 0;
 	bool busyKeys = false, busyAsk = false;    // busyAsk: FLLink waits for the user (blue card, "Your turn in FL")
 	std::string busyReason;
+	int stepDone = 0, stepTotal = 0;           // steps inside the running script (connector.json job "step")
+	std::string stepName;
 	int batchDone = 0, batchTotal = 0;         // jobs that came in a row (connector.json "batch"): one bar for all
 	double batchSince = 0, busyBatch = 0;      // busyBatch: the batch in which a warning was shown
 	bool busyHeld = false;                     // between two jobs of that batch the warning stays up

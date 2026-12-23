@@ -6,7 +6,9 @@ FLLink saves the project before and after and compares the playlist in the saved
 give (FL's API cannot read clips). Anything else that changed is undone with FL's undo and reported.
 FL's manual (The Playlist): a paste lands at the bar at the LEFT EDGE of the visible playlist, so FLLink scrolls there
 first; if the clips land some whole bars off, it undoes the paste, corrects the scroll position and pastes again.
-[Live untested: Ctrl+B / Ctrl+V / Delete on a time selection, ui.scrollWindow, undo of these steps.]
+FL's time selection takes every clip that reaches into it WHOLE (TR, round 1), so FLLink refuses a range whose
+edges cut through a clip before it presses anything.
+[Live untested: Ctrl+V on a time selection, ui.scrollWindow. Live on TR: Delete and Ctrl+B act on whole clips.]
 """
 from __future__ import annotations
 
@@ -107,9 +109,10 @@ def _press(fl, key: str) -> None:
     if not _focused(fl):
         raise FLError(f"FL does not focus its playlist, so FLLink did not press the key for {key!r}: it would have gone "
                       "to another window.")
+    from . import tap
+    tap.check_input(f"the playlist key {key!r}")
     if platform.press_edit(key):
         return
-    from . import tap
 
     def again():
         return _focused(fl, 2) and platform.press_edit(key)
@@ -127,12 +130,29 @@ def _landed(before: Counter, after: Counter, want: Counter) -> float | None:
     return off if moved == Counter((k[0], round(k[1], 2), *k[2:]) for k in new) else None
 
 
+def crossing(clips: list[dict], first: float, last: float) -> list[dict]:
+    """Clips that reach over an edge of bars (first, last): they start before `first` and end after it, or start
+    inside and end after `last`. FL's time selection takes such clips WHOLE (TR R2: Delete on bars 33-35 removed a
+    hat starting at 32.94 and a 65-bar audio clip from bar 1; R5: Ctrl+B on 1-5 put the copies at bar 37), so its
+    keys would delete, copy or shift them whole."""
+    e = 1e-3
+    return [c for c in clips if (c["bar"] < first - e < c["bar"] + c["bars"] - e) or
+            (first - e <= c["bar"] < last - e and c["bar"] + c["bars"] > last + e)]
+
+
 def _edit(fl, what: str, first: float, last: float, keys: list[str], expect, at: float | None = None) -> dict:
     if not 1 <= first < last:
         raise ValueError("bars=(first, last) with 1 <= first < last; last is the first bar NOT included")
     b = fl.bridge
     with fl.busy(f"{what} (FL's playlist keys; FLLink saves before and after to check)", keys=True):
         before = _clips(fl)
+        over = crossing(before, first, last)
+        if over:                                       # checked before any key: nothing changes (rule 15)
+            show = [f"track {c['track']}, bar {c['bar']:g}, {c['bars']:g} bars" for c in over[:8]]
+            raise NotAsExpected(f"{what}: {len(over)} clip(s) reach over the edge of bars {first:g}-{last:g} ({'; '.join(show)}"
+                          f"{' ...' if len(over) > 8 else ''}). FL's time selection takes such clips whole, so its keys "
+                          "would also delete, copy or shift them. FLLink pressed no key; nothing was changed. Pick bars "
+                          "at the borders of these clips, or shorten or move the clips first.", True)
         want = expect(before)
         old, should = _count(before), _count(want)
         if old == should:                              # no clip there: a key could only hit something else

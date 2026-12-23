@@ -17,7 +17,14 @@ from .effects import reference
 
 INSTRUCTIONS = """FLLink: Python control of the FL Studio project that is open on this computer. No API key, no account.
 
-How to run code: put MANY steps into ONE script and run it once. The user starts `fllink connect` after FL Studio;
+How to run code: put MANY steps into ONE script and run it once. A job with one single call is the exception:
+plan the whole task (scan, change, check, listen) and send it as one script of many lines. FLLink Tap shows the user
+"Step 2 of 14" and each step's name: one top-level statement is one step, named by the comment line right above it,
+so write a short comment above each step ("# Cut 250 Hz on the vocals"). Mouse and keyboard: before FLLink presses
+its first key in a job, the user allows it once in FLLink Tap; the next job asks again. Without that click the job
+gets an FLError and no key was pressed, so put all key-driven steps (new channels, notes, playlist edits, mixer
+sorting) into the same job. This text again: `fllink docs`, or the MCP tool help.
+The user starts `fllink connect` after FL Studio;
 it runs your scripts and keeps your variables between them. Send a script from the shell, in the folder that holds
 this AGENTS.md (its .fllink folder is your mailbox; your sandbox may always write there):
   macOS, Linux:  sh .fllink/exec.sh script.py                   (or pipe the script in on stdin)
@@ -30,7 +37,8 @@ this AGENTS.md (its .fllink folder is your mailbox; your sandbox may always writ
   2 "not connected": FL Studio with FLLink Tap is not running (FLLink Tap starts the connector by itself; a job
   waits 30 s for it). If exec.sh / exec.cmd is missing, the connector has not run yet on this computer.
   Optional first line "# purpose: <one sentence>": it goes into the project's change log.
-  MCP clients: the tool run_python(purpose, code) does the same.
+  MCP clients: the tool run_python(purpose, code) does the same. The MCP tool one_call(purpose, call) runs exactly
+  ONE FLLink call and refuses more: avoid it. From two steps on, send them together as code.
 Every answer starts with "[FL project: <file> · id <FLLink Tap's project id> · unsaved changes]": check it is the
 project you meant before you change anything; if it changed, fl.scan() again. The script gets `fl` (connected), `measure(clip)`, `difference(stats_a, stats_b)`, `np` and `knowledge(query)`:
 bundled mixing and mastering articles, print(knowledge("")) lists them, print(knowledge("kick and bass")) searches. It prints its own output,
@@ -157,7 +165,9 @@ fl.why_silent("Bass", 17)                      first break in the chain: notes i
 fl.ensure_playlist_track("Drums", "#ff3b30")   the playlist track: existing, else the next free one, named
 fl.duplicate_bars((17, 25)); fl.copy_bars((1, 9), to=33); fl.delete_bars((41, 45))
                                                every track's clips that start in the range; FL's own keys (FL in
-                                               front), checked in the saved file, undone if FL did something else
+                                               front), checked in the saved file, undone if FL did something else.
+                                               A range whose edge cuts through a clip is refused before any key:
+                                               FL's selection takes such clips whole. Pick bars at clip borders
 fl.arrange({"Drums": {"Drums Verse": [1, 9, 17], "Fill": 16}, "Bass": {"Bass Verse": [1, 9]}})
                                                THE way to build a song: {track: {pattern: bars}} in one call. FLLink
                                                asks for about one click per pattern and track on one card, copies the
@@ -269,21 +279,54 @@ def _english(e: BaseException) -> str:
     return ""
 
 
-def run_code(code: str, env: dict) -> str:
+def steps_of(code: str) -> list[str]:
+    """The steps of a script for FLLink Tap's progress ("Step 2 of 14"): one per top-level statement, named by the
+    comment right above it, else by its first line."""
+    tree = ast.parse(code)
+    lines = code.splitlines()
+    return [_step_name(lines, s) for s in tree.body]
+
+
+def _step_name(lines: list[str], node) -> str:
+    above = lines[node.lineno - 2].strip() if node.lineno >= 2 else ""
+    text = above.lstrip("#").strip() if above.startswith("#") and not above.startswith("# purpose:") else \
+        lines[node.lineno - 1].strip()
+    return text if len(text) <= 70 else text[:69] + "\u2026"
+
+
+def run_code(code: str, env: dict, progress=None) -> str:
+    """Run a script statement by statement. progress(done, total, name) is called before each top-level statement
+    (FLLink Tap shows "Step 2 of 14: <name>", Tim) and once more with done == total at the end."""
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         try:
             tree = ast.parse(code)
             last = tree.body.pop() if tree.body and isinstance(tree.body[-1], ast.Expr) else None
-            exec(compile(tree, "<fllink>", "exec"), env)
+            lines = code.splitlines()
+            total = len(tree.body) + (last is not None)
+            for k, node in enumerate(tree.body):
+                if progress:
+                    _quiet(progress, k, total, _step_name(lines, node))
+                exec(compile(ast.Module([node], []), "<fllink>", "exec"), env)
             if last is not None:
+                if progress:
+                    _quiet(progress, total - 1, total, _step_name(lines, last))
                 value = eval(compile(ast.Expression(last.value), "<fllink>", "eval"), env)
                 if value is not None:
                     print(value if isinstance(value, (str, audio.Clip)) else json.dumps(value, ensure_ascii=False, default=str))
         except Exception as e:
             print(traceback.format_exc(limit=-3) + _english(e))
+    if progress:
+        _quiet(progress, 1, 1, "")
     text = out.getvalue() or "(no output)"
     return text if len(text) <= 20000 else text[:20000] + f"\n... {len(text) - 20000} characters cut"
+
+
+def _quiet(progress, done: int, total: int, name: str) -> None:
+    try:
+        progress(done, total, name)
+    except Exception:  # noqa: S110 - only a display, never fail the script for it
+        pass
 
 
 def drain(fl) -> list:

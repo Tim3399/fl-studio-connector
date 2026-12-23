@@ -12,6 +12,7 @@ import soundfile as sf
 from fake_fl import RATE, ROOT, Fake, Plugin
 from fllink import FL, audio, cli, effects, score
 from fllink import guide
+from fllink import tap as _tap
 from fllink.bridge import Bridge, FLError
 from fllink.sdk import db_to_fader, fader_to_db, parse_value
 
@@ -22,6 +23,7 @@ def fake(request, tmp_path, monkeypatch):
     monkeypatch.setenv("FLLINK_SESSION", str(tmp_path / "session"))
     monkeypatch.setenv("FLLINK_MAILBOX", str(tmp_path / "mailbox"))
     from fllink import connector as _connector
+    monkeypatch.setattr(_tap, "ASK_INPUT", False)              # nobody here to click Allow in FLLink Tap
     monkeypatch.setattr(_connector, "WAIT_START", 0.2)       # no FLLink Tap here that could start a connector
     (tmp_path / "user").mkdir()
     db = tmp_path / "user" / "FL Studio" / "Presets" / "Plugin database"
@@ -494,7 +496,7 @@ def test_mcp_server(fake):
     mcp_server._env.clear()
     mcp_server._env.update(fl=fake.fl, measure=audio.measure, difference=audio.difference, np=np)
     tools = asyncio.run(mcp_server.server.list_tools())
-    assert [t.name for t in tools] == ["run_python", "check_start", "search_knowledge"]
+    assert [t.name for t in tools] == ["run_python", "one_call", "help", "check_start", "search_knowledge"]
     out = mcp_server.run_python("List tracks", "rows = fl.scan()\n[r['name'] for r in rows]")
     assert out[0].startswith("[FL project: ") and '"Vocals"' in out[1]
     out = mcp_server.run_python("Listen", "c = fl.listen((1, 2), hear=True)")
@@ -1600,3 +1602,64 @@ def test_learn_without_a_terminal_needs_yes_and_an_empty_project(fake, monkeypat
     fake.fx = {0: {}}
     cli.main(["learn", "--plugin", "Pitcher", "--yes"])
     assert "Report: learned.json" in capsys.readouterr().out
+
+
+def test_scripts_report_their_steps_by_comment_or_first_line():
+    seen = []
+    out = guide.run_code("x = 1\n# Double it\ny = x * 2\ny + 1", {}, lambda *a: seen.append(a))
+    assert out.strip() == "3"
+    assert seen[:3] == [(0, 3, "x = 1"), (1, 3, "Double it"), (2, 3, "y + 1")] and seen[-1][0] >= seen[-1][1]
+    assert guide.steps_of("a = 1\nb = 2") == ["a = 1", "b = 2"]
+
+
+def test_keys_wait_for_the_users_allow_once_per_job(fake, monkeypatch):
+    monkeypatch.setattr(_tap, "ASK_INPUT", True)
+    monkeypatch.setattr(_tap, "INPUT_TIMEOUT", 0.3)
+    _tap.new_job()
+    with pytest.raises(FLError, match="did not allow mouse and keyboard"), fake.fl.busy("Sorting", keys=True):
+        pass
+    with pytest.raises(FLError, match="pressed no key"):
+        _tap.check_input("a key")
+    asked = []
+    monkeypatch.setattr(_tap, "confirmed", lambda: asked.append(1) or True)
+    with fake.fl.busy("Sorting", keys=True), fake.fl.busy("Again", keys=True):
+        _tap.check_input("a key")
+    with fake.fl.busy("Later in the same job", keys=True):
+        pass
+    assert len(asked) == 1
+    _tap.new_job()                                   # the next job asks again
+    with fake.fl.busy("Next job", keys=True):
+        pass
+    assert len(asked) == 2
+
+
+def test_one_call_takes_a_single_chain_only():
+    from fllink import mcp_server as m
+    assert m._one_chain(ast.parse("fl.track('Bass').limiter().ceiling(-1)", mode="eval").body)
+    assert m._one_chain(ast.parse("fl.scan()", mode="eval").body)
+    assert not m._one_chain(ast.parse("print(fl.scan())", mode="eval").body)
+    assert not m._one_chain(ast.parse("fl.track(fl.scan()[0]['name'])", mode="eval").body)
+    assert "run_python" in m.one_call("x", "fl.scan(); fl.scan()")[0]
+
+
+def test_first_save_in_an_unknown_folder_is_found_by_the_title(fake, tmp_path, monkeypatch):
+    import threading as _th
+    from fllink import paths as _paths
+    home = tmp_path / "home"
+    monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.delenv("FLLINK_PROJECT", raising=False)
+    monkeypatch.setenv("OneDrive", str(tmp_path / "cloud"))
+    title = [""]
+    monkeypatch.setattr("fllink.sdk.platform.fl_window_title", lambda: title[0])
+    monkeypatch.setattr(fake.fl, "_project_file", lambda: (_ for _ in ()).throw(ValueError("never saved")))
+    target = tmp_path / "cloud" / "Music" / "New beat"
+
+    def user_saves():                                         # a new folder in OneDrive; FL's recent list is late
+        target.mkdir(parents=True)
+        (target / "Night.flp").write_bytes(b"FLhd")
+        title[0] = "Night.flp - FL Studio 2026"
+    fake.fl.ask_timeout = 8
+    _th.Timer(0.3, user_saves).start()
+    p = fake.fl.project_files()
+    assert p["main"] == str((target / "Night.flp").resolve())
+    assert str(target.resolve()) in [str(r) for r in _paths.project_roots()]

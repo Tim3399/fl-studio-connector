@@ -842,9 +842,7 @@ class FL(ProjectCommands, SkillCommands):
         try:
             file, unsaved = self._project_file()
         except ValueError:                       # never saved: FLLink Tap asks the user, FLLink waits (Tim)
-            file, unsaved = tap.ask_until(self, "Save the project once in FL: File > Save (Ctrl+S), any name and "
-                                                "folder. FLLink goes on by itself.", self._project_file_or_none,
-                                          self.ask_timeout, what="save the project")
+            file, unsaved = self._ask_first_save()
         is_fllink = file.stem.lower().endswith("_fllink")
         main = file.with_name(file.stem[:-7] + file.suffix) if is_fllink else file
         own = main.with_name(main.stem + "_fllink" + main.suffix)
@@ -866,6 +864,53 @@ class FL(ProjectCommands, SkillCommands):
             now = self.project_files()
             return now if now["open"] == "fllink" else None
         return {**tap.ask_until(self, ask, is_open, self.ask_timeout, what=f"open {name}"), "ok": True}
+
+    def _first_save(self, since: float, names: list):
+        """The open project's file once the user saved it: the usual search, else a .flp with the name in FL's
+        window title that was written since the card came up (a new folder, another drive, OneDrive: TR). Its folder
+        is remembered as a project root. Several such files: None, FLLink does not guess."""
+        got = self._project_file_or_none()
+        if got:
+            return got
+        title = platform.fl_window_title()
+        found = re.findall(r"[^\\/:*?\"<>|]+?\.flp", title, re.I)
+        if not found:
+            return None
+        names[:] = found[:1]
+        hits = paths.fresh_projects(found[0], since)
+        if len(hits) != 1:
+            names.append(len(hits))
+            return None
+        paths.add_project_root(hits[0].parent)
+        self._saved = [hits[0], *getattr(self, "_saved", [])][:10]
+        return hits[0], bool(self.info().get("unsaved"))
+
+    def _ask_first_save(self):
+        """Rule 14: the user saves once on FLLink Tap's card, FLLink finds the file by itself and goes on. If FL's
+        title already names a file FLLink cannot find (or finds twice), the card says so at once (no silent wait)."""
+        from .bridge import FLError
+        ask = "Save the project once in FL: File > Save (Ctrl+S), any name and folder. FLLink goes on by itself."
+        since, end, names = time.time(), time.monotonic() + self.ask_timeout, []
+        with tap.busy(self, ask, self.ask_timeout, ask=True) as update:
+            shown, named_at = ask, None
+            while time.monotonic() < end:
+                got = self._first_save(since, names)
+                if got:
+                    return got
+                if names and named_at is None:
+                    named_at = time.monotonic()
+                if names and time.monotonic() - named_at > 6:
+                    many = len(names) > 1 and names[1] > 1
+                    text = (f"FLLink finds {names[0]} {'more than once' if many else 'nowhere'} in your project "
+                            "folders. Save it once more with File > Save as..., into Documents > Image-Line > "
+                            "FL Studio > Projects (a new name is fine). FLLink goes on by itself.")
+                    if text != shown:
+                        update(text)
+                        shown = text
+                time.sleep(1.5)
+        raise FLError(f"FLLink Tap asked the user for {self.ask_timeout:g} s to save the project, and FLLink found no "
+                      f"saved file{' named ' + names[0] if names else ''}. Nothing else was changed; run the step again "
+                      "to ask once more.")
 
     def _project_file_or_none(self):
         try:

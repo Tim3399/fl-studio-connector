@@ -106,6 +106,8 @@ class Browser:
         list, opening folders, to the item itself. Needs FL in front (keys)."""
         parent, name = _split(item)
         self.listing()
+        from .tap import check_input
+        check_input("FL's browser search")
         if not platform.press_browser_search(name.rsplit(".", 1)[0] if "." in name else name):
             raise FLError("FL's browser search needs FL in front (keys did not reach it).")
         time.sleep(0.6)

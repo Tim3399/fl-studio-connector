@@ -72,7 +72,7 @@ def status(**fields) -> None:
     data.update(fields, time=round(now, 1))
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
+        tmp = path.with_name(f"{path.stem}-{os.getpid()}.tmp")    # one per process: no Errno 13 between two
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, path)
     except OSError:
@@ -174,6 +174,8 @@ def busy(fl, reason: str, seconds: float | None = None, keys: bool = False, ask:
             _busy["confirm"] = confirm
         status(busy=_busy)
 
+    if keys and not (outer or {}).get("keys"):
+        allow_input(fl, reason)                  # once per job, before the first key (Tim)
     show(reason, seconds)
     if outer is None:
         try:
@@ -197,6 +199,43 @@ def busy(fl, reason: str, seconds: float | None = None, keys: bool = False, ask:
 
 
 _busy: dict | None = None
+
+
+ASK_INPUT = True                                 # tests turn it off: no one there to click
+INPUT_TIMEOUT = 180.0
+_input = {"ok": False}
+
+
+def new_job() -> None:
+    """A new job (one `fllink exec` script, one MCP call) starts: before its first key or mouse click FLLink asks the
+    user again (Tim: once per job, the next call needs a new confirmation)."""
+    _input["ok"] = False
+
+
+def allow_input(fl, what: str) -> None:
+    """Before FLLink takes over mouse and keyboard the user allows it once for this job in FLLink Tap, so nobody is
+    surprised (Tim). Without a click FLLink presses no key and raises FLError; nothing was changed by this step."""
+    if _input["ok"] or not ASK_INPUT:
+        return
+    from .bridge import FLError
+    try:
+        ask_until(fl, "FLLink wants to use mouse and keyboard in FL for this job, starting with: "
+                      f"{what}. Click Allow, then keep your hands off mouse and keyboard until the orange card is "
+                      "gone. FLLink asks again for the next job.", lambda: False, INPUT_TIMEOUT,
+                  what="allowing mouse and keyboard", confirm="Allow")
+    except FLError:
+        raise FLError(f"The user did not allow mouse and keyboard in FLLink Tap within {INPUT_TIMEOUT:g} s, so FLLink "
+                      f"pressed no key for: {what}. Nothing of this step was changed. Run the job again to ask once "
+                      "more; parts that need no keys work without asking.") from None
+    _input["ok"] = True
+
+
+def check_input(what: str) -> None:
+    """The last guard before a key press: allowed in this job? Asking happens in busy(keys=True)."""
+    if ASK_INPUT and not _input["ok"]:
+        from .bridge import FLError
+        raise FLError(f"FLLink pressed no key for {what}: the user has not allowed mouse and keyboard for this job "
+                      "(FLLink asks in FLLink Tap inside fl.busy(..., keys=True)).")
 
 
 def confirmed() -> bool:
