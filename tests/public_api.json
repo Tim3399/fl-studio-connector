@@ -4,7 +4,9 @@
   "check": [
    "track"
   ],
-  "connect": [],
+  "connect": [
+   "--with-tap"
+  ],
   "docs": [
    "--write"
   ],
@@ -363,11 +365,18 @@
   "fllink.arrange.color": [
    "value"
   ],
+  "fllink.arrange.length_unit": [
+   "fl"
+  ],
   "fllink.arrange.note": [
    "row"
   ],
   "fllink.arrange.note_key": [
    "n"
+  ],
+  "fllink.arrange.param_numbers": [
+   "b",
+   "channel"
   ],
   "fllink.arrange.pitch": [
    "value"
@@ -552,7 +561,8 @@
   "fllink.connector.running": [],
   "fllink.connector.serve": [
    "fl=",
-   "once="
+   "once=",
+   "with_tap="
   ],
   "fllink.connector.state": [
    "box="
@@ -2036,6 +2046,9 @@
   ],
   "fllink.sections": null,
   "fllink.sections.NotAsExpected": null,
+  "fllink.sections.backup": [
+   "fl"
+  ],
   "fllink.sections.copy": [
    "fl",
    "bars",
@@ -2059,6 +2072,10 @@
    "fl",
    "name",
    "color="
+  ],
+  "fllink.sections.inserted": [
+   "before",
+   "after"
   ],
   "fllink.sections.place_pattern": [
    "fl",
@@ -2372,6 +2389,9 @@
   ],
   "fllink.tap.PluginTap.slots": [
    "tracks"
+  ],
+  "fllink.tap.alive": [
+   "within="
   ],
   "fllink.tap.ask_until": [
    "fl",

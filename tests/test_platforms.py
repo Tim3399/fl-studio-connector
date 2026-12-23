@@ -36,6 +36,9 @@ def test_launchers(tmp_path):
     assert mac.name == "connect.command" and f'exec "{python}" -m fllink connect' in mac.read_text()
     win = windows.write_launcher(tmp_path, Path("C:/Python/pythonw.exe"))
     assert win.name == "connect.cmd" and "python.exe" in win.read_text() and "pythonw" not in win.read_text()
+    hidden = (tmp_path / "connect-hidden.cmd").read_text()                   # FLLink Tap starts it without a window
+    assert "-m fllink connect --with-tap" in hidden and "connector.log" in hidden and "pause" not in hidden
+    assert "--with-tap" in (tmp_path / "connect-hidden.sh").read_text()
     assert connector.launcher() == paths.session_dir() / current.write_launcher(tmp_path, Path("x")).name
 
 

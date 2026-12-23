@@ -173,6 +173,8 @@ public:
 			for (int k = 0; running; ++k)
 			{
 				std::this_thread::sleep_for (std::chrono::milliseconds (250));
+				if (k % 8 == 0)
+					markAlive (this);
 				if (k >= 60 && k % 40 == 0)
 					keepConnectorRunning ();
 			}
@@ -187,6 +189,7 @@ public:
 			writer.join ();
 		if (keeper.joinable ())
 			keeper.join ();
+		markGone (this);
 		return SingleComponentEffect::terminate ();
 	}
 

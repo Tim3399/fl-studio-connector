@@ -119,4 +119,9 @@ def write_launcher(folder: Path, python: Path) -> Path:
     path.write_text(f'#!/bin/sh\n# FLLink connector: leave this window open while you work with FL Studio.\n'
                     f'exec "{python}" -m fllink connect\n', encoding="utf-8")
     os.chmod(path, 0o700)                                           # only the user starts it
+    # FLLink Tap starts this one without Terminal (Tim: no terminal window); it ends when no tap is left.
+    hidden = folder / "connect-hidden.sh"
+    hidden.write_text(f'#!/bin/sh\nexec "{python}" -m fllink connect --with-tap > "{folder / "connector.log"}" 2>&1\n',
+                      encoding="utf-8")
+    os.chmod(hidden, 0o700)
     return path

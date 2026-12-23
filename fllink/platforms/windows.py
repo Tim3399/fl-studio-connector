@@ -297,4 +297,8 @@ def write_launcher(folder: Path, python: Path) -> Path:
     path = folder / "connect.cmd"
     path.write_text(f'@title FLLink connector\r\n@"{console}" -m fllink connect\r\n'
                     f'@if errorlevel 1 pause\r\n', encoding="utf-8")
+    # FLLink Tap starts this one with its window hidden (Tim: no terminal); it ends when no tap is left.
+    log = folder / "connector.log"
+    (folder / "connect-hidden.cmd").write_text(f'@"{console}" -m fllink connect --with-tap > "{log}" 2>&1\r\n',
+                                               encoding="utf-8")
     return path

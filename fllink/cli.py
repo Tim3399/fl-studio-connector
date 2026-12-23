@@ -148,7 +148,8 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("restore", help="load a snapshot"); s.add_argument("name", nargs="?", default="start")
     s = sub.add_parser("exec", help="run a whole Python script against FL in one go (stdin or file), print results")
     s.add_argument("file", nargs="?", default="-"); s.add_argument("-m", "--purpose", default="", help="for the change log")
-    sub.add_parser("connect", help="start the connector after FL: runs scripts sent by sandboxed apps (ChatGPT, Codex); keep it open")
+    s = sub.add_parser("connect", help="start the connector after FL: runs scripts sent by sandboxed apps (ChatGPT, Codex); keep it open")
+    s.add_argument("--with-tap", action="store_true", help="end when no FLLink Tap runs any more (how FLLink Tap starts it)")
     s = sub.add_parser("docs", help="print the API guide for models; --write DIR puts it into DIR/AGENTS.md")
     s.add_argument("--write", metavar="DIR")
     a = p.parse_args(argv)
@@ -175,7 +176,7 @@ def main(argv: list[str] | None = None) -> None:
         return
     if a.cmd == "connect":
         from .connector import serve
-        serve()
+        serve(with_tap=a.with_tap)
         return
     if a.cmd == "docs":
         from .guide import INSTRUCTIONS

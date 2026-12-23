@@ -308,8 +308,13 @@ def run(fl, env: dict, code: str, purpose: str = "", source: str = "exec") -> tu
     return "\n".join(p.rstrip("\n") for p in parts), "Traceback (most recent call last):" not in out
 
 
-def serve(fl=None, once: bool = False) -> None:
-    """The connector loop. Jobs run one after another, oldest first."""
+TAP_GRACE = 90.0               # with_tap: how long FL may take to load the tap that started the connector
+TAP_GONE = 20.0                # with_tap: no tap for this long (FL closed or crashed, tap removed): the connector ends
+
+
+def serve(fl=None, once: bool = False, with_tap: bool = False) -> None:
+    """The connector loop. Jobs run one after another, oldest first. with_tap (FLLink Tap starts it so, without a
+    window): the connector ends when no FLLink Tap has been alive for TAP_GONE seconds (Tim)."""
     from .sdk import FL
     served = boxes()
     states = [b / "connector.json" for b in served]
@@ -368,8 +373,17 @@ def serve(fl=None, once: bool = False) -> None:
 
     threading.Thread(target=heartbeat, daemon=True).start()
     looked = time.monotonic()
+    tap_seen, tap_checked = time.monotonic() + TAP_GRACE - TAP_GONE, 0.0
     try:
         while True:
+            if with_tap and time.monotonic() - tap_checked > 2:
+                tap_checked = time.monotonic()
+                if tap.alive():
+                    tap_seen = tap_checked
+                elif tap_checked - tap_seen > TAP_GONE:
+                    print("FLLink connector: no FLLink Tap is running any more (FL closed or the tap removed).",
+                          flush=True)
+                    return
             if time.monotonic() - looked > 3:                # a workspace registered after the start (Astra: its
                 looked = time.monotonic()                    # exec.cmd said "not connected" while the connector ran)
                 for b in boxes():

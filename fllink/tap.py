@@ -35,6 +35,22 @@ def folder() -> Path:
     return Path.home() / "FLLink" / "tap"
 
 
+def alive(within: float = 15.0) -> int:
+    """How many FLLink Tap instances run now: each writes tap/alive/<id>.txt (its time) every 2 s and deletes it
+    when FL unloads it. Files older than `within` seconds (FL crashed) are removed."""
+    count, now = 0, time.time()
+    for f in (folder() / "alive").glob("*.txt"):
+        try:
+            t = float(f.read_text(encoding="utf-8").strip() or 0)
+        except (OSError, ValueError):
+            continue
+        if now - t <= within:
+            count += 1
+        else:
+            f.unlink(missing_ok=True)
+    return count
+
+
 # ---- what the plug-in's window shows ----
 
 _beat = 0.0

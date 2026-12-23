@@ -62,6 +62,7 @@
 #else
 #include <spawn.h>
 #include <sys/wait.h>
+#include <unistd.h>
 extern char** environ;
 #endif
 
@@ -97,11 +98,39 @@ static std::filesystem::path launcherFile ()
 #endif
 }
 
-// Opens the launcher FLLink wrote, in its own window, detached from FL.
+// The launcher without a window (Tim: no terminal); its connector ends when no tap is left (--with-tap).
+static std::filesystem::path hiddenLauncherFile ()
+{
+#ifdef _WIN32
+	return fllinkDir () / "connect-hidden.cmd";
+#else
+	return fllinkDir () / "connect-hidden.sh";
+#endif
+}
+
+// Starts the connector detached from FL: without a window if FLLink wrote the hidden launcher, else the visible one.
 static bool startConnector ()
 {
-	std::filesystem::path file = launcherFile ();
 	std::error_code ec;
+	std::filesystem::path hidden = hiddenLauncherFile ();
+	if (std::filesystem::exists (hidden, ec))
+	{
+#ifdef _WIN32
+		auto r = (INT_PTR)ShellExecuteW (nullptr, L"open", hidden.c_str (), nullptr, fllinkDir ().c_str (), SW_HIDE);
+		return r > 32;
+#else
+		// sh starts the launcher in the background with nohup and returns: FL quitting does not end it, the
+		// connector ends itself when no tap is left.
+		std::string cmd = "nohup '" + hidden.string () + "' >/dev/null 2>&1 &";
+		const char* argv[] = {"/bin/sh", "-c", cmd.c_str (), nullptr};
+		pid_t pid = 0;
+		if (posix_spawn (&pid, "/bin/sh", nullptr, nullptr, const_cast<char* const*> (argv), environ) != 0)
+			return false;
+		std::thread ([pid] { int status = 0; waitpid (pid, &status, 0); }).detach ();
+		return true;
+#endif
+	}
+	std::filesystem::path file = launcherFile ();
 	if (!std::filesystem::exists (file, ec))
 		return false;
 #ifdef _WIN32
@@ -291,6 +320,31 @@ static double now ()
 {
 	using namespace std::chrono;
 	return duration<double> (system_clock::now ().time_since_epoch ()).count ();
+}
+
+static std::filesystem::path aliveFile (const void* id)
+{
+#ifdef _WIN32
+	unsigned long pid = GetCurrentProcessId ();
+#else
+	unsigned long pid = (unsigned long)getpid ();
+#endif
+	return fllinkDir () / "tap" / "alive" / (std::to_string (pid) + "-" + std::to_string ((uintptr_t)id) + ".txt");
+}
+
+void markAlive (const void* id)
+{
+	std::filesystem::path f = aliveFile (id);
+	std::error_code ec;
+	std::filesystem::create_directories (f.parent_path (), ec);
+	std::ofstream out (f, std::ios::binary | std::ios::trunc);
+	out << std::fixed << now ();
+}
+
+void markGone (const void* id)
+{
+	std::error_code ec;
+	std::filesystem::remove (aliveFile (id), ec);
 }
 
 bool keepConnectorRunning ()

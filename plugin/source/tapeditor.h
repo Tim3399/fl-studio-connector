@@ -139,4 +139,9 @@ Steinberg::IPlugView* createEditor (void* controller, TapState* state);
 // "start_connector": false. At most once a minute across all taps (tap/autostart.txt). Called from a plug-in thread.
 bool keepConnectorRunning ();
 
+// tap/alive/<pid>-<id>.txt holds the time; the keeper thread renews it every 2 s, terminate() removes it. A connector
+// that FLLink Tap started (--with-tap) ends when no such file is fresh (Tim: it ends with FLLink Tap).
+void markAlive (const void* id);
+void markGone (const void* id);
+
 } // namespace FLLink

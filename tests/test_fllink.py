@@ -1561,3 +1561,25 @@ def _stuck_pattern(real):
         return real(name, *args, **kw)
     return call
 
+
+
+def test_connector_started_by_the_tap_ends_without_a_tap(fake, monkeypatch):
+    """Tim: no terminal, and the connector ends with FLLink Tap (FL closed, tap removed, FL crashed)."""
+    import threading
+    import time as _time
+
+    from fllink import connector, tap
+    alive = tap.folder() / "alive"
+    alive.mkdir(parents=True, exist_ok=True)
+    (alive / "1-2.txt").write_text(str(_time.time()))
+    (alive / "1-3.txt").write_text(str(_time.time() - 60))                  # a crashed FL: removed
+    assert tap.alive() == 1 and not (alive / "1-3.txt").exists()
+    monkeypatch.setattr(connector, "TAP_GRACE", 1.5)
+    monkeypatch.setattr(connector, "TAP_GONE", 1.0)
+    t = threading.Thread(target=connector.serve, kwargs={"fl": fake.fl, "with_tap": True}, daemon=True)
+    t.start()
+    _time.sleep(3)
+    assert t.is_alive()                                                      # the tap still beats
+    (alive / "1-2.txt").unlink()                                             # FL unloads the tap
+    t.join(8)
+    assert not t.is_alive()

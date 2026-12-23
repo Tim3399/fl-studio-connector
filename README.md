@@ -95,9 +95,13 @@ It is also where FLLink talks to the user:
   comes to the front together with FL. A click closes it.
 - **Errors:** shown in full, in English.
 - **Connector:** the bottom row shows whether the connector runs. If it stops, FLLink Tap starts it again by itself
-  (setting `start_connector`, on by default) by opening `~/FLLink/connect.command` (macOS, in Terminal) or
-  `%USERPROFILE%\FLLink\connect.cmd` (Windows), which `fllink install` and `fllink connect` write; the button
-  "Start connector" does the same by hand. A script sent while the connector starts waits up to 30 s for it.
+  (setting `start_connector`, on by default), without a window: it runs `~/FLLink/connect-hidden.sh` (macOS) or
+  `%USERPROFILE%\FLLink\connect-hidden.cmd` (Windows, window hidden), which `fllink install` and `fllink connect`
+  write; the output goes to `~/FLLink/connector.log`. The button "Start connector" does the same by hand. Such a
+  connector (`fllink connect --with-tap`) ends by itself when no FLLink Tap has run for 20 s: FL closed, the tap
+  removed or FL crashed (every tap renews `~/FLLink/tap/alive/<id>.txt` every 2 s and deletes it when FL unloads
+  it). `fllink connect` typed in a terminal keeps running until Ctrl+C, as before. A script sent while the connector
+  starts waits up to 30 s for it.
 
 ![FLLink Tap](docs/fllink-tap.jpg)
 
