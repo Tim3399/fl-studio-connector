@@ -217,6 +217,8 @@ class StyleCommands:
             raise ValueError("The master (0) stays where it is")
         want = self._signature(src)
         self.bridge.batch([("ui.showWindow", [0]), ("ui.setFocused", [0]), ("mixer.setTrackNumber", [src, 1])])
+        from ..tap import focus_for_keys
+        focus_for_keys(self, 0, what="Alt+arrow (moving a mixer track)")   # TR: FLLink Tap kept the keyboard
         at = src
         for _ in range(3):
             if not self.move_mixer_keys(dst - at):

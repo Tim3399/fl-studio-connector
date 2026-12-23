@@ -232,6 +232,59 @@ def allow_input(fl, what: str) -> None:
     _input["ok"] = True
 
 
+_WINDOWS = {0: "mixer", 1: "channel rack", 2: "playlist", 3: "piano roll", 4: "browser"}
+
+
+def focus_for_keys(fl, window: int, check=None, what: str = "its keys", strict: bool = False) -> None:
+    """Give FL window `window` (0 mixer, 1 channel rack, 2 playlist, 3 piano roll, 4 browser) the keyboard before
+    FLLink presses keys there. TR: after the click on Allow, FLLink Tap's own window kept the focus and ui.setFocused
+    could not take it. So: ask FL (showWindow + setFocused) a few times; if FLLink Tap's window is the focused one,
+    hide it (ui.hideWindow(5), FL's focused plug-in window [unverified that FL takes it]) and ask again; else FLLink
+    Tap asks the user for one click into that window and waits. check(): the caller's own test, else ui.getFocused.
+    strict=False: only when FLLink Tap's window holds the focus does FLLink act; any other state is left to the
+    caller's own checks (the browser and channel rack worked live without this)."""
+    b = fl.bridge
+    name = _WINDOWS.get(window, f"window {window}")
+
+    def ok() -> bool:
+        try:
+            return bool(check() if check else b.call("ui.getFocused", window))
+        except Exception:                        # a check that fails now may pass in a moment
+            return False
+
+    def ask_fl(tries: int) -> bool:
+        for _ in range(tries):
+            if ok():
+                return True
+            b.batch([("ui.showWindow", [window]), ("ui.setFocused", [window])])
+            time.sleep(0.1)
+        return ok()
+
+    if ask_fl(5):
+        return
+    try:
+        tap_has_it = (b.call("ui.getFocusedFormCaption") or "").lower().startswith("fllink tap")
+    except Exception:
+        tap_has_it = False
+    if not tap_has_it and not strict:
+        return
+    if tap_has_it:
+        try:
+            b.call("ui.hideWindow", 5)
+            time.sleep(0.2)
+            if ask_fl(5):
+                return
+        except Exception:  # noqa: S110 - the card below is the way that always works
+            pass
+    try:
+        open_window(fl)                          # the card must be visible
+    except Exception:  # noqa: S110
+        pass
+    ask_until(fl, f"Click once into FL's {name} (an empty spot), then keep your hands off: FLLink presses {what} "
+                  f"there and FL must have the keyboard.", lambda: ask_fl(1), fl.ask_timeout,
+              what=f"a click into the {name}")
+
+
 def check_input(what: str) -> None:
     """The last guard before a key press: allowed in this job? Asking happens in busy(keys=True)."""
     if ASK_INPUT and not _input["ok"]:

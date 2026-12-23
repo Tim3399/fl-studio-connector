@@ -107,11 +107,13 @@ def _focused(fl, tries: int = 10) -> bool:
 
 def _press(fl, key: str) -> None:
     """One of FL's edit keys in the playlist. If FL is not in front, FLLink Tap asks for one click into FL."""
+    from . import tap
+    tap.check_input(f"the playlist key {key!r}")           # the user's Allow first (TR), then the focus
     if not _focused(fl):
+        tap.focus_for_keys(fl, PLAYLIST, lambda: _focused(fl, 1), f"the playlist key {key!r}", strict=True)
+    if not _focused(fl, 2):
         raise FLError(f"FL does not focus its playlist, so FLLink did not press the key for {key!r}: it would have gone "
                       "to another window.")
-    from . import tap
-    tap.check_input(f"the playlist key {key!r}")
     if platform.press_edit(key):
         return
 

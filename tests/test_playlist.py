@@ -132,7 +132,8 @@ def test_an_undo_that_hit_something_else_is_redone(edits, monkeypatch):
 def test_no_key_goes_to_another_window(edits):
     edits.scores[1, 0] = ["a note"]
     edits.focus_stuck = 3
-    with pytest.raises(FLError, match="does not focus its playlist"):
+    edits.fl.ask_timeout = 0.5
+    with pytest.raises(FLError, match="a click into the playlist"):
         edits.fl.delete_bars((1, 5))
     assert edits.scores[1, 0] == ["a note"] and edits.sel == (0, 0)
 
@@ -374,3 +375,10 @@ def test_clean_edges_with_clips_from_a_real_song():
     assert 66 not in edges and 67 not in edges and 81 not in edges and 89 not in edges
     assert edges[0] == 1 and 97 in edges and 99 in edges
     assert _overhang(clips[4], 81, 85) == ", only 0.013 bars over bar 81" and _overhang(clips[1], 66, 70) == ""
+
+
+def test_after_allow_the_tap_gives_the_keyboard_back(edits):
+    """TR: after the click on Allow, FLLink Tap's window kept the focus and setFocused could not take it."""
+    edits.focused = edits.focus_stuck = "tap"
+    edits.fl.duplicate_bars((1, 5))
+    assert ("hide", 5) in edits.log and (5, 1, "Drums") in _where(edits)

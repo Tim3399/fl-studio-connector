@@ -732,6 +732,9 @@ def _run_notes(fl, request, prompt, focus, check, dirs) -> dict:
         armed.write_text(session, encoding="utf-8")         # the user started it without FLLink waiting (TR)
     if armed.is_file() and armed.read_text(encoding="utf-8") == session:
         with fl.busy("Writing notes (Ctrl+Alt+Y)", seconds=12, keys=True):
+            if focus is not None:                # after the click on Allow FLLink Tap may hold the keyboard (TR)
+                from . import tap
+                tap.focus_for_keys(fl, focus, what="Ctrl+Alt+Y (FLLinkNotes)")
             pressed = False
             for _ in range(3):                   # Tim: one press that got no answer (busy FL, focus elsewhere)
                 if focus is not None:            # must not end in "start FLLinkNotes" again: refocus, press again

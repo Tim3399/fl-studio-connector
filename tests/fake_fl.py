@@ -288,7 +288,8 @@ class Fake:
             getFocusedFormCaption=lambda: f.caption(),
             showWindow=lambda w: (f.log.append(("show", w)), w == 3 and w not in f.visible and setattr(f, "roll", f.selected),
                                   f.visible.add(w)),
-            hideWindow=lambda w: (f.log.append(("hide", w)), f.visible.discard(w)), getVisible=lambda w: w in f.visible,
+            hideWindow=lambda w: (f.log.append(("hide", w)), f.visible.discard(w),
+                                  w == 5 and f.focus_stuck == "tap" and setattr(f, "focus_stuck", None)), getVisible=lambda w: w in f.visible,
             scrollWindow=lambda w, v, d=0: (f.log.append(("scroll", w, v, d)), w == 2 and d and setattr(f, "view", v)),
             navigateBrowser=browse, navigateBrowserTabs=tabs,
             getFocusedNodeCaption=lambda: f.node()[0], getFocusedNodeFileType=lambda: f.node()[1],
@@ -485,6 +486,8 @@ class Fake:
     def caption(self):
         """FL's title of the focused window. The piano roll's has no channel name (TR, FL 26.1.6: API, Win32 and UI
         Automation all give "Piano roll -"; FL only draws the name)."""
+        if getattr(self, "focused", None) == "tap":
+            return "FLLink Tap\ue5a0 (Master)\ue5ff"                  # as FL 26.1 shows it (TR)
         return "Piano roll -" if getattr(self, "focused", None) == 3 else "Mixer - Master"
 
     def node(self):

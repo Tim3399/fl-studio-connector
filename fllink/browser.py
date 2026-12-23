@@ -106,8 +106,9 @@ class Browser:
         list, opening folders, to the item itself. Needs FL in front (keys)."""
         parent, name = _split(item)
         self.listing()
-        from .tap import check_input
+        from .tap import check_input, focus_for_keys
         check_input("FL's browser search")
+        focus_for_keys(self.fl, BROWSER, what="Ctrl+F (FL's browser search)")   # TR: FLLink Tap kept the keyboard
         if not platform.press_browser_search(name.rsplit(".", 1)[0] if "." in name else name):
             raise FLError("FL's browser search needs FL in front (keys did not reach it).")
         time.sleep(0.6)
@@ -202,6 +203,8 @@ def ensure_channel(fl, name: str, item: str, source=None, tries: int = 3, settle
         new = src + 1                                             # FL puts the clone right after its source
         for _attempt in range(tries):                             # Astra: the first Alt+C did nothing once
             b.batch([("ui.showWindow", [RACK]), ("ui.setFocused", [RACK]), ("channels.selectOneChannel", [src, True])])
+            from .tap import focus_for_keys
+            focus_for_keys(fl, RACK, what="Alt+C (cloning a channel)")   # TR: FLLink Tap kept the keyboard
             platform.press_clone_channel()
             deadline = time.time() + 2.0
             while time.time() < deadline and b.call("channels.channelCount", True) == len(rows):
