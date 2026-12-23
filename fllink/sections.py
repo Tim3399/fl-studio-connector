@@ -140,6 +140,19 @@ def crossing(clips: list[dict], first: float, last: float) -> list[dict]:
             (first - e <= c["bar"] < last - e and c["bar"] + c["bars"] > last + e)]
 
 
+def clean_edges(clips: list[dict]) -> list[int]:
+    """Whole bars no clip reaches over (a clip may start or end there): where a range for FL's playlist keys can
+    begin or end. From bar 1 to the bar after the last clip."""
+    end = max((c["bar"] + c["bars"] for c in clips), default=1)
+    return [b for b in range(1, int(end) + 2) if not any(c["bar"] < b - 1e-3 < c["bar"] + c["bars"] - 2e-3 for c in clips)]
+
+
+def _near(edges: list[int], bar: float) -> str:
+    below = [e for e in edges if e <= bar + 1e-6][-2:]
+    above = [e for e in edges if e > bar + 1e-6][:2]
+    return ", ".join(f"{e:g}" for e in below + above) or "none"
+
+
 def _edit(fl, what: str, first: float, last: float, keys: list[str], expect, at: float | None = None) -> dict:
     if not 1 <= first < last:
         raise ValueError("bars=(first, last) with 1 <= first < last; last is the first bar NOT included")
@@ -149,11 +162,13 @@ def _edit(fl, what: str, first: float, last: float, keys: list[str], expect, at:
     want = expect(before)
     old, should = _count(before), _count(want)
     if over:                                       # checked before any key: nothing changes (rule 15)
+        edges = clean_edges(before)
         show = [f"track {c['track']}, bar {c['bar']:g}, {c['bars']:g} bars" for c in over[:8]]
         raise NotAsExpected(f"{what}: {len(over)} clip(s) reach over the edge of bars {first:g}-{last:g} ({'; '.join(show)}"
                       f"{' ...' if len(over) > 8 else ''}). FL's time selection takes such clips whole, so its keys "
                       "would also delete, copy or shift them. FLLink pressed no key; nothing was changed. Pick bars "
-                      "at the borders of these clips, or shorten or move the clips first.", True)
+                      f"at the borders of these clips (clean bar edges near {first:g}: {_near(edges, first)}; near "
+                      f"{last:g}: {_near(edges, last)}), or shorten or split the clips first.", True)
     if old == should and not over:                     # no clip there: a key could only hit something else
         return {"done": what, "clips": len(before), "changed": [], "note": "No clip starts in these bars."}
     with fl.busy(f"{what} (FL's playlist keys; FLLink saves before and after to check)", keys=True):

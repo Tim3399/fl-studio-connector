@@ -338,7 +338,15 @@ def test_a_range_that_cuts_through_a_clip_presses_no_key(edits):
     from fllink.sections import NotAsExpected
     before = _where(edits)
     for call in (lambda: edits.fl.delete_bars((2, 5)), lambda: edits.fl.duplicate_bars((1, 4))):
-        with pytest.raises(NotAsExpected, match="reach over the edge") as e:     # Bass on bars 3-4 reaches past 4
+        with pytest.raises(NotAsExpected, match="reach over the edge.*clean bar edges near") as e:  # Bass 3-4
             call()
         assert e.value.undone
     assert _where(edits) == before and not any(x[0] == "edit" for x in edits.log if isinstance(x, tuple))
+
+
+def test_clean_edges_skip_long_clips():
+    from fllink.sections import _near, clean_edges
+    clips = [{"bar": 1, "bars": 64.9}, {"bar": 32.938, "bars": 0.075}, {"bar": 97, "bars": 2}]
+    edges = clean_edges(clips)
+    assert edges[:2] == [1, 66] and 33 not in edges and 98 not in edges
+    assert _near(edges, 33) == "1, 66, 67"
