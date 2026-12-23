@@ -66,21 +66,25 @@ returns the plug-in again, so calls chain; print(fx) shows what FL now displays 
                                   high shelf
   t.limiter().ceiling(-1)         Fruity Limiter: ceiling, gain, attack, release, compressor(threshold=, ratio=, ...)
   t.compressor().threshold(-18).ratio(4)   Fruity Compressor: threshold, ratio, attack, release, gain, knee
-  t.gross_beat(time_slot=5, volume_slot=3)   Gross Beat: slots 1..36, time_mix=, volume_mix= 0..100, attack=, release=
-                                  ms, tension=; preset= one of fl.presets("Gross Beat"). What a slot does depends on
-                                  the preset: listen. FLLink Tap asks the user for a slot FL cannot confirm.
+  t.gross_beat(time_slot=5, volume_slot="Basic 9")   Gross Beat: a slot by position 1..36 or by the name FL shows
+                                  (fx.slot_names("time")), time_mix=, volume_mix= 0..100, attack=, release= ms,
+                                  tension=; preset= one of fl.presets("Gross Beat"). What a slot does depends on the
+                                  preset: listen. FLLink Tap asks the user for a slot FL cannot confirm.
   t.soundgoodizer(mode="B", amount=40)   Soundgoodizer: mode A-D, amount 0..100. Each new setting takes one more slot
                                   (old one: mix 0), so decide first; to try less of it use fx.mix(0..1). FL cannot
                                   confirm the setting: listen before and after
-  t.pitcher(key="A minor")        Pitcher: key (all scales of p.fit_scale), notes(["A", "C", "E"]), allowed(), speed,
-                                  fine_tune, formant. Key unknown: fl.key() lists likely ones from the notes
+  t.pitcher(key="A minor")        Pitcher: key (all scales of p.fit_scale, set with its 12 note bypasses),
+                                  notes(["A", "C", "E"]), allowed(), speed 0..100, fine_tune, gender -100..100.
+                                  FL 26.1's Pitcher has no key/scale/A3/formant knob. Key unknown: fl.key() lists
+                                  likely ones from the notes
   t.multiband(low={"threshold": -24, "ratio": 3, "attack": 10, "release": 120, "gain": 0}, high={...},
               crossovers=(200, 4000))   Fruity Multiband Compressor; fx.band("mid", ratio=2), fx.neutral("low")
   fx.setup(name=value, ...)       several controls of a known plug-in at once
 t.maximus(low={"pre": 3, "attack": 5, "release": 120}, high={"post": -1}, crossovers=(120, 5000), low_cut=25)
                                   Maximus per band low/mid/high/master: pre, post (dB), attack, release, release2,
-                                  sustain (ms), curve 1..8, detection "Peak"/"RMS", separation -100 mono..100 wide,
-                                  compression False = COMP OFF. FLLink reads the names from FL; what is not clear is
+                                  sustain (ms), curve (release) and attack_curve 1..8, detection "Peak"/"RMS",
+                                  separation -100 mono..100 wide, ceiling dB, compression False = COMP OFF. No solo,
+                                  no linear phase in FL 26.1. FLLink knows FL 26.1's names; what is not clear is
                                   NOT SET and named; fx.mapping() shows all. No threshold/ratio: they are the curve in
                                   its window; drive it with pre, or load preset= from fl.presets("Maximus")
 fl.dynamics("Master", bars=(49, 57))   how much the track's Maximus reduces, when, in which band (slot=3 for any other

@@ -538,7 +538,7 @@
   "fllink.cli.install": [],
   "fllink.cli.learn": [
    "fl",
-   "first_track",
+   "first_track=",
    "only="
   ],
   "fllink.cli.main": [
@@ -557,7 +557,8 @@
    "env",
    "code",
    "purpose=",
-   "source="
+   "source=",
+   "progress="
   ],
   "fllink.connector.running": [],
   "fllink.connector.serve": [
@@ -946,6 +947,9 @@
   "fllink.fx.gross_beat.GrossBeat.setup": [
    "**values"
   ],
+  "fllink.fx.gross_beat.GrossBeat.slot_names": [
+   "kind="
+  ],
   "fllink.fx.gross_beat.GrossBeat.slots": [
    "time=",
    "volume=",
@@ -1181,6 +1185,9 @@
   "fllink.fx.pitcher.Pitcher.formant": [
    "on="
   ],
+  "fllink.fx.pitcher.Pitcher.gender": [
+   "value"
+  ],
   "fllink.fx.pitcher.Pitcher.get": [
    "name"
   ],
@@ -1278,7 +1285,11 @@
   ],
   "fllink.guide.run_code": [
    "code",
-   "env"
+   "env",
+   "progress="
+  ],
+  "fllink.guide.steps_of": [
+   "code"
   ],
   "fllink.hotkey": null,
   "fllink.hotkey.move_mixer_track": [
@@ -1307,12 +1318,17 @@
   "fllink.mcp_server.api_doc": [],
   "fllink.mcp_server.check_start": [],
   "fllink.mcp_server.effects_doc": [],
+  "fllink.mcp_server.guide_text": [],
   "fllink.mcp_server.knowledge_index": [],
   "fllink.mcp_server.main": [],
   "fllink.mcp_server.mix": [
    "task"
   ],
   "fllink.mcp_server.mixer": [],
+  "fllink.mcp_server.one_call": [
+   "purpose",
+   "call"
+  ],
   "fllink.mcp_server.plugins": [],
   "fllink.mcp_server.project_log": [],
   "fllink.mcp_server.run_python": [
@@ -1366,10 +1382,16 @@
   ],
   "fllink.paths.config": [],
   "fllink.paths.exchange_dir": [],
+  "fllink.paths.fresh_projects": [
+   "name",
+   "since",
+   "depth="
+  ],
   "fllink.paths.piano_roll_dir": [],
   "fllink.paths.plugin_db": [],
   "fllink.paths.project_roots": [],
   "fllink.paths.recent_projects": [],
+  "fllink.paths.save_places": [],
   "fllink.paths.script_dir": [],
   "fllink.paths.session_dir": [],
   "fllink.paths.user_data": [],
@@ -2055,6 +2077,11 @@
    "bars",
    "to"
   ],
+  "fllink.sections.crossing": [
+   "clips",
+   "first",
+   "last"
+  ],
   "fllink.sections.delete": [
    "fl",
    "bars"
@@ -2394,6 +2421,10 @@
   "fllink.tap.alive": [
    "within="
   ],
+  "fllink.tap.allow_input": [
+   "fl",
+   "what"
+  ],
   "fllink.tap.ask_until": [
    "fl",
    "steps",
@@ -2412,6 +2443,9 @@
    "ask=",
    "confirm="
   ],
+  "fllink.tap.check_input": [
+   "what"
+  ],
   "fllink.tap.confirmed": [],
   "fllink.tap.ensure": [
    "fl",
@@ -2423,6 +2457,7 @@
   "fllink.tap.install": [
    "bundle="
   ],
+  "fllink.tap.new_job": [],
   "fllink.tap.on_batch_end": [
    "fl"
   ],

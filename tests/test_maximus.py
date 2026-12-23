@@ -42,7 +42,7 @@ def _load(fake, monkeypatch, names):  # noqa: F811
     monkeypatch.setitem(Plugin.KINDS, "Maximus", names)
     fake.fx[2] = {0: Plugin("Maximus")}
     for n in names:
-        if "state" in n or "omp off" in n:
+        if "state" in n or "omp off" in n or n.endswith(" mode"):
             fake.fx[2][0].set(n, 0.0)
     fx = fake.fl.track("Vocals").fx[0]
     assert isinstance(fx, Maximus)
@@ -172,3 +172,35 @@ def test_dynamics_takes_crossovers_and_comp_off_from_the_plug_in(fake, monkeypat
     with pytest.raises(ValueError, match="for a Maximus"):
         fake.fx[0] = {4: Plugin("Fruity Limiter")}
         fake.fl.dynamics("Master", 4, (1, 3), off="compression")
+
+
+def _fl26():
+    """The names and display styles FL 26.1 shows on Windows (fllink learn, API 45)."""
+    out = {"Low band frequency": exp(30, 16000, "Hz"), "Low band slope": choice("12dB", "24dB"),
+           "High band frequency": exp(30, 16000, "Hz"), "High band slope": choice("12dB", "24dB"),
+           "LMH lookahead delay": exp(1, 1000, "ms", 2), "LMH mix": lin(0, 100, "%", 0), "Low cut": choice("Off", "10Hz", "20Hz", "40Hz", "80Hz")}
+    for b in ("Low band", "Mid band", "High band", "Master"):
+        out |= {f"{b} mode": choice("on", "compression off", "muted", "off"), f"{b} pre gain": lin(-24, 24, "dB"),
+                f"{b} post gain": lin(-24, 24, "dB"), f"{b} stereo separation": lambda v: "Original" if v == .5 else
+                f"{abs(v - .5) * 200:.0f}% {'separated' if v < .5 else 'merged'}",
+                f"{b} soft saturation threshold": lambda v: "No saturation" if v == .5 else "50% mode A",
+                f"{b} soft saturation ceiling": lin(-24, 18, "dB"), f"{b} attack time": exp(1, 1000, "ms", 2),
+                f"{b} release 2 time": exp(1, 2000, "ms", 2), f"{b} attack / release 2 curve": choice(*"12345678"),
+                f"{b} release time": exp(1, 2000, "ms", 2), f"{b} release curve": choice(*"12345678"),
+                f"{b} sustain window": exp(1, 1000, "ms", 2), f"{b} sustain mode": choice("PEAK", "RMS")}
+    return out
+
+
+def test_fl26_names_are_taken_as_they_are(fake, monkeypatch):  # noqa: F811
+    fx = _load(fake, monkeypatch, _fl26())
+    m = fx.mapping()
+    assert not m["ambiguous"] and not m["unassigned"], m
+    assert set(m["missing"]) == {f"{b}.solo" for b in ("low", "mid", "high", "master")} | {"linear_phase"}
+    fx.band("low", pre=3, curve=5, attack_curve=2, detection="RMS", ceiling=-1).crossovers(120, 5000)
+    assert not fx.problems, fx.problems
+    assert fx.get("Low band release curve")["display"] == "5" and fx.get("Low band sustain mode")["display"] == "RMS"
+    assert fx.get("Low band attack / release 2 curve")["display"] == "2"
+    fx.band("low", solo=True).setup(linear_phase=True)
+    assert "FL 26.1 offers none" in fx.problems["low.solo"] and "FL 26.1 offers none" in fx.problems["linear_phase"]
+    fx.compression("mid", False)
+    assert fx.get("Mid band mode")["display"] == "compression off"

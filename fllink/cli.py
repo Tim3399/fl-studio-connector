@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import json
 import sys
 from pathlib import Path
@@ -36,9 +37,25 @@ def install() -> Path:
         return stage / "Hardware" / "FLLink" / "device_FLLink.py"
 
 
-def learn(fl: FL, first_track: int, only: list[str] | None = None) -> Path:
-    """Load every effect once and write down what its parameters are called and show.
-    only=["Pitcher", "Gross Beat"] learns these plug-ins instead (for new plug-in classes)."""
+def _free_tracks(fl: FL, first: int | None) -> list[int]:
+    """Mixer tracks FLLink may fill: they exist in this project (TR: a new FL 2026 project has 18 inserts, so track
+    20 does not), hold nothing and keep their default name. first: start there; it must exist."""
+    rows = fl._all_tracks()
+    if first is not None and not 0 < first < len(rows):
+        raise SystemExit(f"Mixer track {first} does not exist in this project: it has inserts 1 to {len(rows) - 1}.")
+    used = {r["index"] for r in fl.scan()}
+    free = [r["index"] for r in rows if r["index"] > 0 and r["index"] not in used and (first is None or r["index"] >= first)
+            and re.fullmatch(r"Insert \d+", r["name"] or "")]
+    if not free:
+        raise SystemExit("No free mixer track (no channel, effect, route or own name) in this project.")
+    return free
+
+
+def learn(fl: FL, first_track: int | None = None, only: list[str] | None = None) -> Path:
+    """Load every effect once and write down what its parameters are called and show. first_track None: the first
+    free mixer tracks of the open project, 8 effects each. only=["Pitcher", "Gross Beat"] learns these plug-ins
+    instead (for new plug-in classes)."""
+    free = _free_tracks(fl, first_track)
     report, n = {"fl": fl.info()}, 0
     specs = {**effects.SPECS, "parametric_eq": effects.Spec("Fruity Parametric EQ 2", {
         k: effects.Control((f"Band 1 {k}",)) for k in ("freq", "level", "width", "type", "order")})}
@@ -46,7 +63,9 @@ def learn(fl: FL, first_track: int, only: list[str] | None = None) -> Path:
         specs = {name: effects.Spec(name) for name in only}
     for kind, spec in specs.items():
         try:
-            fx = fl.track(first_track + n // 8).add(spec.plugin)
+            if n // 8 >= len(free):
+                raise RuntimeError(f"no free mixer track left for it ({len(free)} free tracks hold 8 effects each)")
+            fx = fl.track(free[n // 8]).add(spec.plugin)
         except Exception as e:
             print(f"MISSING {kind}: {e}")
             report[kind] = {"plugin": spec.plugin, "error": str(e)}
@@ -123,7 +142,7 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("scan", help="Mixer anzeigen")
     sub.add_parser("api", help="list every function FL's script modules offer in this FL version (writes ~/FLLink/fl_api.json)")
     s = sub.add_parser("learn", help="load every effect once and note its parameters (in an empty project only)")
-    s.add_argument("--track", type=int, default=20, help="first free mixer track")
+    s.add_argument("--track", type=int, default=None, help="first mixer track to use (default: the first free one)")
     s.add_argument("--plugin", action="append", help="learn only this plug-in (repeatable), e.g. --plugin Pitcher")
     s.add_argument("--yes", action="store_true", help="an empty project is open: skip the question (no terminal)")
     s = sub.add_parser("plugins", help="search effects"); s.add_argument("search", nargs="?", default="")

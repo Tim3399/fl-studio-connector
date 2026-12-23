@@ -1,7 +1,8 @@
 """Maximus: three bands and a master band, each with gain, envelope, saturation and stereo separation.
 
-The labels come from FL's manual (Maximus Controls); no parameter name was read from a running FL yet. So the names are
-read from FL each time and assigned strictly: a name counts only if all its words say one band and one control, only if
+FL 26.1's names were read on Windows (`fllink learn`, API 45): "Low band pre gain", "Master release curve", "LMH mix"
+and so on, in EXACT below; they are taken first. Other names (other FL versions) are read from FL each time and
+assigned strictly: a name counts only if all its words say one band and one control, only if
 no second parameter claims the same, and only if FL shows the expected unit. Everything else is not set and is reported.
 mapping() shows the assignment.
 
@@ -28,12 +29,14 @@ CONTROLS: dict[str, tuple[tuple[str, ...], str | None]] = {
     "release": (("rel", "release", "rel1", "rel 1", "release 1"), "ms"),
     "release2": (("rel2", "rel 2", "release2", "release 2"), "ms"),
     "sustain": (("sustain", "sus", "rms sustain"), "ms"),
-    "curve": (("curve", "att curve", "attack curve", "release curve", "attack release curve"), None),
+    "curve": (("curve", "release curve"), None),
+    "attack_curve": (("att curve", "attack curve", "attack release curve", "attack release2 curve",
+                      "attack release 2 curve"), None),
     "detection": (("peak rms", "rms peak", "rms", "detection", "detection mode"), None),
     "saturation": (("thres", "threshold", "saturation", "saturation thres", "saturation threshold", "sat threshold",
                     "saturator thres", "saturator threshold"), None),
     "ceiling": (("ceil", "ceiling", "saturation ceil", "saturation ceiling", "sat ceiling", "saturator ceil",
-                 "saturator ceiling"), None),
+                 "saturator ceiling"), "db"),
     "separation": (("separation", "stereo separation", "stereo sep", "sep"), None),
     "solo": (("solo",), None),
     "comp_off": (tuple(f"{c} {w}" for c in _COMP for w in ("off", "bypass")), None),
@@ -48,6 +51,19 @@ GLOBAL: dict[str, tuple[tuple[str, ...], str | None]] = {
     "lmh_mix": (("lmh mix", "low mid high mix"), "%"),
     "linear_phase": (("lin", "linear phase", "linear phase filters", "lin phase"), None),
 }
+# FL 26.1 (TR, API 45): 7 global parameters and 13 per band, prefixes "Low band", "Mid band", "High band", "Master".
+# No solo, no linear phase, no threshold/ratio parameter.
+_PREFIX = {"low": "low band", "mid": "mid band", "high": "high band", "master": "master"}
+_SUFFIX = {"mode": "state", "pre gain": "pre", "post gain": "post", "stereo separation": "separation",
+           "soft saturation threshold": "saturation", "soft saturation ceiling": "ceiling", "attack time": "attack",
+           "release 2 time": "release2", "attack / release 2 curve": "attack_curve", "release time": "release",
+           "release curve": "curve", "sustain window": "sustain", "sustain mode": "detection"}
+EXACT: dict[str, tuple[str, str]] = {
+    "low band frequency": ("", "low_crossover"), "high band frequency": ("", "high_crossover"),
+    "low band slope": ("", "low_slope"), "high band slope": ("", "high_slope"),
+    "lmh lookahead delay": ("", "lookahead"), "lmh mix": ("", "lmh_mix"), "low cut": ("", "low_cut"),
+    **{f"{pre} {suf}": (band, key) for band, pre in _PREFIX.items() for suf, key in _SUFFIX.items()}}
+_NOT_IN_26 = {"solo": "a band solo", "linear_phase": "linear phase filters"}
 _CROSS = ("", "freq", "frequency", "cutoff", "cutoff frequency", "frequency cutoff", "crossover", "xover", "split")
 _STATES = {"on", "off", "muted", "compoff", "compressionoff", "solo"}
 _ON, _OFF = {"on", "yes", "enabled"}, {"off", "no", "disabled"}
@@ -98,7 +114,7 @@ def role(name: str, display: str | None) -> tuple[str, str] | None:
 class Maximus(Effect):
     plugin = "Maximus"
     commands = ("band('low'|'mid'|'high'|'master', pre=dB, post=dB, attack=ms, release=ms, release2=ms, sustain=ms, "
-                "curve=1..8, detection='RMS'|'Peak', separation=-100 mono..100 wide), crossovers(120, 5000) or "
+                "curve=1..8, attack_curve=1..8, detection='RMS'|'Peak', separation=-100 mono..100 wide), crossovers(120, 5000) or "
                 "crossovers() to read, compression('low', False) = COMP OFF, setup(low_cut=Hz, lookahead=ms, lmh_mix=%, "
                 "linear_phase=bool, low_slope=12|24, high_slope=12|24), mapping(); no threshold/ratio: they are the "
                 "curve in its window, drive it with pre or load a preset")
@@ -108,7 +124,7 @@ class Maximus(Effect):
         """{(band, control): row} for what is unambiguous, {(band, control): [names]} for what several claim."""
         claims: dict[tuple[str, str], list[dict]] = {}
         for row in self.params():
-            r = role(row["name"], row["display"])
+            r = EXACT.get(row["name"].strip().lower()) or role(row["name"], row["display"])
             if r:
                 claims.setdefault(r, []).append(row)
         return ({r: rows[0] for r, rows in claims.items() if len(rows) == 1},
@@ -133,6 +149,8 @@ class Maximus(Effect):
 
     def _pick(self, band: str, key: str, unit: str | None = None, roles=None) -> dict:
         found, double = roles or self._roles()
+        if key in _NOT_IN_26 and any((b, "pre") in found for b in BANDS) and (band, key) not in found:
+            raise ValueError(f"Maximus in this FL has no parameter for {_NOT_IN_26[key]} (FL 26.1 offers none): not set")
         if (band, key) in double:
             raise ValueError(f"several parameters fit, none is set: {double[band, key]}")
         if (band, key) not in found:
@@ -169,7 +187,7 @@ class Maximus(Effect):
                 raise ValueError(f"FL shows {got['display']!r}, the opposite direction; set back")
         elif key in ("solo", "linear_phase"):
             return self._switch(row, bool(value))
-        elif key in ("curve", "low_slope", "high_slope"):
+        elif key in ("curve", "attack_curve", "low_slope", "high_slope"):
             got = self._choose(row, value)
         elif unit:
             got = self.set(name, f"{value:g} {unit}")
@@ -207,7 +225,8 @@ class Maximus(Effect):
     # ---- setting ----
     def band(self, band: str, **values) -> Maximus:
         """Controls of one band in real units; None is skipped. attack, release, release2 and sustain in ms, pre and
-        post in dB, curve 1 (steep) to 8, detection "Peak" or "RMS", separation -100 (mono) to 100 (wide), solo
+        post in dB, curve (release curve) and attack_curve (attack / release 2 curve) 1 to 8, detection "Peak" or "RMS"
+        (FL: sustain mode), separation -100 (mono) to 100 (wide), solo
         True/False; saturation and ceiling as the text FL shows."""
         if band not in BANDS:
             raise ValueError(f"band is one of {BANDS}")
@@ -215,7 +234,7 @@ class Maximus(Effect):
         if unknown := set(values) - allowed:
             raise TypeError(f"Maximus' bands have no {sorted(unknown)}. Known: {sorted(allowed)}. Threshold and ratio "
                             "are points of the curve in its window, not parameters: drive it with pre, or load a preset.")
-        for key, (lo, hi) in {"separation": (-100, 100), "curve": (1, 8)}.items():
+        for key, (lo, hi) in {"separation": (-100, 100), "curve": (1, 8), "attack_curve": (1, 8)}.items():
             if isinstance(v := values.get(key), (int, float)) and not lo <= v <= hi:
                 raise ValueError(f"{key} is {lo} to {hi}")
         roles = self._roles()

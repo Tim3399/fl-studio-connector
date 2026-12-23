@@ -1,7 +1,6 @@
-"""Pitcher: key and notes. The fake's parameter names come from the manual, so the cases where a real FL names or shows
-them differently matter as much as the working one."""
+"""Pitcher with the parameters FL 26.1 shows (Windows, fllink learn): the key is set with the 12 note bypasses."""
 import pytest
-from fake_fl import Plugin, choice, none
+from fake_fl import Plugin, none
 from test_fllink import fake  # noqa: F401 - the fixture
 
 A_MINOR = ["C", "D", "E", "F", "G", "A", "B"]
@@ -15,63 +14,53 @@ def _kinds(monkeypatch, change):
     monkeypatch.setitem(Plugin.KINDS, "Pitcher", change(dict(Plugin.KINDS["Pitcher"])))
 
 
-def test_key_sets_scale_and_all_note_switches(fake):  # noqa: F811
-    fx = fake.fl.track("Kick").pitcher(key="A minor", formant=True, a3=442, fine_tune=-20)
+def test_key_sets_the_note_bypasses_and_checks_all_12(fake):  # noqa: F811
+    fx = fake.fl.track("Kick").pitcher(key="A minor", speed=40, fine_tune=-20, gender=10)
     p = _plugin(fake)
-    assert not fx.problems and fx.allowed() == A_MINOR
-    assert (p.text("Key"), p.text("Scale"), p.text("Formant"), p.text("Fine tune")) == ("A", "Minor", "On", "-20 cents")
-    assert p.text("A3") == "442.0 Hz" and p.values["Bypass C"] == 0.5             # bypass switches untouched
+    assert not fx.problems, fx.problems
+    assert fx.allowed() == A_MINOR and p.text("Key C# Bypass") == "Bypassed " and p.text("Key A Bypass") == "Enabled "
+    assert p.text("Fine Tune") == "-20 " and p.text("Correction Speed") == "40 "
     again = fake.fl.track("Kick").pitcher(key="Bb major")
-    assert again.slot == fx.slot and p.text("Key") == "A#" and "order" not in again.report
+    assert again.slot == fx.slot and "order" not in again.report
     assert again.allowed() == ["C", "D", "D#", "F", "G", "A", "A#"]
 
 
 def test_modes_and_other_scales(fake):  # noqa: F811
     fx = fake.fl.track("Kick").pitcher(key="D dorian")
-    assert _plugin(fake).text("Key") == "C" and _plugin(fake).text("Scale") == "Major" and fx.allowed() == A_MINOR
+    assert fx.allowed() == A_MINOR
     assert fx.key("A minor pentatonic").allowed() == ["C", "D", "E", "G", "A"]
     assert fx.notes(["Eb", "G"]).allowed() == ["D#", "G"] and not fx.problems
-    with pytest.raises(ValueError): fx.notes([])
+    with pytest.raises(ValueError):
+        fx.notes([])
+
+
+def test_what_fl_26_has_no_parameter_for_is_refused(fake):  # noqa: F811
+    with pytest.raises(TypeError, match="does not know"):
+        fake.fl.track("Kick").pitcher(a3=442)
+    fx = fake.fl.track("Kick").pitcher()
+    with pytest.raises(ValueError, match="no formant parameter"):
+        fx.formant(True)
 
 
 def test_typo_loads_nothing(fake):  # noqa: F811
-    with pytest.raises(ValueError, match="scale"): fake.fl.track("Kick").pitcher(key="A mnior")
+    with pytest.raises(ValueError, match="scale"):
+        fake.fl.track("Kick").pitcher(key="A mnior")
     assert not fake.fx.get(1)
 
 
 def test_switches_without_display_stay_untouched(fake, monkeypatch):  # noqa: F811
-    _kinds(monkeypatch, lambda k: {n: none if n.startswith("Note ") else f for n, f in k.items()})
+    _kinds(monkeypatch, lambda k: {n: none if n.startswith("Key ") else f for n, f in k.items()})
     fx = fake.fl.track("Kick").pitcher(key="A minor")
-    assert "not checked" in fx.report["key"] and not fx.problems and fx.allowed() is None
-    fx.key("A blues")                                         # only the switches could do this one
-    assert "A blues is not set" in fx.problems["key"] and "key" not in fx.report
-    assert {v for n, v in _plugin(fake).values.items() if n.startswith("Note ")} == {0.5}
+    assert "A minor is not set" in fx.problems["key"] and "key" not in fx.report and fx.allowed() is None
+    assert {v for n, v in _plugin(fake).values.items() if n.startswith("Key ")} <= {0.5, 0.0}
 
 
 def test_unknown_names_are_reported_not_guessed(fake, monkeypatch):  # noqa: F811
-    _kinds(monkeypatch, lambda k: {"Scaling mode": choice("Auto", "Minor"), "Keyboard": choice("A", "B")})
+    _kinds(monkeypatch, lambda k: {"Scaling mode": none, "Keyboard": none})
     fx = fake.fl.track("Kick").pitcher(key="A minor", speed=40)
-    assert set(fx.problems) == {"key", "scale", "speed"} and "Scaling mode" in fx.problems["key"]
-    assert set(_plugin(fake).values.values()) == {0.5}
+    assert set(fx.problems) == {"key", "speed"} and "note switches were not found" in fx.problems["key"]
 
 
-def test_never_half_a_key(fake, monkeypatch):  # noqa: F811
-    _kinds(monkeypatch, lambda k: {"Key": k["Key"], "Scale": choice("Dur", "Moll")})
-    fx = fake.fl.track("Kick").pitcher(key="A minor")
-    assert set(fx.problems) == {"key", "scale"} and _plugin(fake).values["Key"] == 0.5
-
-
-def test_switches_alone_are_enough(fake, monkeypatch):  # noqa: F811
-    _kinds(monkeypatch, lambda k: {n: f for n, f in k.items() if n not in ("Key", "Scale")})
-    fx = fake.fl.track("Kick").pitcher(key="A minor")
-    assert fx.allowed() == A_MINOR and not fx.problems
-
-
-def test_midi_mode_and_order_are_reported(fake):  # noqa: F811
-    t = fake.fl.track("Vocals")                               # already has a limiter
-    fx = t.pitcher(key="C major")
+def test_order_is_reported(fake):  # noqa: F811
+    fx = fake.fl.track("Vocals").pitcher(key="C major")          # already has a limiter
     assert "Fruity Limiter" in fx.report["order"]
-    fx.set("MIDI", 1.0)
-    assert "MIDI" in fx.key("C major").problems["mode"]
-    fx.set("MIDI", 0.0)
-    assert "mode" not in fx.key("C major").problems

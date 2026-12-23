@@ -200,8 +200,9 @@ FL's plug-in name: `ParametricEQ2.band(3, freq=250, gain=-2, q=1.2)`, `Limiter.c
 
 **Gross Beat** (time and volume effects): `t.gross_beat(time_slot=5, volume_slot=3, time_mix=100, release=20)` picks two
 of its 36 + 36 slots and sets its knobs; `preset="..."` loads one of `fl.presets("Gross Beat")`, which decides what the
-slots do. A slot counts as set only if Gross Beat's own display shows its number; otherwise the old slot comes back and
-FLLink Tap asks the user to click the slot. Not tested live yet: the parameter names follow the manual's labels.
+slots do. In FL 26.1 a slot shows its NAME ("Basic 9", "Empty"): pass the name (`volume_slot="Basic 9"`) or a position
+1..36, and the answer names what FL shows; `fx.slot_names("time")` lists all 36. Where the display proves nothing, the
+old slot comes back and FLLink Tap asks the user to click the slot. Parameter names read from FL 26.1 on Windows.
 Scripts cannot draw the envelopes.
 
 For EQ, FLLink uses **Fruity Parametric EQ 2** as an insert effect (`t.parametric_eq`), not the mixer track's built-in
@@ -220,19 +221,18 @@ t.emphasizer(amount=30, input=3)
 t.waveshaper(pre=60, wet=30)
 t.distructor(preset="...")
 t.overdrive(drive=20, output=80)
-t.pitcher(key="A minor", speed=40, formant=True)   # pitch correction, see below
+t.pitcher(key="A minor", speed=40, gender=0)   # pitch correction, see below
 t.limiter(ceiling=-1); t.soft_clipper(threshold=-3)
 t.soundgoodizer(mode="B", amount=40)          # mode A to D, amount 0..100; see Limits
 fl.sidechain("Kick", "Bass", bars=(17, 21))   # silent route + limiter compressor; Tap asks for the SC input; measured
 ```
 
 **Pitch correction** uses FL's Pitcher. `key` takes "A minor", "F# dorian", "Eb major pentatonic" and the other scales
-of `p.fit_scale`; `fx.notes(["A", "C", "E"])` allows only these notes, `fx.allowed()` reads them back. FLLink sets
-Pitcher's Key and Scale, then compares its 12 note switches with the scale and corrects them. Where FL does not show
-the switches as On/Off, FLLink leaves them alone and says so. If Pitcher is in MIDI mode, or sits behind other effects,
-the answer says that too. Pitcher needs a single voice, not chords or a full mix. Its parameter names follow the FL
-manual and are not tested live yet: what does not match is reported and stays as it was. MIDI and harmony mode are not
-covered.
+of `p.fit_scale`; `fx.notes(["A", "C", "E"])` allows only these notes, `fx.allowed()` reads them back. FL 26.1's Pitcher
+has no key, scale, A3, minimum frequency or formant parameter (read on Windows): FLLink enables the scale's notes with
+"Key C Bypass" .. "Key B Bypass" and checks all 12 afterwards. Other controls: `speed` (Correction Speed 0..100),
+`fine_tune`, `gender` (-100..100), `stereo`. If Pitcher sits behind other effects, the answer says so. Pitcher needs a
+single voice, not chords or a full mix. MIDI and harmony mode are not covered.
 
 Pitch of a recorded voice:
 
@@ -273,9 +273,11 @@ fx.crossovers(); fx.mapping()     # read the crossovers; which FL parameter FLLi
 ```
 
 Bands are low, mid, high and master, each with `pre`, `post` (dB), `attack`, `release`, `release2`, `sustain` (ms),
-`curve`, `detection`, `separation`, `solo`, `saturation` and `ceiling` (the last two as the text FL shows). The
-parameter names have not been read from a running FL yet, so FLLink reads them at run time and assigns them strictly: every
-word must say one band and one control, no second parameter may claim the same, and FL must show the expected unit.
+`curve` (release curve) and `attack_curve` 1..8, `detection` (FL: sustain mode, PEAK/RMS), `separation`, `ceiling` (dB)
+and `saturation` (the text FL shows, such as "50% mode A"). The names were read from FL 26.1 on Windows ("Low band pre
+gain", "Master release curve", ...); FL 26.1 has no band solo and no linear phase, so those are refused. In other FL
+versions FLLink reads the names at run time and assigns them strictly: every word must say one band and one control, no
+second parameter may claim the same, and FL must show the expected unit.
 Whatever is not clear is not set and is listed with the reason. Maximus has no threshold or ratio knob; both are points of
 the curve in its window. Drive the curve with `pre`, or load a preset (`t.maximus(preset="...")`).
 

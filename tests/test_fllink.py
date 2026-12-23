@@ -1663,3 +1663,11 @@ def test_first_save_in_an_unknown_folder_is_found_by_the_title(fake, tmp_path, m
     p = fake.fl.project_files()
     assert p["main"] == str((target / "Night.flp").resolve())
     assert str(target.resolve()) in [str(r) for r in _paths.project_roots()]
+
+
+def test_learn_takes_free_tracks_that_exist(fake):
+    with pytest.raises(SystemExit, match="does not exist"):
+        cli.learn(fake.fl, 500)
+    free = cli._free_tracks(fake.fl, None)
+    used = {r["index"] for r in fake.fl.scan()}
+    assert free and not set(free) & used and 0 not in free

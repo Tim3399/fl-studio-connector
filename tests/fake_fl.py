@@ -80,12 +80,13 @@ class Plugin:
         "Fruity Soft Clipper": {"Threshold": lin(-40, 0, " dB"), "Post gain": lin(0, 160, "%", 0)},
         "Soundgoodizer": {},                     # no parameters, as FL 26.1.6 reports
         # Names and displays from the manual's labels, NOT seen in a running FL (live-test list)
-        "Pitcher": {"Minimum frequency": exp(20, 500, " Hz"), "Scale": choice("Major", "Minor"),
-                    "Key": choice(*NOTES), "A3": lin(400, 480, " Hz"),
-                    **{f"Note {n}": choice("Off", "On") for n in NOTES},
-                    **{f"Bypass {n}": choice("Off", "On") for n in NOTES},
-                    "Correction speed": none, "Fine tune": lin(-100, 100, " cents", 0), "Gender": none,
-                    "Formant": choice("Off", "On"), "MIDI": lambda v: "On" if v > .5 else "Off"},
+        # FL 26.1 on Windows (fllink learn, API 45); the display ends with a space as in FL
+        "Pitcher": {"Correction Speed": lin(0, 100, " ", 0), "Stereo": lin(0, 100, " ", 0),
+                    "Gender": lin(-100, 100, " ", 0), "Fine Tune": lin(-100, 100, " ", 0),
+                    "Bypass All": lin(0, 100, " ", 0),
+                    **{f"Key {n} Bypass": lambda v: "Enabled " if v == 0 else "Bypassed " for n in NOTES},
+                    **{f"Voice {k} Pan": lin(-100, 100, " ", 0) for k in range(1, 5)},
+                    **{f"MIDI CC {k}": lin(0, 127, "", 0) for k in range(4)}},
         # Names invented (the manual's labels), NOT seen in a running FL
         "Fruity Multiband Compressor": {
             "Limiter": choice("Off", "On"), "Filter type": choice("IIR", "FIR"), "Speed": none,

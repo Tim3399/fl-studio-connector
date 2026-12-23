@@ -111,9 +111,8 @@ SPECS: dict[str, Spec] = {
     }),
     "pitcher": Spec("Pitcher", {
         "speed": _c("Correction speed", "%"), "fine_tune": _c("Fine tune", "", "cents -100..100"),
-        "a3": _c("A3|A3 Hz", "Hz"), "min_freq": _c("Minimum frequency|Min frequency|=Min", "Hz"),
-        "formant": _c("=Formant", "switch"), "gender": _c("Gender", "+-%"),
-    }, "key='A minor' sets key and scale; first effect on a single voice, never on chords or a full mix"),
+        "gender": _c("Gender", "+-%"), "stereo": _c("=Stereo", "%"),
+    }, "key='A minor' switches the 12 note bypasses; first effect on a single voice, never on chords or a full mix"),
 }
 
 EQ_TYPES = {"low pass": 1, "band pass": 2, "high pass": 3, "notch": 4, "low shelf": 5, "peaking": 6, "high shelf": 7}
@@ -225,7 +224,8 @@ class EffectCommands:
                 master: dict | None = None, crossovers: tuple[float, float] | None = None, preset: str | None = None,
                 mix: float | None = None, new: bool = False, **values):
         """Maximus: low=, mid=, high=, master= take {"pre": dB, "post": dB, "attack": ms, "release": ms, ...,
-        "compression": False}; crossovers=(120, 5000) in Hz; low_cut, lookahead, lmh_mix, linear_phase, slopes."""
+        "compression": False}; crossovers=(120, 5000) in Hz; low_cut, lookahead, lmh_mix, slopes (FL 26.1 has no
+        linear phase and no band solo)."""
         from .fx.maximus import command
         return command(self, low, mid, high, master, crossovers, preset, mix, new, **values)
 

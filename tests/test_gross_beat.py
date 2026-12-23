@@ -77,3 +77,16 @@ def test_slot_offset():
     assert slot_offset([str(n) for n in range(1, 37)]) == 1
     assert slot_offset([f"{n} Empty" for n in range(36)]) == 0
     assert slot_offset(["1/2 beat"] * 36) is None and slot_offset([""] * 36) is None
+
+
+def test_fl26_slots_show_names_and_are_chosen_by_name_or_position(beat):
+    names = ["Empty", *[f"Preset {n}" for n in range(2, 37)]]
+    shown = choice(*names)
+    t, _plugin, asked = beat({"Time slot": shown, "Volume slot": shown, "Time mix": lin(0, 100, "%", 0),
+                             "Volume smoothing attack": lin(0, 500, "ms", 2)})
+    fx = t.gross_beat(time_slot=5, volume_slot="Preset 9", attack=20)
+    assert not asked and not fx.problems, fx.problems
+    assert fx.report["time_slot"] == "Preset 5 (slot 5 by position)" and fx.report["volume_slot"] == "Preset 9 (slot 9)"
+    assert fx.slot_names("time")[:2] == ["Empty", "Preset 2"]
+    fx.slots(time="Nope")
+    assert "no time slot called 'Nope'" in fx.problems["time_slot"]

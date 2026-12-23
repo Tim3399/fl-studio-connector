@@ -1,9 +1,10 @@
-"""Gross Beat: choose its time and volume slots by number, set the knobs next to them.
+"""Gross Beat: choose its time and volume slots, set the knobs next to them.
 
-From FL's manual (Gross Beat, Time Settings, Volume Settings): 36 time slots, 36 volume slots, the knobs Time 0..100 %,
-Volume 0..100 %, ATT 0..500 ms, REL 0..1000 ms, TNS -100..100 %. The manual does not say how the plug-in names its
-parameters or shows a slot to scripts, and nothing here was read from a running FL. So a slot counts as set only if
-Gross Beat's own display proves it; otherwise FLLink Tap asks the user to click the slot.
+FL 26.1's parameters, read on Windows (`fllink learn`, API 45): "Time slot", "Volume slot" (they show the slot's preset
+NAME, such as "Basic 9" or "Empty", not a number), "Time mix", "Volume mix", "Volume smoothing attack" / "release",
+"Volume envelope tension", "Hold delay (bar repeat)", "Time offset (scratching)". A slot is chosen by its name
+(slots(time="Basic 9")) or by its position 1..36; FLLink reports the name FL then shows. Where a slot's display proves
+nothing, FLLink Tap asks the user to click the slot.
 """
 from __future__ import annotations
 
@@ -32,10 +33,12 @@ class GrossBeat(Effect):
     # "=Time" matches only a parameter called exactly that: loosely, it would also fit "Time slot"
     spec = Spec("Gross Beat", {
         "time_mix": Control(("Time mix", "=Time"), "%"), "volume_mix": Control(("Volume mix", "=Volume"), "%"),
-        "attack": Control(("=ATT", "Attack"), "ms"), "release": Control(("=REL", "Release"), "ms"),
-        "tension": Control(("=TNS", "Tension"), "+-%"),
+        "attack": Control(("Volume smoothing attack", "=ATT", "Attack"), "ms"),
+        "release": Control(("Volume smoothing release", "=REL", "Release"), "ms"),
+        "tension": Control(("Volume envelope tension", "=TNS", "Tension"), "+-%"),
     })
-    commands = ("slots(time=1..36, volume=1..36), time_slot(n), volume_slot(n), current(), time_mix(percent), "
+    commands = ("slots(time=1..36 or 'Basic 9', volume=...), slot_names('time'), time_slot(n), volume_slot(n), "
+                "current(), time_mix(percent), "
                 "volume_mix(percent), smoothing(attack=ms, release=ms, tension=-100..100)")
 
     def time_slot(self, slot: int) -> GrossBeat:
@@ -51,15 +54,20 @@ class GrossBeat(Effect):
         clicked the slot because its display does not prove the number."""
         wanted = {k: n for k, n in (("time", time), ("volume", volume)) if n is not None}
         for kind, n in wanted.items():
+            if isinstance(n, str) and n.strip() and not n.strip().isdigit():
+                continue                                      # a slot by the name Gross Beat shows (FL 26.1)
             if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= SLOTS:
-                raise ValueError(f"{kind} slot is a whole number from 1 to {SLOTS}, not {n!r}")
+                raise ValueError(f"{kind} slot is a whole number from 1 to {SLOTS} or a slot name, not {n!r}")
         shown = {kind: self._choose(kind, n) for kind, n in wanted.items()}
         for kind, row in shown.items():                       # with "Link slots" on, one choice moves the other
             if row and self.get(row["name"])["display"] != row["display"]:
                 self.report.pop(f"{kind}_slot", None)
                 self.problems[f"{kind}_slot"] = ("choosing the other slot moved it: 'Link slots' seems to be on in "
                                                  "Gross Beat, which plays the same number for time and volume")
-        by_hand = {kind: wanted[kind] for kind, row in shown.items() if row is None}
+        by_hand = {kind: wanted[kind] for kind, row in shown.items() if row is None and isinstance(wanted[kind], int)}
+        for kind in (k for k, row in shown.items() if row is None and k not in by_hand):
+            self.problems[f"{kind}_slot"] = (f"Gross Beat shows no {kind} slot called {wanted[kind]!r}. "
+                                             f"Names: {self.slot_names(kind)}")
         if by_hand:
             self._ask(by_hand, timeout)
         return self
@@ -69,6 +77,19 @@ class GrossBeat(Effect):
         None where FLLink finds no single parameter for the slot."""
         found = {kind: match(control, self.names()) for kind, control in _SLOT.items()}
         return {kind: self.get(name) if name else None for kind, name in found.items()}
+
+    def slot_names(self, kind: str = "time") -> list[str] | None:
+        """The 36 slot names Gross Beat shows, by position 1..36 ("Empty" for an empty slot). None if FLLink finds no
+        single slot parameter. Reads by probing and puts the slot back."""
+        name = match(_SLOT[kind], self.names())
+        if name is None:
+            return None
+        i = self._index(name)
+        before = self._raw(i)
+        try:
+            return [s.strip() for s in self._probe(i, [k / (SLOTS - 1) for k in range(SLOTS)], False)]
+        finally:
+            self._write(i, before)
 
     def time_mix(self, percent: float) -> GrossBeat:
         """The Time knob: 0 leaves the timing alone, 100 is the full time envelope. Better than mix() for the time
@@ -84,7 +105,7 @@ class GrossBeat(Effect):
         """ATT 0..500 ms, REL 0..1000 ms and TNS -100..100: softer edges of the volume envelope, against clicks."""
         return self.setup(attack=attack, release=release, tension=tension)
 
-    def _choose(self, kind: str, slot: int) -> dict | None:
+    def _choose(self, kind: str, slot) -> dict | None:
         """Set the slot parameter and read it back. None, with the old value back, if the display proves nothing."""
         key = f"{kind}_slot"
         self.report.pop(key, None)
@@ -93,17 +114,30 @@ class GrossBeat(Effect):
         if name is None:
             return None
         i = self._index(name)
+        if isinstance(slot, str):                             # by name: FL's own search, then read back
+            try:
+                row = self.set(name, slot)
+            except ValueError:
+                return None
+            if row["display"].strip().lower() != slot.strip().lower():
+                return None
+            self.report[key] = f"{row['display'].strip()} (slot {round(self._raw(i) * (SLOTS - 1)) + 1})"
+            return row
         before, xs = self._raw(i), [k / (SLOTS - 1) for k in range(SLOTS)]
         done = False
         try:
             for fast in (True, False):                        # False: plug-ins that show a value one callback later
                 texts = self._probe(i, xs, fast)
-                if slot_offset(texts) is None:
+                named = len(set(texts)) >= SLOTS // 3 and all(t.strip() and not re.fullmatch(r"[\d.\s%-]*", t) for t in texts)
+                if slot_offset(texts) is None and not named:
                     continue
                 row = self._write(i, xs[slot - 1])
                 if row["display"] == texts[slot - 1]:
                     done = True
-                    self.report[key] = row["display"]
+                    # FL 26.1 shows the slot's name: the position is FLLink's 36 equal steps [live check: a slot
+                    # next to an "Empty" one]
+                    self.report[key] = row["display"] if slot_offset(texts) is not None else \
+                        f"{row['display'].strip()} (slot {slot} by position)"
                     return row
             return None
         finally:
