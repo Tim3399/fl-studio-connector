@@ -34,6 +34,56 @@ def fader_to_db(v: float) -> float:
     return 20 * math.log10((math.exp(_K * v) - 1) / _UNITY) if v > 0 else -math.inf
 
 
+# setter -> (getter, which setter arguments the getter takes, where the value is): restore reads every write back
+_READBACK = {
+    "mixer.setTrackVolume": ("mixer.getTrackVolume", lambda a: [a[0]], 1),
+    "mixer.setTrackPan": ("mixer.getTrackPan", lambda a: [a[0]], 1),
+    "mixer.setTrackStereoSep": ("mixer.getTrackStereoSep", lambda a: [a[0]], 1),
+    "mixer.setPluginMixLevel": ("mixer.getPluginMixLevel", lambda a: a[:2], 2),
+    "mixer.setEqGain": ("mixer.getEqGain", lambda a: a[:2], 2),
+    "mixer.setEqFrequency": ("mixer.getEqFrequency", lambda a: a[:2], 2),
+    "mixer.setEqBandwidth": ("mixer.getEqBandwidth", lambda a: a[:2], 2),
+    "mixer.muteTrack": ("mixer.isTrackMuted", lambda a: [a[0]], 1),
+    "plugins.setParamValue": ("plugins.getParamValue", lambda a: [a[1], a[2], a[3], a[5]], 0),
+    "channels.setChannelVolume": ("channels.getChannelVolume", lambda a: [a[0], False, True], 1),
+    "channels.setChannelPan": ("channels.getChannelPan", lambda a: [a[0], True], 1),
+    "channels.muteChannel": ("channels.isChannelMuted", lambda a: [a[0], True], 1),
+}
+
+
+def _verify(b, ops: list, waits=(0.1, 0.3, 0.6, 1.0)) -> tuple[list[str], int]:
+    """Read every write of `ops` back that has a getter (TR: a restore reported 3 changes and none had arrived; a
+    mute read back too early). Retries with growing waits and sends a write that did not arrive once more.
+    ([what did not arrive], how many writes were checked)."""
+    todo = [(name, args) for name, args in ops if name in _READBACK]
+    if not todo:
+        return [], 0
+    left = todo
+    for n, wait in enumerate(waits):
+        time.sleep(wait)
+        try:
+            got = b.batch([(_READBACK[name][0], _READBACK[name][1](args)) for name, args in left])
+        except FLError:
+            return [f"FLLink could not read back {len(left)} restored values"], len(todo)
+        left = [(name, args) for (name, args), g in zip(left, got)
+                if not _same_value(g, args[_READBACK[name][2]])]
+        if not left:
+            return [], len(todo)
+        if n == 1:                                   # once more, in case FL dropped a write
+            b.batch(left)
+    final = b.batch([(_READBACK[name][0], _READBACK[name][1](args)) for name, args in left])
+    return [f"{name.split('.')[1]}{list(args)}: FL shows {g!r}" for (name, args), g in zip(left, final)], len(todo)
+
+
+def _same_value(got, want) -> bool:
+    if isinstance(want, bool) or isinstance(got, bool):
+        return bool(got) == bool(want)
+    try:
+        return abs(float(got) - float(want)) <= 1e-3
+    except (TypeError, ValueError):
+        return got == want
+
+
 def db_to_fader(db: float) -> float:
     return min(1.0, math.log(1 + 10 ** (db / 20) * _UNITY) / _K)
 
@@ -1170,4 +1220,6 @@ class FL(ProjectCommands, SkillCommands):
                 ops += [("mixer.setPluginMixLevel", [t, s["slot"], 0.0]) for s in cur["fx"]]
         for n in range(0, len(ops), 100):
             self.bridge.batch(ops[n: n + 100])
-        return {"changes": len(ops), "skipped": skipped}
+        missed, checked = _verify(self.bridge, ops)
+        skipped += missed
+        return {"changes": len(ops), "checked": checked, "skipped": skipped}

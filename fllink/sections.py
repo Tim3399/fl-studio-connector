@@ -105,12 +105,15 @@ def _focused(fl, tries: int = 10) -> bool:
     return False
 
 
-def _press(fl, key: str) -> None:
-    """One of FL's edit keys in the playlist. If FL is not in front, FLLink Tap asks for one click into FL."""
+def _press(fl, key: str, reselect=None) -> None:
+    """One of FL's edit keys in the playlist. If FL is not in front, FLLink Tap asks for one click into FL; that
+    click clears the time selection, so reselect() sets it again and checks it."""
     from . import tap
     tap.check_input(f"the playlist key {key!r}")           # the user's Allow first (TR), then the focus
     if not _focused(fl):
-        tap.focus_for_keys(fl, PLAYLIST, lambda: _focused(fl, 1), f"the playlist key {key!r}", strict=True)
+        asked = tap.focus_for_keys(fl, PLAYLIST, lambda: _focused(fl, 1), f"the playlist key {key!r}", strict=True)
+        if asked and reselect:
+            reselect()
     if not _focused(fl, 2):
         raise FLError(f"FL does not focus its playlist, so FLLink did not press the key for {key!r}: it would have gone "
                       "to another window.")
@@ -182,28 +185,40 @@ def _edit(fl, what: str, first: float, last: float, keys: list[str], expect, at:
                       f"{last:g}: {_near(edges, last)}), or shorten or split the clips first.", True)
     if old == should and not over:                     # no clip there: a key could only hit something else
         return {"done": what, "clips": len(before), "changed": [], "note": "No clip starts in these bars."}
-    with fl.busy(f"{what} (FL's playlist keys; FLLink saves before and after to check)", keys=True):
-        kept = backup(fl)
+    kept = backup(fl)
+    file = fl._project_file()[0]
+    with fl.busy(f"{what} with FL's playlist keys. FLLink saves the project ({file.name}) before and after to check "
+                 f"the step; the project as it was before is kept as {kept}", keys=True):
         ends = [fl._ticks(first), fl._ticks(last)]
-        b.batch([("ui.showWindow", [PLAYLIST]), ("ui.setFocused", [PLAYLIST]), ("arrangement.selectionClear", []),
-                 ("arrangement.selectionSet", [*ends, False, True, False])])
-        try:
+
+        def select() -> None:
+            b.batch([("ui.showWindow", [PLAYLIST]), ("ui.setFocused", [PLAYLIST]), ("arrangement.selectionClear", []),
+                     ("arrangement.selectionSet", [*ends, False, True, False])])
             if b.batch([("arrangement.selectionStart", []), ("arrangement.selectionEnd", [])]) != ends:
                 raise FLError(f"{what}: FL did not take the time selection. Without one its keys act on ALL clips, so "
                               "FLLink pressed none. Nothing was changed.")
+        try:
+            select()
+            selected = True
             for k in keys:
                 if k == "goto":
                     b.batch([("transport.setSongPos", [fl._ticks(at), 2]), ("arrangement.selectionClear", [])])
                     scroll_to(fl, at + getattr(fl, "_paste_shift", 0))
+                    selected = False
                 else:
-                    _press(fl, k)
+                    # a click into the playlist clears the time selection (TR): set it again before the key
+                    _press(fl, k, select if selected else None)
                 time.sleep(fl.edit_wait)
         finally:
             b.call("arrangement.selectionClear")
         after = _clips(fl)
         got = _count(after)
         if got == should:
-            return {"done": what, "clips": len(after), "changed": sorted((got - old).elements(), key=repr)}
+            added, removed = sorted((got - old).elements(), key=repr), sorted((old - got).elements(), key=repr)
+            return {"done": what, "clips": len(after), "added": len(added), "removed": len(removed),
+                    "changed": (added + removed)[:40], "saved": str(file), "before": str(kept),
+                    "note": "FLLink saved the project to check the step; FL's undo (Ctrl+Z) takes the step back in FL, "
+                            "the saved file keeps it until the next save. The project as it was before: " + str(kept)}
         if got == old:                                 # an undo now would take back the user's last step
             raise NotAsExpected(f"{what}: FL's playlist did not take the keys {keys}; it is as before.", True)
         b.call("general.undoUp")                       # take FL's step back, then check it is gone

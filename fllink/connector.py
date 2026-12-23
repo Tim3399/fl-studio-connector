@@ -406,10 +406,11 @@ def serve(fl=None, once: bool = False, with_tap: bool = False) -> None:
                     pass
             live["queue"] = len(jobs)
             if live["batch"] and not jobs and time.time() - ended[0] > BATCH_GAP:
-                b = live["batch"]                            # all through: a "Done" card in front (Tim)
-                live.update(batch=None, finished={**b, "ended": round(ended[0], 1), "seconds":
-                                                  round(ended[0] - b["since"], 1)})
-                tap.on_batch_end(fl)
+                b = live["batch"]                            # all through: a "Done" card in front (Tim), but only
+                live["batch"] = None                         # if the batch took mouse and keyboard (Tim 2026-12-23)
+                if b.get("keys"):
+                    live["finished"] = {**b, "ended": round(ended[0], 1), "seconds": round(ended[0] - b["since"], 1)}
+                    tap.on_batch_end(fl)
             for n, (_, path) in enumerate(sorted(jobs)):
                 box = path.parent.parent
                 try:
@@ -437,6 +438,7 @@ def serve(fl=None, once: bool = False, with_tap: bool = False) -> None:
                 tap.on_job_end()
                 ended[0] = time.time()
                 live["batch"]["done"] += 1
+                live["batch"]["keys"] = bool(live["batch"].get("keys") or tap.took_keys())
                 live["batch"]["failed"] = live["batch"].get("failed", 0) + (not ok)
                 live.update(job=None, done=live["done"] + 1,
                             last={"purpose": purpose, "source": source, "ok": ok,

@@ -92,13 +92,13 @@ def _settings_path() -> Path:
 
 
 def settings() -> dict:
-    """The plug-in's settings: {"open_on_job": bool, "start_connector": bool} (both default True). start_connector:
+    """The plug-in's settings: {"open_on_job": bool (default False), "start_connector": bool (default True)}. start_connector:
     FLLink Tap starts the connector by itself while FL runs and none answers."""
     try:
         data = json.loads(_settings_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
-    return {"open_on_job": bool(data.get("open_on_job", True)),
+    return {"open_on_job": bool(data.get("open_on_job", False)),     # Tim 2026-12-23: no jump for plain work
             "start_connector": bool(data.get("start_connector", True))}
 
 
@@ -123,8 +123,10 @@ def open_window(fl, track: int = 0) -> int | None:
 
 
 def on_job_start(fl, now: float | None = None) -> bool:
-    """Called by the connector when a job starts: opens the window if the last job ended more than IDLE seconds ago
-    (or none ran yet) and the setting allows it. Returns whether it opened. Never raises: only a convenience."""
+    """Called by the connector when a job starts. Tim (2026-12-23): work without mouse and keyboard only shows a calm
+    "FLLink is working" frame in FLLink Tap and the window does not jump to the front; it comes up for a step that
+    needs it (fl.busy: keys, recordings, cards). fl.tap_window(open_on_job=True) brings back the old behaviour
+    (open after IDLE quiet seconds). Returns whether it opened. Never raises: only a convenience."""
     now = time.time() if now is None else now
     if now - last_job_end <= IDLE or not settings()["open_on_job"]:
         return False
@@ -178,6 +180,8 @@ def busy(fl, reason: str, seconds: float | None = None, keys: bool = False, ask:
 
     if keys and not (outer or {}).get("keys"):
         allow_input(fl, reason)                  # once per job, before the first key (Tim)
+    if keys:
+        _input["used"] = True                    # the "FL is yours again" card only after such jobs (Tim)
     show(reason, seconds)
     if outer is None:
         try:
@@ -205,13 +209,18 @@ _busy: dict | None = None
 
 ASK_INPUT = True                                 # tests turn it off: no one there to click
 INPUT_TIMEOUT = 180.0
-_input = {"ok": False}
+_input = {"ok": False, "used": False}
 
 
 def new_job() -> None:
     """A new job (one `fllink exec` script, one MCP call) starts: before its first key or mouse click FLLink asks the
     user again (Tim: once per job, the next call needs a new confirmation)."""
-    _input["ok"] = False
+    _input["ok"] = _input["used"] = False
+
+
+def took_keys() -> bool:
+    """Did the job that ran last take over mouse and keyboard (a busy(keys=True) step)?"""
+    return _input["used"]
 
 
 def allow_input(fl, what: str) -> None:
@@ -235,14 +244,15 @@ def allow_input(fl, what: str) -> None:
 _WINDOWS = {0: "mixer", 1: "channel rack", 2: "playlist", 3: "piano roll", 4: "browser"}
 
 
-def focus_for_keys(fl, window: int, check=None, what: str = "its keys", strict: bool = False) -> None:
+def focus_for_keys(fl, window: int, check=None, what: str = "its keys", strict: bool = False) -> bool:
     """Give FL window `window` (0 mixer, 1 channel rack, 2 playlist, 3 piano roll, 4 browser) the keyboard before
-    FLLink presses keys there. TR: after the click on Allow, FLLink Tap's own window kept the focus and ui.setFocused
-    could not take it. So: ask FL (showWindow + setFocused) a few times; if FLLink Tap's window is the focused one,
-    hide it (ui.hideWindow(5), FL's focused plug-in window [unverified that FL takes it]) and ask again; else FLLink
+    FLLink presses keys there: ask FL (showWindow + setFocused) a few times; if FL still focuses another window, FLLink
     Tap asks the user for one click into that window and waits. check(): the caller's own test, else ui.getFocused.
-    strict=False: only when FLLink Tap's window holds the focus does FLLink act; any other state is left to the
-    caller's own checks (the browser and channel rack worked live without this)."""
+    strict=False: only when FL names FLLink Tap's window as the focused one does FLLink ask the user; any other state
+    is left to the caller's own checks (the browser and channel rack worked live without this). No plug-in window is
+    closed: FL's focused-window title can be stale (TR), so hiding "the focused plug-in" could hit the user's.
+    Returns True if the user was asked (a click into the playlist also clears its time selection), and prints which
+    way it went into the job's answer."""
     b = fl.bridge
     name = _WINDOWS.get(window, f"window {window}")
 
@@ -261,28 +271,22 @@ def focus_for_keys(fl, window: int, check=None, what: str = "its keys", strict: 
         return ok()
 
     if ask_fl(5):
-        return
+        return False
     try:
         tap_has_it = (b.call("ui.getFocusedFormCaption") or "").lower().startswith("fllink tap")
     except Exception:
         tap_has_it = False
     if not tap_has_it and not strict:
-        return
-    if tap_has_it:
-        try:
-            b.call("ui.hideWindow", 5)
-            time.sleep(0.2)
-            if ask_fl(5):
-                return
-        except Exception:  # noqa: S110 - the card below is the way that always works
-            pass
+        return False
     try:
         open_window(fl)                          # the card must be visible
     except Exception:  # noqa: S110
         pass
+    print(f"FLLink: FL did not give the {name} the keyboard; FLLink Tap asked the user for one click into it.")
     ask_until(fl, f"Click once into FL's {name} (an empty spot), then keep your hands off: FLLink presses {what} "
                   f"there and FL must have the keyboard.", lambda: ask_fl(1), fl.ask_timeout,
               what=f"a click into the {name}")
+    return True
 
 
 def check_input(what: str) -> None:

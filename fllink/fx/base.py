@@ -5,6 +5,8 @@ fllink/fx/__init__.py (_load).
 """
 from __future__ import annotations
 
+import time
+
 import itertools
 import re
 
@@ -234,7 +236,11 @@ class Effect:
                         "note": "FLLink did not mute this slot, so it left the mix alone."}
             want = cache[(t, s)]
         self.mix(want)
-        got = float(b.call("mixer.getPluginMixLevel", t, s))
+        for wait in (0.05, 0.1, 0.2, 0.4, 0.8):            # TR: read at once, FL still showed the old mix
+            got = float(b.call("mixer.getPluginMixLevel", t, s))
+            if abs(got - want) <= 0.01:
+                break
+            time.sleep(wait)
         if abs(got - want) > 0.01:
             raise FLError(f"FL shows mix {got:.2f} for {self.plugin} (track {t}, slot {s + 1}) instead of {want:.2f}.")
         if not on:

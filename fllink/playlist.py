@@ -44,6 +44,13 @@ def _source(fl, file) -> tuple[Path, dict]:
     return file, src
 
 
+def _warning(src: dict) -> dict:
+    """A plain warning as the FIRST key when FL holds unsaved changes (TR: a model and a person both missed
+    source.unsaved_changes and took the last save for the playlist they saw)."""
+    return {"warning": "UNSAVED CHANGES: this is the playlist of the LAST SAVE, not what FL shows now. Run fl.save() "
+                       "and read again."} if src.get("unsaved_changes") else {}
+
+
 def arrangement(fl, file=None) -> dict:
     """{"source", "beats_per_bar", "time_signature", "markers": [{"bar", "name"}], "clips": [{"track", "track_name", "bar", "bars", "pattern", "name", "channels"}]}
     from the saved file, sorted by bar and track. Channel and audio clips have "channel" instead of "pattern";
@@ -78,7 +85,7 @@ def arrangement(fl, file=None) -> dict:
     out.sort(key=lambda r: (r["bar"], r["track"]))
     marks = [{"bar": round(m["tick"] / per_bar + 1, 4), "name": m["name"],
               **({"time_signature": "/".join(map(str, m["signature"]))} if m["signature"] else {})} for m in song.markers]
-    return {"source": src, "arrangements": song.arrangements, "beats_per_bar": song.beats_per_bar, "time_signature": "/".join(map(str, song.time_signature)),
+    return {**_warning(src), "source": src, "arrangements": song.arrangements, "beats_per_bar": song.beats_per_bar, "time_signature": "/".join(map(str, song.time_signature)),
             "markers": sorted(marks, key=lambda m: m["bar"]), "clips": out}
 
 
@@ -127,7 +134,7 @@ def check(fl, file=None) -> dict:
             if y["bar"] < x["bar"] + x["bars"] - 1e-3:
                 problems.append(f"Track {track} ({x['track_name']}): {x['name']!r} at bar {x['bar']:g} overlaps "
                                 f"{y['name']!r} at bar {y['bar']:g}.")
-    return {"source": a["source"], "ok": not problems, "checked": len(rows), "problems": problems, "patterns": rows}
+    return {**_warning(a["source"]), "source": a["source"], "ok": not problems, "checked": len(rows), "problems": problems, "patterns": rows}
 
 
 def why_silent(fl, channel, bar: float, file=None) -> dict:
@@ -188,6 +195,6 @@ def why_silent(fl, channel, bar: float, file=None) -> dict:
             step("route", bool(sends), f"mixer track {target} sends to {sends}" if sends else
                  f"Mixer track {target} is routed nowhere, not even to the master.", {"sends": sends})
     first = next((s for s in steps if not s["ok"]), None)
-    return {"source": {**src, "live": "playlist track mute, channel, mixer and routes are read from FL now"},
+    return {**_warning(src), "source": {**src, "live": "playlist track mute, channel, mixer and routes are read from FL now"},
             "channel": ch.name, "bar": bar, "steps": steps,
             "first_problem": first["detail"] if first else None}

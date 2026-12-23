@@ -377,8 +377,31 @@ def test_clean_edges_with_clips_from_a_real_song():
     assert _overhang(clips[4], 81, 85) == ", only 0.013 bars over bar 81" and _overhang(clips[1], 66, 70) == ""
 
 
-def test_after_allow_the_tap_gives_the_keyboard_back(edits):
-    """TR: after the click on Allow, FLLink Tap's window kept the focus and setFocused could not take it."""
+def test_after_allow_a_click_gives_the_playlist_the_keyboard_and_the_selection_is_set_again(edits, monkeypatch):
+    """TR: after the click on Allow FLLink Tap held the focus; a click into the playlist clears the time selection."""
     edits.focused = edits.focus_stuck = "tap"
-    edits.fl.duplicate_bars((1, 5))
-    assert ("hide", 5) in edits.log and (5, 1, "Drums") in _where(edits)
+    asked = []
+
+    def user_clicks(fl, steps, done, timeout, **k):
+        asked.append(steps)
+        edits.focus_stuck = None
+        edits.mods["arrangement"].selectionClear()                        # the click clears the selection
+        return done()
+    monkeypatch.setattr("fllink.tap.ask_until", user_clicks)
+    r = edits.fl.duplicate_bars((1, 5))
+    assert asked and "playlist" in asked[0] and ("hide", 5) not in edits.log
+    assert (5, 1, "Drums") in _where(edits) and r["added"] == 2 and r["removed"] == 0 and r["before"].endswith(".before")
+    r = edits.fl.delete_bars((5, 9))
+    assert r["removed"] == 2 and r["added"] == 0
+
+
+def test_unsaved_changes_come_first_as_a_warning(song, monkeypatch):
+    fl = song.fl
+    import os
+    from pathlib import Path
+    path = Path(os.environ["FLLINK_PROJECT"])
+    monkeypatch.setattr(fl, "_project_file", lambda: (path, True))
+    a = fl.arrangement()
+    assert next(iter(a)) == "warning" and "LAST SAVE" in a["warning"]
+    monkeypatch.setattr(fl, "_project_file", lambda: (path, False))
+    assert "warning" not in fl.arrangement()

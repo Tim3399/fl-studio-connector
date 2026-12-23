@@ -598,9 +598,16 @@ public:
 
 		// FLLink's job: what Astra runs right now, or the last result
 		CCoord y = y0 + 182;
+		// Tim: FLLink works without mouse and keyboard -> a calm blue frame, no orange card, the window stays put
+		bool working = (connectorUp && jobStarted > 0) || stepFromStatus;
+		if (working && !busyActive (t))
+		{
+			CRect frame (x0 + kMargin - 6, y - 4, right + 6, y + 40);
+			rounded (dc, frame, 8, CColor (10, 132, 255, 40));
+		}
 		dc->setFont (kSystemFont, kSmall);
-		dc->setFontColor (Theme::secondary);
-		std::string jobHead = "Job";
+		dc->setFontColor (working ? Theme::blue : Theme::secondary);
+		std::string jobHead = working && !busyActive (t) ? "FLLink is working  \xC2\xB7  you can keep using FL" : "Job";
 		if (batchTotal > 1)                                        // jobs in a row (Tim): where in the batch we are
 			jobHead += format ("  \xC2\xB7  task %d of %d", std::min (batchDone + 1, batchTotal), batchTotal);
 		else if (queue > 0)
@@ -623,6 +630,14 @@ public:
 			jobLine = format ("Running  \xC2\xB7  %s", clock (t - jobStarted).c_str ());
 			jobShape = 3, jobColor = Theme::blue;
 		}
+		else if (stepFromStatus)                                    // an MCP call: no connector job, only its steps
+		{
+			jobLine = (stepPurpose.empty () ? std::string ("Script") : stepPurpose) +
+			          format ("  \xC2\xB7  step %d/%d", std::min (stepDone + 1, stepTotal), stepTotal);
+			jobShape = 3, jobColor = Theme::blue;
+		}
+		if (jobShape == 3 && !stepName.empty () && stepTotal > 1)
+			jobLine += "  \xC2\xB7  " + stepName;
 		else if (lastEnded > 0)
 		{
 			std::string what = lastPurpose.empty () ? std::string ("Script") : lastPurpose;
@@ -1156,7 +1171,8 @@ private:
 				stepDone = (int)number (st, "done", 0.0);
 				stepTotal = (int)number (st, "total", 0.0);
 				stepName = field (st, "name");
-				stepFromStatus = stepTotal > 0;
+				stepPurpose = field (st, "purpose");
+				stepFromStatus = stepTotal > 0 && stepDone < stepTotal;
 			}
 		}
 		busyReason = field (busy, "reason");
@@ -1223,7 +1239,8 @@ private:
 	bool busyKeys = false, busyAsk = false;    // busyAsk: FLLink waits for the user (blue card, "Your turn in FL")
 	std::string busyReason;
 	int stepDone = 0, stepTotal = 0;
-	bool stepFromStatus = false;               // the steps came from status.json (an MCP call), not the connector           // steps inside the running script (connector.json job "step")
+	bool stepFromStatus = false;
+	std::string stepPurpose;                   // the MCP call's purpose (status.json "step")               // the steps came from status.json (an MCP call), not the connector           // steps inside the running script (connector.json job "step")
 	std::string stepName;
 	int batchDone = 0, batchTotal = 0;         // jobs that came in a row (connector.json "batch"): one bar for all
 	double batchSince = 0, busyBatch = 0;      // busyBatch: the batch in which a warning was shown

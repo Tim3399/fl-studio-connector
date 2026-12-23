@@ -689,6 +689,7 @@ def test_docs_write_agents_file(tmp_path, capsys, monkeypatch):
 def test_sandbox_goes_through_the_connector(fake, serving, monkeypatch, capsys):
     import io as _io
     from fllink import cli, connector, wake
+    monkeypatch.setattr(_tap, "took_keys", lambda: True)   # the "Done" card only follows jobs that pressed keys (Tim)
     monkeypatch.setenv("CODEX_SANDBOX", "seatbelt")
     with pytest.raises(RuntimeError, match="connect"):
         wake.open_port()                                            # never touches MIDI in a sandbox
@@ -1087,12 +1088,16 @@ def test_shims_need_two_missed_beats():
 
 
 def test_tap_window_opens_when_work_starts(fake, monkeypatch):
-    """The connector opens FLLink Tap's window (wherever it sits on the master) when a job starts after a quiet spell."""
+    """Tim 2026-12-23: by default a job does not bring FLLink Tap's window up (a calm frame shows the work); with
+    open_on_job=True the connector opens it (wherever it sits on the master) after a quiet spell."""
     from fllink import connector, tap
     f, last = fake, fake.slots - 1
     f.fx[0] = {0: Plugin("Fruity Limiter"), last: Plugin("FLLink Tap")}
     opened = lambda: f.log.count(("editor", 0, last))
     monkeypatch.setattr(tap, "last_job_end", 0.0)
+    assert tap.settings()["open_on_job"] is False and not tap.on_job_start(f.fl, 5000.0) and opened() == 0
+    f.fl.tap_window(open_on_job=True)
+    f.log.clear()
     box = connector.mailbox()                               # through the connector: the first job opens it
     (box / "jobs").mkdir(parents=True, exist_ok=True)
     (box / "jobs" / "first.py").write_text("# purpose: first\nx = 1", encoding="utf-8")
@@ -1684,3 +1689,25 @@ def test_mcp_scripts_show_their_steps_in_the_tap(fake, monkeypatch):
     mcp_server.run_python("Two steps", "a = 1\n# Second\nb = 2")
     steps = [s for s in seen if s != "-"]
     assert steps[0]["total"] == 2 and steps[1]["name"] == "Second" and steps[-1] is None
+
+
+def test_restore_reads_every_value_back_and_names_what_did_not_arrive(fake):
+    fl = fake.fl
+    fl.snapshot("start")
+    fl.track("Vocals").volume(db=-10)
+    fake.mods["mixer"].setTrackVolume = lambda *a: None                      # FL takes the write but changes nothing
+    r = fl.restore("start")
+    assert r["checked"] >= 1 and any(s.startswith("setTrackVolume") for s in r["skipped"]), r
+
+
+def test_keys_mark_the_job_for_the_done_card(fake, monkeypatch):
+    monkeypatch.setattr(_tap, "ASK_INPUT", False)
+    _tap.new_job()
+    with fake.fl.busy("Recording"):
+        pass
+    assert not _tap.took_keys()
+    with fake.fl.busy("Sorting", keys=True):
+        pass
+    assert _tap.took_keys()
+    _tap.new_job()
+    assert not _tap.took_keys()
