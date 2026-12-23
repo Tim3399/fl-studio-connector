@@ -160,7 +160,8 @@ NOT_RUNNING = ("FLLink is not connected: no FLLink connector answered within 30 
 WAIT_START = 30.0               # how long a job waits for a connector that FLLink Tap is starting
 
 # The mailbox protocol is plain files, so a sandbox without Python (Codex on Windows) can use it with the shell:
-#   jobs/<id>.py     the script; written as <id>.tmp and renamed. Optional first lines "# purpose: ..." and "# source: ..."
+#   jobs/<id>.py     the script; written as <id>.tmp and renamed. Optional first lines "# purpose: ...",
+#                    "# project: Song.flp" and "# source: ..."
 #   done/<id>.txt    the answer, then an empty done/<id>.ok or done/<id>.err once it is complete
 #   connector.json   heartbeat, rewritten every second while the connector runs
 # exec.sh, exec.ps1 and exec.cmd, written by the connector into the mailbox, do exactly this.
@@ -244,16 +245,29 @@ def launcher() -> Path:
 
 
 def _header(code: str) -> dict:
+    """purpose, source and project from the comment block at the top; the script's own line wins over submit()'s."""
     found = {}
-    for line in code.splitlines()[:3]:
+    for line in code.splitlines():
+        if line.strip() and not line.startswith("#"):
+            break
         if line.startswith("# ") and ":" in line:
             key, value = line[2:].split(":", 1)
-            if key.strip() in ("purpose", "source"):
+            if key.strip() in ("purpose", "source", "project"):
                 found[key.strip()] = value.strip()
     return found
 
 
-def submit(code: str, purpose: str = "", source: str = "exec", timeout: float | None = None) -> tuple[str, bool]:
+def _script(code: str) -> str:
+    """The script without the lines submit() put on top, so that line numbers in errors are the sender's."""
+    lines = code.splitlines(keepends=True)
+    for n, line in enumerate(lines[:3]):
+        if line.startswith("# source: "):
+            return "".join(lines[n + 1:])
+    return code
+
+
+def submit(code: str, purpose: str = "", source: str = "exec", timeout: float | None = None,
+           project: str = "") -> tuple[str, bool]:
     """Hand a script to the connector and wait for its answer, the same way the shell shims do. Waits as long as the
     connector is alive, because a recording of the whole song takes as long as the song."""
     box = mailbox()
@@ -265,7 +279,8 @@ def submit(code: str, purpose: str = "", source: str = "exec", timeout: float | 
     if not alive:
         return state(box)["message"], False
     job = uuid.uuid4().hex
-    head = (f"# purpose: {purpose}\n" if purpose else "") + f"# source: {source}\n"
+    head = "".join(f"# {key}: {' '.join(value.split())}\n" for key, value in
+                   (("purpose", purpose), ("project", project), ("source", source)) if value)
     tmp = box / "jobs" / f"{job}.tmp"
     tmp.write_text(head + code, encoding="utf-8")
     os.replace(tmp, box / "jobs" / f"{job}.py")
@@ -294,18 +309,23 @@ def _project_line(fl) -> str:
         return f"[FL project: unknown, FL did not answer: {e}]"
 
 
-def run(fl, env: dict, code: str, purpose: str = "", source: str = "exec", progress=None) -> tuple[str, bool]:
-    """Run one script against FL. Returns the text for the model and whether it ran without an error.
+def run(fl, env: dict, code: str, purpose: str = "", source: str = "exec", progress=None,
+        project: str = "") -> tuple[str, bool]:
+    """Run one script against FL. Returns the text for the model and whether it ran without an error. A script with
+    certain errors, or for another project than the open one (project, or its "# project:" line), does not start.
     progress(done, total, name) follows the script's top-level steps (FLLink Tap's "Step 2 of 14")."""
     import numpy as np
     from . import audio, guide, tap
-    tap.new_job()                                   # mouse and keyboard: the user allows them again for this job
     if "fl" not in env:
         from .knowledge import ask
         env.update(fl=fl, measure=audio.measure, difference=audio.difference, np=np, knowledge=ask)
+    refused, hints = guide.before(code, env, project)
+    if refused:
+        return f"{_project_line(fl)}\n{refused}", False
+    tap.new_job()                                   # mouse and keyboard: the user allows them again for this job
     with fl.changes.action(source, purpose, code):
         out = guide.run_code(code, env, progress)
-    parts = [_project_line(fl), out] + [guide.describe(item) for item in guide.drain(fl)]
+    parts = [_project_line(fl), out, *([hints] if hints else []), *(guide.describe(item) for item in guide.drain(fl))]
     # run_code prints the traceback after whatever the script printed before it failed
     return "\n".join(p.rstrip("\n") for p in parts), "Traceback (most recent call last):" not in out
 
@@ -432,7 +452,7 @@ def serve(fl=None, once: bool = False, with_tap: bool = False) -> None:
                     job["step"] = {"done": done, "total": total, "name": name}
 
                 try:
-                    text, ok = run(fl, env, code, purpose, source, progress)
+                    text, ok = run(fl, env, _script(code), purpose, source, progress, head.get("project", ""))
                 except Exception as e:                      # FL gone, port lost: report, keep serving
                     text, ok = f"{type(e).__name__}: {e}", False
                 tap.on_job_end()

@@ -213,7 +213,7 @@ class EffectCommands:
         fx = self._bare("Fruity Parametric EQ 2", new, mix)
         return fx.bands(bands)                            # fllink/fx/parametric_eq2.py
 
-    def gross_beat(self, time_slot: int | None = None, volume_slot: int | None = None, preset: str | None = None,
+    def gross_beat(self, time_slot: int | str | None = None, volume_slot: int | str | None = None, preset: str | None = None,
                    mix: float | None = None, new: bool = False, **values):
         """Gross Beat: time_slot and volume_slot 1..36, preset= one of fl.presets("Gross Beat") (loads a new instance),
         time_mix and volume_mix 0..100, attack and release in ms, tension -100..100."""

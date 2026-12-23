@@ -41,15 +41,15 @@ class GrossBeat(Effect):
                 "current(), time_mix(percent), "
                 "volume_mix(percent), smoothing(attack=ms, release=ms, tension=-100..100)")
 
-    def time_slot(self, slot: int) -> GrossBeat:
+    def time_slot(self, slot: int | str) -> GrossBeat:
         """Play time slot 1..36 (scratch, stutter, half speed: what it does depends on the loaded preset)."""
         return self.slots(time=slot)
 
-    def volume_slot(self, slot: int) -> GrossBeat:
+    def volume_slot(self, slot: int | str) -> GrossBeat:
         """Play volume slot 1..36 (gates, sidechain shapes: what it does depends on the loaded preset)."""
         return self.slots(volume=slot)
 
-    def slots(self, time: int | None = None, volume: int | None = None, timeout: float | None = None) -> GrossBeat:
+    def slots(self, time: int | str | None = None, volume: int | str | None = None, timeout: float | None = None) -> GrossBeat:
         """Choose the time slot, the volume slot or both. .report says what Gross Beat now shows, or that the user
         clicked the slot because its display does not prove the number."""
         wanted = {k: n for k, n in (("time", time), ("volume", volume)) if n is not None}
@@ -156,7 +156,7 @@ class GrossBeat(Effect):
             self.report[f"{kind}_slot"] = f"{n} (chosen by the user, not readable by script)"
 
 
-def command(track, time_slot: int | None = None, volume_slot: int | None = None, preset: str | None = None,
+def command(track, time_slot: int | str | None = None, volume_slot: int | str | None = None, preset: str | None = None,
             mix: float | None = None, new: bool = False, **values) -> GrossBeat:
     """t.gross_beat(...): see effects.EffectCommands.gross_beat."""
     unknown = set(values) - set(GrossBeat.spec.controls)

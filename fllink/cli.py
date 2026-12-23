@@ -168,6 +168,7 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("restore", help="load a snapshot"); s.add_argument("name", nargs="?", default="start")
     s = sub.add_parser("exec", help="run a whole Python script against FL in one go (stdin or file), print results")
     s.add_argument("file", nargs="?", default="-"); s.add_argument("-m", "--purpose", default="", help="for the change log")
+    s.add_argument("--project", default="", help="the project the script is for, e.g. Song.flp; else its '# project:' line")
     s = sub.add_parser("connect", help="start the connector after FL: runs scripts sent by sandboxed apps (ChatGPT, Codex); keep it open")
     s.add_argument("--with-tap", action="store_true", help="end when no FLLink Tap runs any more (how FLLink Tap starts it)")
     s = sub.add_parser("docs", help="print the API guide for models; --write DIR puts it into DIR/AGENTS.md")
@@ -305,8 +306,11 @@ def _command(fl: FL, a) -> None:
         bars = "full" if a.bars == "full" else tuple(float(x) for x in a.bars.split("-"))
         print(json.dumps(fl.compare_reference(a.song, bars, _at(a.at), hear=False), indent=1, ensure_ascii=False))
     elif a.cmd == "run":
-        exec(compile(Path(a.file).read_text(encoding="utf-8"), a.file, "exec"),
-             {"fl": fl, "measure": audio.measure, "difference": audio.difference})
+        from . import check
+        code, env = Path(a.file).read_text(encoding="utf-8"), {"fl": fl, "measure": audio.measure, "difference": audio.difference}
+        if refused := check.refusal(code, check.find(code, env)):
+            raise SystemExit(refused)
+        exec(compile(code, a.file, "exec"), env)
     elif a.cmd == "restore":
         print(fl.restore(a.name))
 
@@ -319,14 +323,14 @@ def _exec(a) -> None:
     code = code.lstrip("\ufeff")
     source = os.environ.get("FLLINK_SOURCE", "exec")
     if connector.running() or connector.needed():
-        text, ok = connector.submit(code, a.purpose, source)
+        text, ok = connector.submit(code, a.purpose, source, project=a.project)
     else:
         try:
             fl = FL()
         except PermissionError as e:                 # a sandbox that hides itself (Windows): FL's folder is off limits
             print(f"{e}\n{connector.NOT_RUNNING}")
             raise SystemExit(2) from None
-        text, ok = connector.run(fl, {}, code, a.purpose, source)
+        text, ok = connector.run(fl, {}, code, a.purpose, source, project=a.project)
     print(text)
     if not ok:
         raise SystemExit(1)                          # the calling agent sees the failure in the exit code

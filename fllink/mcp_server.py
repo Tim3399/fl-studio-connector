@@ -15,7 +15,7 @@ import numpy as np
 from mcp.server.mcpserver import Audio, MCPServer
 
 from . import audio
-from .guide import INSTRUCTIONS, describe, drain, run_code
+from .guide import INSTRUCTIONS, before, describe, drain, run_code
 from .effects import reference
 from .knowledge import TOPICS, ask, search
 
@@ -29,6 +29,9 @@ Use run_python for session work. Put many steps into one call (a plan of 10-20 l
 keeps `fl` and your variables between calls, and FLLink Tap shows the user "Step 2 of 14". one_call runs exactly one
 FLLink call: avoid it; from two steps on use run_python. Mouse and keyboard need the user's click in FLLink Tap once
 per call, so keep key-driven steps in one call.
+
+Name the project: every answer starts with [FL project: <file> ...]. Pass that file name as `project` with every
+call that changes something; calls that only read need none. If FL has another project open, nothing runs.
 
 Recordings: fl.listen and fl.multitrack record inside FL with the FLLink Tap plug-in and come back as
 measurements (LUFS, true peak, bands, stereo, FL's meters per track) plus the paths of a WAV file and an MP3 copy.
@@ -49,17 +52,21 @@ def _session() -> dict:
 
 @server.tool(description="Run Python in the FL Studio session. `fl` is connected to the open project; variables persist "
                          "between calls. Returns printed output and the value of the last expression. Recordings made "
-                         "with fl.listen, fl.multitrack or fl.ab follow with their measurements. See fllink://docs/api.")
-def run_python(purpose: str, code: str) -> list:
-    """purpose: one short sentence for the user. code: Python to run."""
-    return _run(purpose, code, "mcp")
+                         "with fl.listen, fl.multitrack or fl.ab follow with their measurements. The whole code is checked before "
+                         "its first step: with an error, or if FL has another project open than `project`, nothing "
+                         "runs and the answer says why. See fllink://docs/api.")
+def run_python(purpose: str, code: str, project: str = "") -> list:
+    """purpose: one short sentence for the user. code: Python to run. project: the file name of the FL project the code
+    is for, such as "Song.flp", from the first line of any answer; needed as soon as the code changes something."""
+    return _run(purpose, code, "mcp", project)
 
 
 @server.tool(description="Avoid this tool. It runs exactly ONE FLLink call, such as fl.track('Bass').volume(db=-3) "
                          "or fl.scan(), and refuses anything longer. From two steps on, send them together as code with "
                          "run_python (or `fllink exec`): one plan, one call, and the user sees its progress.")
-def one_call(purpose: str, call: str) -> list:
-    """purpose: one short sentence for the user. call: one Python expression that calls FLLink."""
+def one_call(purpose: str, call: str, project: str = "") -> list:
+    """purpose: one short sentence for the user. call: one Python expression that calls FLLink. project: the file name
+    of the FL project it is for, needed if the call changes something."""
     import ast
     try:
         tree = ast.parse(call.strip(), mode="eval")
@@ -68,7 +75,7 @@ def one_call(purpose: str, call: str) -> list:
     if not isinstance(tree.body, ast.Call) or not _one_chain(tree.body):
         return ["one_call takes one FLLink call (a chain on one object such as fl.track('Bass').limiter().ceiling(-1) "
                 "counts as one). For two or more steps use run_python: one script, many steps."]
-    return _run(purpose, call.strip(), "mcp-one")
+    return _run(purpose, call.strip(), "mcp-one", project)
 
 
 def _one_chain(node) -> bool:
@@ -92,13 +99,17 @@ def guide_text() -> str:
     return INSTRUCTIONS
 
 
-def _run(purpose: str, code: str, source: str) -> list:
+def _run(purpose: str, code: str, source: str, project: str = "") -> list:
     try:
         env = _session()
     except Exception as e:                                  # FL closed, port missing, script not installed
         return [f"FLLink is not connected: {e}"]
     fl = env["fl"]
     from . import tap
+    from .connector import _project_line
+    refused, hints = before(code, env, project)
+    if refused:
+        return [_project_line(fl), refused]
     tap.new_job()                                  # mouse and keyboard: the user allows them again for this call
     started = round(time.time(), 1)
 
@@ -111,8 +122,9 @@ def _run(purpose: str, code: str, source: str) -> list:
             out: list = [run_code(code, env, progress)]
     finally:
         tap.status(step=None)
-    from .connector import _project_line
     out.insert(0, _project_line(fl))
+    if hints:
+        out.append(hints)
     for item in drain(fl):
         out.append(describe(item))
         if not isinstance(item, str) and os.environ.get("FLLINK_MCP_AUDIO") == "1":

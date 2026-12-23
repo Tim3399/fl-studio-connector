@@ -670,7 +670,7 @@ def test_exec_runs_a_whole_script(fake, monkeypatch, capsys):
     monkeypatch.setattr(cli, "FL", lambda: fake.fl)
     monkeypatch.setattr("sys.stdin", _io.StringIO("v = fl.track('Vocals')\nv.volume(change=-1)\nv.rename('Lead')\n"
                                                     "fl.listen((1, 2), hear=True)\n[r['name'] for r in fl.scan()]"))
-    cli.main(["exec"])
+    cli.main(["exec", "--project", "titel-Mein_Song"])           # never saved: FL's project title stands for the name
     out = capsys.readouterr().out
     assert '"Lead"' in out and "Recording:" in out and "lufs" in out
     e = fake.fl.changes.entries()[-1]
@@ -702,7 +702,7 @@ def test_sandbox_goes_through_the_connector(fake, serving, monkeypatch, capsys):
     for _ in range(200):
         if connector.running(): break
         __import__("time").sleep(0.01)
-    monkeypatch.setattr("sys.stdin", _io.StringIO("x = fl.track('Vocals')\nx.rename('Lead')\nfl.listen((1, 2), hear=True)"))
+    monkeypatch.setattr("sys.stdin", _io.StringIO("# project: titel-Mein_Song\nx = fl.track('Vocals')\nx.rename('Lead')\nfl.listen((1, 2), hear=True)"))
     cli.main(["exec", "-m", "first"])
     monkeypatch.setattr("sys.stdin", _io.StringIO("x.name"))                 # the session keeps variables
     cli.main(["exec"])
@@ -777,7 +777,7 @@ def test_workspace_mailbox_when_temp_moves(fake, serving, monkeypatch, capsys, t
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "temp-b"))        # the next command's temp folder
     monkeypatch.chdir(ws)
     script = ws / "step.py"
-    script.write_text("\ufeff# purpose: from the workspace\nfl.track('Vocals').rename('Lead')", encoding="utf-8")
+    script.write_text("\ufeff# purpose: from the workspace\n# project: titel-Mein_Song\nfl.track('Vocals').rename('Lead')", encoding="utf-8")
     cli.main(["exec", str(script)])
     assert fake.fl.changes.entries()[-1]["what"] == "from the workspace"
 

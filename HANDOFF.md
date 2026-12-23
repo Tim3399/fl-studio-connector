@@ -104,6 +104,7 @@ tap.py ◄── ~/FLLink/tap/take*.f32 ◄── FLLink Tap (VST3 in FL's mixer
 | `fllink/plugindb.py`, `paths.py` | Plug-in database (user's and FL's built-in), presets, FL folders |
 | `fllink/guide.py` | The model's guide (`INSTRUCTIONS`), `run_code` for whole scripts, reporting recordings |
 | `fllink/wake.py` | MIDI wake-up; sandbox detection (`CODEX_SANDBOX`, macOS only; Windows does not set it) |
+| `fllink/check.py`, `project.py` | Before the first step: the script's syntax, names, commands, arguments and types; the project it is for against the open one |
 | `fllink/connector.py` | `fllink connect`: mailbox protocol, shims `exec.sh` / `exec.ps1` / `exec.cmd`, one session for all scripts; heartbeat `~/FLLink/tap/connector.json` and launcher `~/FLLink/connect.command` / `connect.cmd` for FLLink Tap's start button |
 | `fllink/mcp_server.py` | MCP server: `run_python`, `one_call`, `help`, `check_start`, resources, prompt |
 | `fllink/cli.py` | `install`, `install-plugin`, `check`, `doctor`, `learn`, `scan`, `listen`, `multitrack`, `notes`, `run`, `exec`, `connect`, `docs`, `log`, `restore`, `mcp` |
@@ -162,6 +163,14 @@ plug-in keeps in the project, used to name the change log).
     without a time selection, act on ALL clips: `sections._edit` checks both before each key.
 17. **Numbers move.** A new channel or a cloned pattern may land in the middle of the list, so compare the whole list
     before and after (`sections.inserted`, `Pattern._clone`, `FL._same_channels`) instead of taking the last one.
+
+18. **A script is read before it runs, and only certain errors stop it.** `check.py` takes commands, arguments and types
+    from the classes and annotations themselves, so keep annotations true: a parameter that also takes text is
+    `int | str`. What it cannot follow counts as fine; what is only doubtful is a hint. If the check itself fails, the
+    script runs.
+19. **A script that changes something names its project** (`project.py`). A missing name is an error, not a hint: a hint
+    comes when the wrong project is already changed. A new command counts as changing until it is listed in `READS`.
+    FLLink Tap's id does not tell `Song.flp` from `Song_fllink.flp` ("Save as" copies it), so the file name decides.
 
 ## 6. What to know about FL and the API
 

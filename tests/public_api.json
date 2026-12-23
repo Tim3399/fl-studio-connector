@@ -20,6 +20,7 @@
    "track"
   ],
   "exec": [
+   "--project",
    "--purpose",
    "-m",
    "file"
@@ -531,6 +532,32 @@
   "fllink.changelog.is_change": [
    "name"
   ],
+  "fllink.check": null,
+  "fllink.check.Finding": null,
+  "fllink.check.Method": null,
+  "fllink.check.Module": null,
+  "fllink.check.Obj": null,
+  "fllink.check.Obj.name": null,
+  "fllink.check.find": [
+   "code",
+   "env"
+  ],
+  "fllink.check.hints": [
+   "code",
+   "found"
+  ],
+  "fllink.check.read": [
+   "code",
+   "env"
+  ],
+  "fllink.check.refusal": [
+   "code",
+   "found"
+  ],
+  "fllink.check.report": [
+   "code",
+   "found"
+  ],
   "fllink.cli": null,
   "fllink.cli.doctor": [
    "fl"
@@ -558,7 +585,8 @@
    "code",
    "purpose=",
    "source=",
-   "progress="
+   "progress=",
+   "project="
   ],
   "fllink.connector.running": [],
   "fllink.connector.serve": [
@@ -573,7 +601,8 @@
    "code",
    "purpose=",
    "source=",
-   "timeout="
+   "timeout=",
+   "project="
   ],
   "fllink.connector.temp_mailbox": [],
   "fllink.connector.workspaces": [],
@@ -1277,6 +1306,11 @@
    "name"
   ],
   "fllink.guide": null,
+  "fllink.guide.before": [
+   "code",
+   "env",
+   "project="
+  ],
   "fllink.guide.describe": [
    "item"
   ],
@@ -1327,13 +1361,15 @@
   "fllink.mcp_server.mixer": [],
   "fllink.mcp_server.one_call": [
    "purpose",
-   "call"
+   "call",
+   "project="
   ],
   "fllink.mcp_server.plugins": [],
   "fllink.mcp_server.project_log": [],
   "fllink.mcp_server.run_python": [
    "purpose",
-   "code"
+   "code",
+   "project="
   ],
   "fllink.mcp_server.search_knowledge": [
    "query="
@@ -1546,6 +1582,30 @@
    "midi_file",
    "search=",
    "limit="
+  ],
+  "fllink.project": null,
+  "fllink.project.changes": [
+   "name",
+   "call"
+  ],
+  "fllink.project.declared": [
+   "code"
+  ],
+  "fllink.project.mismatch": [
+   "wanted",
+   "name",
+   "pid"
+  ],
+  "fllink.project.open_name": [
+   "fl"
+  ],
+  "fllink.project.raw_changes": [
+   "call"
+  ],
+  "fllink.project.refusal": [
+   "fl",
+   "wanted",
+   "changing"
   ],
   "fllink.score": null,
   "fllink.score.Notes": null,
@@ -2072,6 +2132,9 @@
   "fllink.sections.backup": [
    "fl"
   ],
+  "fllink.sections.clean_edges": [
+   "clips"
+  ],
   "fllink.sections.copy": [
    "fl",
    "bars",
@@ -2453,6 +2516,13 @@
    "info=",
    "slots="
   ],
+  "fllink.tap.focus_for_keys": [
+   "fl",
+   "window",
+   "check=",
+   "what=",
+   "strict="
+  ],
   "fllink.tap.folder": [],
   "fllink.tap.install": [
    "bundle="
@@ -2483,6 +2553,7 @@
   "fllink.tap.status": [
    "**fields"
   ],
+  "fllink.tap.took_keys": [],
   "fllink.tap.vst3_dir": [],
   "fllink.wake": null,
   "fllink.wake.open_port": [],

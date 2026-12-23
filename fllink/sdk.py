@@ -693,7 +693,7 @@ class FL(ProjectCommands, SkillCommands):
         from .export import offline as off
         return off.collect(self, timeout)
 
-    def multitrack(self, bars: tuple[float, float], tracks: list[str | int] | None = None, hear: bool | list[str] = True,
+    def multitrack(self, bars: tuple[float, float] | str, tracks: list[str | int] | None = None, hear: bool | list[str] = True,
                    folder: str | Path | None = None, max_minutes: float = 10,
                    notes: bool | str | Path = True, one_pass: bool = False, preroll: float = 0,
                    tail: float = 0) -> Multitrack:
@@ -870,11 +870,8 @@ class FL(ProjectCommands, SkillCommands):
     def project_header(self) -> str:
         """One line naming the project FL has open: file, FLLink Tap's project id, unsaved changes. Every exec and
         run_python answer starts with it, so the model always knows which project it worked on."""
-        try:
-            file, unsaved = self._project_file()
-            name = file.name
-        except Exception:
-            name, unsaved = None, bool(self.info().get("unsaved"))
+        from .project import open_name
+        name, unsaved = open_name(self), bool(self.info().get("unsaved"))
         pid = self.changes.project_id()
         parts = [name or "file unknown (not saved yet, or not found)", f"id {pid}"]
         if unsaved:

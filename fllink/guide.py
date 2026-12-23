@@ -12,7 +12,7 @@ import io
 import json
 import traceback
 
-from . import audio
+from . import audio, check
 from .effects import reference
 
 INSTRUCTIONS = """FLLink: Python control of the FL Studio project that is open on this computer. No API key, no account.
@@ -23,7 +23,15 @@ plan the whole task (scan, change, check, listen) and send it as one script of m
 so write a short comment above each step ("# Cut 250 Hz on the vocals"). Mouse and keyboard: before FLLink presses
 its first key in a job, the user allows it once in FLLink Tap; the next job asks again. Without that click the job
 gets an FLError and no key was pressed, so put all key-driven steps (new channels, notes, playlist edits, mixer
-sorting) into the same job. This text again: `fllink docs`, or the MCP tool help.
+sorting) into the same job.
+Name the project: a script that changes something starts with the line "# project: Song.flp", the file name from the
+"[FL project: ...]" line of any answer (MCP: project="Song.flp"; also fllink exec --project). If FL has another project
+open, nothing runs and the answer names both. Song.flp and Song_fllink.flp are two projects. A project that was never
+saved: its id from that line, or "unsaved". Scripts that only read (fl.scan(), fl.listen(...)) need no name.
+FLLink reads the whole script before its first step: syntax, unknown names, FLLink commands, arguments and types. An
+answer that starts with "NOTHING RAN" lists each error with its line and the right call, and the project is unchanged:
+correct the script and send all of it again. "Hints" at the end of an answer are doubts about a script that did run.
+This text again: `fllink docs`, or the MCP tool help.
 The user starts `fllink connect` after FL Studio;
 it runs your scripts and keeps your variables between them. Send a script from the shell, in the folder that holds
 this AGENTS.md (its .fllink folder is your mailbox; your sandbox may always write there):
@@ -297,6 +305,17 @@ def _step_name(lines: list[str], node) -> str:
     text = above.lstrip("#").strip() if above.startswith("#") and not above.startswith("# purpose:") else \
         lines[node.lineno - 1].strip()
     return text if len(text) <= 70 else text[:69] + "\u2026"
+
+
+def before(code: str, env: dict, project: str = "") -> tuple[str, str]:
+    """The check before the first step: (why the script must not run, hints for one that may). Reads only. project:
+    the project the script is for, if the caller names it; else the script's "# project:" line counts."""
+    from . import project as projects
+    found, reader = check.read(code, env)
+    refused = check.refusal(code, found)
+    if not refused:
+        refused = projects.refusal(env.get("fl"), project or projects.declared(code), reader.changes if reader else [])
+    return refused, check.hints(code, found)
 
 
 def run_code(code: str, env: dict, progress=None) -> str:

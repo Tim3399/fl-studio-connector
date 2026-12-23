@@ -168,6 +168,7 @@ fllink notes 17-25 --file song.flp   notes of a range, from the file, without FL
 fllink learn                         load every effect once and check it (empty project only!); --yes without a terminal
 fllink connect                       start after FL and leave open: runs the scripts models send
 fllink exec script.py                a whole script, `fl` is ready; prints output, recordings and measurements
+fllink exec --project Song.flp x.py  only if this project is open in FL (or a line "# project: Song.flp" in the script)
 fllink exec -m "purpose" <<'PY'      the same from stdin, the way a model sends it
 fllink export --bars 17-25           an MP3 for a model in ~/FLLink/exports (or name a file)
 fllink log                           what FLLink changed in the open project
@@ -684,6 +685,17 @@ log follows the project across renames and machines. Without a tap the id is the
   click the job runs through; the next job (the next `fllink exec` script or MCP call) asks again. Without a click
   within 3 minutes FLLink presses no key and the job gets an error saying so.
 
+- **Checked before the first step.** FLLink reads the whole script before it runs any of it. With a syntax error, an
+  unknown name or module, a command FLLink does not have, a wrong argument or a clearly wrong type, nothing runs: the
+  answer starts with `NOTHING RAN` and lists each error with its line and the right call. Only what is certain to fail
+  stops a script; doubts come as hints with the answer. Names inside a project (tracks, plug-in parameters) are only
+  known while the script runs.
+- **The right project.** A script that changes something names its project in the first lines, `# project: Song.flp`
+  (`fllink exec --project Song.flp`, MCP: `project="Song.flp"`). If FL has another project open, or the name is missing,
+  nothing runs and the answer names the open one. `Song.flp` and `Song_fllink.flp` count as two projects. Scripts that
+  only read need no name. A project without a known file name (never saved, or on macOS, where FL does not show it)
+  is named by the id in the `[FL project: ...]` line, or `unsaved` if it has none.
+
 ## MCP (optional)
 
 Use MCP only for apps that cannot run shell commands. `fllink exec` is simpler and cleaner: no server process, no client
@@ -692,7 +704,7 @@ configuration, and the same runner. `fllink mcp` starts an MCP server over stdio
 
 - Tool `help`: the full guide for models (the same text as `fllink docs` and `fllink://docs/api`). The server's
   instructions tell the model to call it first.
-- Tool `one_call(purpose, call)`: exactly ONE FLLink call, such as `fl.track("Bass").volume(db=-3)` (a chain on one
+- Tool `one_call(purpose, call, project)`: exactly ONE FLLink call, such as `fl.track("Bass").volume(db=-3)` (a chain on one
   object counts as one); anything longer is refused. Its description tells the model to avoid it: from two steps
   on, the steps go together as code into `run_python` or `fllink exec`.
 
