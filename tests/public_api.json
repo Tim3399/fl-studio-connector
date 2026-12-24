@@ -2528,6 +2528,7 @@
    "what"
   ],
   "fllink.tap.confirmed": [],
+  "fllink.tap.core_dir": [],
   "fllink.tap.ensure": [
    "fl",
    "track=",
@@ -2543,7 +2544,14 @@
   ],
   "fllink.tap.folder": [],
   "fllink.tap.install": [
-   "bundle="
+   "bundle=",
+   "loader="
+  ],
+  "fllink.tap.install_core": [
+   "bundle"
+  ],
+  "fllink.tap.loader_version": [
+   "target"
   ],
   "fllink.tap.new_job": [],
   "fllink.tap.on_batch_end": [
@@ -2572,6 +2580,7 @@
    "**fields"
   ],
   "fllink.tap.took_keys": [],
+  "fllink.tap.update_core": [],
   "fllink.tap.vst3_dir": [],
   "fllink.wake": null,
   "fllink.wake.open_port": [],

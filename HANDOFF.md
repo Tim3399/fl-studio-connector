@@ -246,7 +246,13 @@ Codex / ChatGPT desktop (checked 19 Dec 2026, codex-cli 0.146.0 on macOS):
   `exec` and the MCP server (`run_python`, `check_start`, resources) ran live.
 - **FL scans VST3 only in `C:\Program Files\Common Files\VST3`.** Folders added under Plugin search paths are scanned
   as VST2 only (see `Support\Logs\PluginManager*.log`), so the per-user VST3 folder is never found. `install-plugin`
-  now installs to the system folder and asks for admin rights through UAC when needed.
+  now installs to the system folder and asks for admin rights through UAC when needed. Since 0.7.0 only a loader
+  goes there, once (`plugin/loader/tap_loader.cpp`, version in `fllink-loader.txt` = `tap.LOADER_VERSION`). It loads
+  the first build in `~/FLLink/tap/core/order.txt` that loads and hands FL that build's factory, so the plug-in IDs
+  and existing projects stay. Every build has its own folder (a loaded DLL is locked); `tap.install_core` keeps
+  three plus any FL has loaded (`loaded-<pid>.txt`). The connector installs a newer local build at its start
+  (`tap.update_core`), without admin rights (Tim, 24 Dec 2026: "das ist ne super beschissene lösung" about the UAC
+  prompt per update). Not tried in a real FL yet.
 - `ui.getProgTitle` returns "FL Studio 2026" here too, but FL's main window title names the project
   ("Song.flp - FL Studio 2026"). `notes` reads it, and also looks up the file in FL's recent-files list
   (`Settings\Browser\Recent files.scr`), so projects outside `FL Studio\Projects` are found.

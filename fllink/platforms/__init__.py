@@ -20,6 +20,8 @@ macos.py and windows.py offer the same names (tests/test_platforms.py checks tha
   KEYSTROKE_HINT                what the user must allow so that the two above work, "" if nothing
   vst3_dir()                    where FL finds VST3 plug-ins
   copy_as_admin(source, target) copy a bundle with admin rights; False if this system has no such way
+  TAP_LOADER                    True where FL's VST3 folder needs admin rights: there FLLink installs a small
+                                loader once and FLLink Tap itself in the user's folder (tap.install)
   ninja_finds_compiler()        whether a Ninja build started from this process can find the C++ compiler
   write_launcher(folder, python)        write the file that starts `fllink connect` in its own window; its path
 

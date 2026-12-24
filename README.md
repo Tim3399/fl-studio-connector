@@ -53,7 +53,10 @@ Requirements: Python 3.11 or newer, FL Studio 2025 or newer (2026 recommended).
 4. `fllink install-plugin` installs the recording plug-in **FLLink Tap** (VST3) into the VST3 folder (on macOS the
    user's folder, without admin rights). `--rebuild` builds it from `plugin/` (CMake, a C++ compiler; fetches the VST 3 SDK 3.8.1, MIT).
    - Windows: FL 2026 scans VST3 plug-ins only in `C:\Program Files\Common Files\VST3`; folders added under Plugin
-     search paths are scanned as VST2 only. The plug-in therefore goes there, and Windows asks once for admin rights.
+     search paths are scanned as VST2 only. So a small loader goes there once (Windows asks once for admin rights),
+     and FLLink Tap itself goes into `%USERPROFILE%\FLLink\tap\core`, where the loader finds it. Updates need no admin
+     rights: the connector installs a newer build at its start, and FL uses it from its next start. If a build does
+     not load, the loader takes the one before it.
 5. Restart FL.
    - Start `fllink connect` once, so the port exists, then in Options > MIDI settings: select the input `FLLink`,
      controller type `FLLink`, Enable. FL remembers this by the port's name. Later FLLink Tap starts the connector

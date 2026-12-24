@@ -377,6 +377,13 @@ def serve(fl=None, once: bool = False, with_tap: bool = False) -> None:
     for b in served:
         write_shims(b)
     launcher()
+    try:                                                      # Tim: a new FLLink Tap is part of the start, no admin
+        from . import tap as _tap
+        got = _tap.update_core()
+        if got:
+            print(f"FLLink connector: installed FLLink Tap {got['name']}; FL uses it from its next start.", flush=True)
+    except Exception as e:                                    # never block the start for it
+        print(f"FLLink connector: could not update FLLink Tap: {e}", flush=True)
     env: dict = {}
     try:                                                      # the MIDI port first: FL needs it to hear FLLink
         port = fl.bridge.ensure_port()

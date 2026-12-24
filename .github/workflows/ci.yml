@@ -264,6 +264,12 @@ jobs:
           pkg="FLLink-$VERSION-$LABEL"
           mkdir -p "out/$pkg"
           cp -R "$BUNDLE" "out/$pkg/FLLinkTap.vst3"
+          if [ "$RUNNER_OS" = Windows ]; then          # the loader for the system VST3 folder (installed once)
+            loader=$(python -c "from fllink import tap; print(tap._built(loader=True))" | tail -n 1)
+            loader=$(cygpath -u "$loader")
+            test -f "$loader/Contents/Resources/fllink-loader.txt"
+            mkdir -p "out/$pkg/loader" && cp -R "$loader" "out/$pkg/loader/FLLinkTap.vst3"
+          fi
           cp "dist/fllink-$VERSION-py3-none-any.whl" docs/INSTALL.md LICENSE NOTICE "out/$pkg/"
           echo "PKG=$pkg" >> "$GITHUB_ENV"
       - name: Install from the package into a clean environment

@@ -104,6 +104,9 @@ end tell'''
     return done.stdout.strip() == "ok"
 
 
+TAP_LOADER = False  # ~/Library/Audio/Plug-Ins/VST3 is the user's own: the tap goes there directly
+
+
 def vst3_dir() -> Path:
     return Path.home() / "Library" / "Audio" / "Plug-Ins" / "VST3"
 

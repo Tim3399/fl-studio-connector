@@ -53,3 +53,24 @@ endif()
 target_compile_definitions(FLLinkTap PRIVATE FLLINK_VERSION_STR="${PROJECT_VERSION}" FLLINK_BUILD_STR="${FLLINK_BUILD}")
 target_link_libraries(FLLinkTap PRIVATE sdk vstgui_support)
 smtg_target_set_bundle(FLLinkTap BUNDLE_IDENTIFIER org.fllink.tap COMPANY_NAME "FLLink")
+
+# Windows: the small loader that goes into the system VST3 folder once (admin) and loads the real FLLink Tap from
+# the user's folder, so an update needs no admin rights (plugin/loader/tap_loader.cpp). Its own bundle, same name.
+if(WIN32)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "ARM64|arm64|aarch64")
+        set(FLLINK_LOADER_ARCH "arm64-win")
+    else()
+        set(FLLINK_LOADER_ARCH "x86_64-win")
+    endif()
+    set(FLLINK_LOADER_BUNDLE "${PROJECT_BINARY_DIR}/loader/FLLinkTap.vst3")
+    add_library(FLLinkTapLoader SHARED loader/tap_loader.cpp)
+    set_target_properties(FLLinkTapLoader PROPERTIES
+        OUTPUT_NAME "FLLinkTap" SUFFIX ".vst3" PREFIX ""
+        RUNTIME_OUTPUT_DIRECTORY "${FLLINK_LOADER_BUNDLE}/Contents/${FLLINK_LOADER_ARCH}"
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${FLLINK_LOADER_BUNDLE}/Contents/${FLLINK_LOADER_ARCH}"
+        RUNTIME_OUTPUT_DIRECTORY_DEBUG "${FLLINK_LOADER_BUNDLE}/Contents/${FLLINK_LOADER_ARCH}"
+        MSVC_RUNTIME_LIBRARY "MultiThreaded")          # no VC++ runtime needed next to it
+    # Python reads this to tell the loader from a full FLLink Tap in the system folder. Raise it only when the
+    # loader itself changes (then the admin prompt comes once more).
+    file(WRITE "${FLLINK_LOADER_BUNDLE}/Contents/Resources/fllink-loader.txt" "1\n")
+endif()

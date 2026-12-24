@@ -381,15 +381,59 @@ def build() -> Path:
     gen = ["-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}"] if ninja else []
     subprocess.run([cmake, "-S", str(ROOT / "plugin"), "-B", str(out), *gen, "-DCMAKE_BUILD_TYPE=Release"], check=True)
     subprocess.run([cmake, "--build", str(out), "--config", "Release", "--target", "FLLinkTap"], check=True)
-    found = list(out.rglob("FLLinkTap.vst3"))
-    if not found:
+    if platform.TAP_LOADER:                         # Windows: the loader for the system VST3 folder, too
+        subprocess.run([cmake, "--build", str(out), "--config", "Release", "--target", "FLLinkTapLoader"], check=True)
+    found = _built()
+    if found is None:
         raise RuntimeError("Build finished, but FLLinkTap.vst3 was not found.")
-    return found[0]
+    return found
 
 
-def install(bundle: Path | None = None) -> Path:
-    bundle = bundle or next(iter((ROOT / "build" / "plugin").rglob("FLLinkTap.vst3")), None) or build()
+LOADER_VERSION = "1"            # plugin/CMakeLists.txt writes it into the loader bundle; raise both together
+KEEP_BUILDS = 3                 # FLLink Tap builds kept in ~/FLLink/tap/core: the new one and two to fall back to
+
+
+def _built(loader: bool = False) -> Path | None:
+    """The FLLinkTap.vst3 bundle (a folder) in build/plugin: FLLink Tap, or with loader=True the Windows loader."""
+    out = ROOT / "build" / "plugin"
+    if not out.is_dir():
+        return None
+    for p in out.rglob("FLLinkTap.vst3"):
+        if p.is_dir() and ("loader" in p.relative_to(out).parts[:-1]) == loader:
+            return p
+    return None
+
+
+def install(bundle: Path | None = None, loader: Path | None = None) -> Path:
+    """Install FLLink Tap. Where FL's VST3 folder is the user's own (macOS) the bundle goes there. On Windows FL
+    finds VST3 only in the system folder, which needs admin rights (Tim: no admin prompt per update). There a small
+    loader goes into the system folder ONCE (one admin prompt, again only if the loader itself changes), and FLLink
+    Tap itself into ~/FLLink/tap/core/<build>, which the loader loads when FL starts (plugin/loader/tap_loader.cpp).
+    Returns the folder FL reads the plug-in from."""
+    bundle = bundle or _built() or build()
+    if not platform.TAP_LOADER or os.environ.get("FLLINK_VST3_DIR"):
+        return _copy_bundle(Path(bundle), vst3_dir() / "FLLinkTap.vst3")
+    install_core(Path(bundle))
     target = vst3_dir() / "FLLinkTap.vst3"
+    if loader_version(target) != LOADER_VERSION:
+        packaged = Path(bundle).parent / "loader" / "FLLinkTap.vst3"     # the release zip: loader/FLLinkTap.vst3
+        loader = loader or (packaged if packaged.is_dir() else None) or _built(loader=True) or packaged
+        if not (Path(loader) / "Contents").is_dir():
+            raise RuntimeError(f"The FLLink Tap loader is missing at {loader}: rebuild with `fllink install-plugin "
+                               "--rebuild` (it is built together with FLLink Tap on Windows).")
+        _copy_bundle(Path(loader), target)                     # the only step with an admin prompt, once
+    return target
+
+
+def loader_version(target: Path) -> str:
+    """The loader version in the system folder, "" if a full FLLink Tap (before 0.7.0) or nothing is there."""
+    try:
+        return (target / "Contents" / "Resources" / "fllink-loader.txt").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _copy_bundle(bundle: Path, target: Path) -> Path:
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         if target.exists():
@@ -399,6 +443,87 @@ def install(bundle: Path | None = None) -> Path:
         if not platform.copy_as_admin(Path(bundle), target):       # Windows: the system VST3 folder, UAC prompt
             raise
     return target
+
+
+def core_dir() -> Path:
+    return folder() / "core"
+
+
+def _fingerprint(bundle: Path) -> str:
+    """The build's name in core/: the version and a hash of the binary, letters and digits only (the loader
+    refuses anything that could leave the folder)."""
+    import hashlib
+    from . import __version__
+    h = hashlib.sha256()
+    for f in sorted(p for p in bundle.rglob("*") if p.is_file()):
+        h.update(f.relative_to(bundle).as_posix().encode())
+        h.update(f.read_bytes())
+    return f"v{__version__.replace('.', '_')}-{h.hexdigest()[:12]}"
+
+
+def install_core(bundle: Path) -> dict:
+    """Put a FLLink Tap build into ~/FLLink/tap/core/<name> and first in order.txt; no admin rights. A build FL
+    has loaded is never overwritten (Windows locks it): every build gets its own folder. The loader takes the
+    first build in order.txt that loads, so a broken one falls back to the one before. Old builds beyond
+    KEEP_BUILDS are removed unless FL has one loaded. {"name", "new", "order"}."""
+    core = core_dir()
+    name = _fingerprint(bundle)
+    dest = core / name / "FLLinkTap.vst3"
+    new = not dest.is_dir()
+    if new:
+        tmp = core / f"{name}-incoming"
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.copytree(bundle, tmp / "FLLinkTap.vst3", symlinks=True)
+        os.replace(tmp, core / name)                              # whole or not at all
+    order = [name] + [n for n in _order(core) if n != name]
+    keep, drop = order[:KEEP_BUILDS], order[KEEP_BUILDS:]
+    loaded = _loaded(core)
+    for n in drop:
+        if n in loaded:
+            keep.append(n)
+        else:
+            shutil.rmtree(core / n, ignore_errors=True)
+    tmp = core / "order.txt.tmp"
+    tmp.write_text("".join(f"{n}\r\n" for n in keep), encoding="ascii")
+    os.replace(tmp, core / "order.txt")
+    return {"name": name, "new": new, "order": keep}
+
+
+def _order(core: Path) -> list[str]:
+    try:
+        return [n.strip() for n in (core / "order.txt").read_text(encoding="ascii").splitlines() if n.strip()]
+    except (OSError, UnicodeError):
+        return []
+
+
+def _loaded(core: Path, days: float = 7) -> set[str]:
+    """Builds an FL process has loaded (the loader writes loaded-<pid>.txt); notes older than `days` are dropped."""
+    names = set()
+    for note in core.glob("loaded-*.txt"):
+        try:
+            if time.time() - note.stat().st_mtime > days * 86400:
+                note.unlink()
+                continue
+            names.add(note.read_text(encoding="ascii").strip())
+        except (OSError, UnicodeError):
+            continue
+    return names
+
+
+def update_core() -> dict | None:
+    """At the start of the connector: where the loader is installed and a newer FLLink Tap was built in this
+    checkout, install it into ~/FLLink/tap/core, without admin rights; FL uses it from its next start (Tim: an update
+    is part of the start). None when there is nothing to do."""
+    if not platform.TAP_LOADER or os.environ.get("FLLINK_VST3_DIR"):
+        return None
+    if loader_version(vst3_dir() / "FLLinkTap.vst3") != LOADER_VERSION:
+        return None                                               # `fllink install-plugin` installs the loader once
+    bundle = _built()
+    if bundle is None:
+        return None
+    if _order(core_dir())[:1] == [_fingerprint(bundle)]:
+        return None
+    return install_core(bundle)
 
 
 # ---- start check ----

@@ -270,6 +270,9 @@ def _bring_to_front(user, hwnd) -> bool:
     return front()
 
 
+TAP_LOADER = True   # FL finds VST3 only in the system folder: loader there, the tap in ~/FLLink
+
+
 def vst3_dir() -> Path:
     # FL 2026 (26.1.6) scans VST3 only in the system folder; extra search paths are scanned as VST2 only, so the
     # per-user folder %LOCALAPPDATA%\Programs\Common\VST3 is never found. Writing here needs admin rights.
