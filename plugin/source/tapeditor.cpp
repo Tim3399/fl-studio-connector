@@ -618,11 +618,15 @@ public:
 		std::string jobLine;
 		CColor jobColor = Theme::label;
 		int jobShape = -1;
+		// TR: at the usual window width the step name was cut off: the step and its name come first now
+		std::string stepText;
+		if (stepTotal > 1)
+			stepText = format ("%d/%d", std::min (stepDone + 1, stepTotal), stepTotal) +
+			           (stepName.empty () ? std::string () : "  " + stepName);
 		if (connectorUp && !jobPurpose.empty ())
 		{
-			jobLine = jobPurpose + format ("  \xC2\xB7  %s", clock (t - jobStarted).c_str ());
-			if (stepTotal > 1)
-				jobLine += format ("  \xC2\xB7  step %d/%d", std::min (stepDone + 1, stepTotal), stepTotal);
+			jobLine = (stepText.empty () ? std::string () : stepText + "  \xC2\xB7  ") + clock (t - jobStarted) +
+			          "  \xC2\xB7  " + jobPurpose;
 			jobShape = 3, jobColor = Theme::blue;
 		}
 		else if (connectorUp && jobStarted > 0)
@@ -632,12 +636,15 @@ public:
 		}
 		else if (stepFromStatus)                                    // an MCP call: no connector job, only its steps
 		{
-			jobLine = (stepPurpose.empty () ? std::string ("Script") : stepPurpose) +
-			          format ("  \xC2\xB7  step %d/%d", std::min (stepDone + 1, stepTotal), stepTotal);
+			jobLine = (stepText.empty () ? std::string () : stepText + "  \xC2\xB7  ") +
+			          (stepPurpose.empty () ? std::string ("Script") : stepPurpose);
 			jobShape = 3, jobColor = Theme::blue;
 		}
-		if (jobShape == 3 && !stepName.empty () && stepTotal > 1)
-			jobLine += "  \xC2\xB7  " + stepName;
+		else if (lastEnded > 0 && lastNotStarted)
+		{
+			jobLine = (lastError.empty () ? std::string ("Not started") : lastError) + "  \xC2\xB7  " + ago (t - lastEnded);
+			jobShape = 4, jobColor = Theme::secondary;
+		}
 		else if (lastEnded > 0)
 		{
 			std::string what = lastPurpose.empty () ? std::string ("Script") : lastPurpose;
@@ -856,7 +863,9 @@ private:
 
 	bool errorShown () const
 	{
-		return !lastOk && !lastError.empty () && lastEnded > 0 && lastEnded != errorDismissed && !(connectorUp && jobStarted > 0);
+		// a job FLLink did not start is a calm line, not a red card (TR)
+		return !lastOk && !lastNotStarted && !lastError.empty () && lastEnded > 0 && lastEnded != errorDismissed &&
+		       !(connectorUp && jobStarted > 0);
 	}
 
 	// Breaks text into lines that fit `width`: at spaces, inside long words if needed, never inside a UTF-8 character.
@@ -1136,6 +1145,7 @@ private:
 		std::string last = field (beat, "last");
 		lastPurpose = field (last, "purpose");
 		lastOk = field (last, "ok") == "true";
+		lastNotStarted = field (last, "not_started") == "true";
 		std::string err = field (last, "error");
 		if (err != lastError)
 			errorScroll = 0;                                       // a new error starts at its first line
@@ -1224,6 +1234,7 @@ private:
 	std::string jobPurpose, lastPurpose;
 	double jobStarted = 0, lastSeconds = 0, lastEnded = 0;
 	bool lastOk = false;
+	bool lastNotStarted = false;               // refused before its first step: nothing changed
 	std::string lastError;                     // the failed job's whole answer, shown in the red card
 	double errorDismissed = 0;                 // lastEnded of the error the user closed
 	int errorScroll = 0;                       // first line shown
