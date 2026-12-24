@@ -498,7 +498,8 @@
   "fllink.browser.Browser.search": [
    "item",
    "hits=",
-   "deadline="
+   "deadline=",
+   "samples="
   ],
   "fllink.browser.Browser.selected": [],
   "fllink.browser.Browser.to_all_tab": [],
@@ -516,6 +517,7 @@
    "deadline="
   ],
   "fllink.browser.after_job": [],
+  "fllink.browser.check_keys": [],
   "fllink.browser.ensure_channel": [
    "fl",
    "name",
@@ -1497,7 +1499,8 @@
   "fllink.platforms.macos.fl_window_title": [],
   "fllink.platforms.macos.ninja_finds_compiler": [],
   "fllink.platforms.macos.press_browser_search": [
-   "text"
+   "text",
+   "enter="
   ],
   "fllink.platforms.macos.press_clone_channel": [],
   "fllink.platforms.macos.press_edit": [
@@ -1533,7 +1536,8 @@
   "fllink.platforms.windows.fl_window_title": [],
   "fllink.platforms.windows.ninja_finds_compiler": [],
   "fllink.platforms.windows.press_browser_search": [
-   "text"
+   "text",
+   "enter="
   ],
   "fllink.platforms.windows.press_clone_channel": [],
   "fllink.platforms.windows.press_edit": [

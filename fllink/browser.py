@@ -15,6 +15,7 @@ from .platforms import current as platform
 
 BROWSER, RACK = 4, 1                    # ui.showWindow numbers
 FOLDER = -100                           # getFocusedNodeFileType: folders and collections are <= -100
+CLOUD = (-121, 13)                      # TR: the folder "FL CLOUD" and its samples (they preview when selected)
 NEXT, PREV, TAB_RIGHT, TAB_LEFT = 41, 40, 43, 42
 # FL 26.1.6 (TR): the tabs are ALL, PROJECT, PLUGINS, PRESETS, SOUNDS, STARRED from left to right, and
 # ui.navigateBrowserTabs does NOT wrap: right from SOUNDS stays on STARRED, left from PROJECT stays on ALL. It returns
@@ -22,9 +23,16 @@ NEXT, PREV, TAB_RIGHT, TAB_LEFT = 41, 40, 43, 42
 # only steps LEFT, which reaches ALL from every tab and passes STARRED never (only a start there leaves it).
 
 
+SEARCH_WAIT = 2.5   # seconds FL takes to select its first search hit (TR: 2 s)
 LIMIT = 30.0     # seconds one find() may take (Tim: walking took far too long)
 # Walking the tab ALL passes samples, and FL previews every sample it selects: loud, and slow (Tim, 24 Dec 2026). So
 # samples and presets come only from FL's search; a walk through ALL happens only when asked for (walk=True).
+
+
+def check_keys() -> bool:
+    """Whether this job may press keys (the user allowed it in FLLink Tap); no card here."""
+    from . import tap
+    return not tap.ASK_INPUT or tap._input["ok"]
 
 
 def _cache_file():
@@ -183,6 +191,12 @@ class Browser:
         self.focus()
         if not self.to_tab("PLUGINS"):
             raise FLError("FL's browser has no tab PLUGINS.")
+        if check_keys():                                          # TR: FL's search in PLUGINS selects '3x Osc.fst'
+            got = self._type_and_wait(name, parent, deadline)     # itself after about 2 s, without Enter
+            if got:
+                return got
+            self.clear_search()
+            self.to_tab("PLUGINS")
         self.to_top()
         key = f"PLUGINS/{_plain(item)}"
         known = _cache().get(key)
@@ -208,6 +222,25 @@ class Browser:
         platform.press_browser_search("")
         self._searched = False
         time.sleep(0.3)
+
+    def _type_and_wait(self, name: str, parent: str | None, deadline: float | None, wait: float = SEARCH_WAIT):
+        """Type `name` into FL's search field WITHOUT Enter and wait until FL selects a hit by itself (TR: after 0.3 s
+        still the old line, after 2 s '3x Osc.fst'). Returns (caption, type) of the hit, or None. An empty answer
+        before `wait` is over is not "no hit"."""
+        from .tap import focus_for_keys
+        focus_for_keys(self.fl, BROWSER, what="Ctrl+F (FL's browser search)")
+        self._searched = True
+        if self not in _open:
+            _open.append(self)
+        if not platform.press_browser_search(name.rsplit(".", 1)[0] if "." in name else name, enter=False):
+            raise FLError("FL's browser search needs FL in front (keys did not reach it).")
+        end = time.monotonic() + wait
+        while time.monotonic() < end and (deadline is None or time.monotonic() < deadline):
+            time.sleep(0.25)
+            now = self.selected()
+            if self._hit(now, name, parent):
+                return now
+        return None
 
     def to_top(self, most: int = 4000, step: int = 40) -> int:
         """Go to the first item of the list, without opening or closing folders (TR: FLLink's own walk had left the
@@ -271,7 +304,7 @@ class Browser:
                 except FLError as e:
                     tried.append(f"Tab PLUGINS: {e}")
             try:
-                return self.search(item, hits, deadline)
+                return self.search(item, hits, deadline, samples=kind.startswith("sample"))
             except FLError as e:
                 tried.append(str(e))
             if not walk:
@@ -287,33 +320,27 @@ class Browser:
             self.restore_tab()                                    # also on failure: never stuck in STARRED (Tim)
             raise
 
-    def search(self, item: str, hits: int = 60, deadline: float | None = None) -> tuple[str, int]:
-        """FL's browser search: Ctrl+F, the name, Enter. FL shows the results with their folders (TR: the selection
-        lands on a folder such as "3x Osc" in Channel presets, F3 does not move it), so FLLink walks down the result
-        list, opening folders, to the item itself. Needs FL in front (keys)."""
+    def search(self, item: str, hits: int = 60, deadline: float | None = None,
+               samples: bool = False) -> tuple[str, int]:
+        """FL's browser search in the tab ALL: Ctrl+F, the name, NO Enter (TR: Enter moves the selection away), then
+        up to SEARCH_WAIT seconds until FL selects a hit by itself. If FL selects something else, FLLink walks the
+        short result list, opening folders, but never for samples (samples=True): FL previews every sample it
+        selects, and in ALL the first results are FL Cloud samples (TR: 'FL CLOUD', type -121). Needs keys."""
         parent, name = _split(item)
         self.listing()
-        from .tap import check_input, focus_for_keys
+        from .tap import check_input
         check_input("FL's browser search")
-        focus_for_keys(self.fl, BROWSER, what="Ctrl+F (FL's browser search)")   # TR: FLLink Tap kept the keyboard
         before = self.selected()
-        self._searched = True                                     # from here on the field may hold the text
-        if self not in _open:
-            _open.append(self)
-        for attempt in range(2):
-            if not platform.press_browser_search(name.rsplit(".", 1)[0] if "." in name else name):
-                raise FLError("FL's browser search needs FL in front (keys did not reach it).")
-            time.sleep(0.6)
-            now = self.selected()
-            if self._hit(now, name, parent):
-                return now
-            if now != before:                                     # the search moved the selection: it took the text
-                break
-            if attempt == 0:                                     # TR: the search did not take; the walk then
-                self.focus()                                     # started deep in a folder far away
-                time.sleep(0.3)
-        else:
+        got = self._type_and_wait(name, parent, deadline)
+        if got:
+            return got
+        now = self.selected()
+        if now == before:
             raise FLError(f"FL's browser search did not take {name!r} (the selection did not move).")
+        same_name = parent is not None and _same(now[0], name)   # the name in another folder: the next hits are near
+        if now[1] in CLOUD or (samples and not same_name):
+            raise FLError(f"FL's browser search did not select {item!r} by itself (it shows {now[0]!r}); FLLink does "
+                          "not step through the results, because FL plays every sample it selects.")
         try:
             return self._scan(name, parent, hits, 20, deadline)
         except FLError:

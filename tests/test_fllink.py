@@ -1370,6 +1370,7 @@ def rack(fake, monkeypatch):
     monkeypatch.setattr("fllink.browser.platform.press_next_search_hit", fake.next_hit)
     monkeypatch.setattr("fllink.browser.platform.press_escape", lambda: fake.log.append("esc") or True)
     monkeypatch.setattr("fllink.browser.time.sleep", lambda s: None)
+    monkeypatch.setattr("fllink.browser.SEARCH_WAIT", 0.05)                    # FL: about 2 s; this fake: at once
     return fake
 
 
@@ -1411,15 +1412,17 @@ def test_ensure_channel_uses_fl_search_and_loose_names(rack):
     assert rack.log[-1] != ("search", "3x Osc") and not rack.filter               # TR: the field is empty again
 
 
-def test_plugin_comes_from_the_plugins_tab_without_search(rack):
-    """TR (FL 26.1.6): the search in ALL found no "3x Osc" (0 hits), PLUGINS listed '3x Osc.fst' after 153 steps."""
+def test_plugin_comes_from_the_search_in_the_plugins_tab(rack):
+    """TR (FL 26.1.6): the search in ALL found no "3x Osc" (0 hits); in PLUGINS FL selects '3x Osc.fst' by itself
+    about 2 s after the text, without Enter (Enter moved the selection to 'Fruity'). No walk of 153 steps."""
     rack.search_works = False
     rack.plugins_tab = ([("Effects", -100)] + [(f"Fx {k}.fst", 4) for k in range(140)] +
                         [("Sampler", -100), ("DirectWave.fst", 4), ("Fruity Granulizer.fst", 4), ("Sampler.fst", 4),
                          ("Wave Traveller.fst", 4), ("Synth classic", -100), ("3x Osc.fst", 4), ("FLEX.fst", 4)])
     got = rack.fl.ensure_channel("Bass", "3x Osc")
-    assert got["loaded"] == "3x Osc.fst" and not any(e[0] == "search" for e in rack.log if isinstance(e, tuple))
-    assert rack.tabs[rack.tab] == "ALL"                                             # back where it started
+    assert got["loaded"] == "3x Osc.fst" and ("search", "3x Osc") in rack.log
+    assert getattr(rack, "moves", 0) < 60                                           # no long walk
+    assert rack.tabs[rack.tab] == "ALL" and not rack.filter                          # back, field empty
 
 
 def test_sample_search_that_finds_nothing_stops_without_walking_or_previews(rack):
@@ -1461,8 +1464,10 @@ def test_mouse_and_keyboard_are_asked_once_per_job(fake, monkeypatch):
     assert asked == [1, 1]                                                     # the next job asks again
 
 
-def test_plugin_place_is_remembered_so_the_next_find_is_one_batch(rack):
-    """Tim: 153 steps to "3x Osc" in PLUGINS took too long. The place found is kept; next time one checked batch."""
+def test_plugin_place_is_remembered_so_the_next_find_is_one_batch(rack, monkeypatch):
+    """Without keys (no Allow in this job) FLLink cannot search; then the place found once is kept, and next time
+    it is one checked batch instead of a walk (Tim: 153 steps to "3x Osc" took too long)."""
+    monkeypatch.setattr("fllink.browser.check_keys", lambda: False)
     rack.plugins_tab = [("Effects", -100)] + [(f"Fx {k}.fst", 4) for k in range(150)] + [("3x Osc.fst", 4)]
     rack.fl.browser.find("3x Osc")
     batches = []

@@ -157,7 +157,7 @@ def press_edit(action: str) -> bool:
     return _keys([(_CTRL, 0), (key, 0), (key, 2), (_CTRL, 2)])
 
 
-def press_browser_search(text: str) -> bool:
+def press_browser_search(text: str, enter: bool = True) -> bool:
     """Ctrl+F in FL's focused browser (search all folders), the old text removed (TR: "3x Osc" stayed in the field,
     and typing added to it), the text, Enter. An empty text clears the search, so the browser lists everything
     again. Characters without a key on this keyboard layout are left out."""
@@ -170,7 +170,8 @@ def press_browser_search(text: str) -> bool:
         vk, mods = code & 0xFF, (code >> 8) & 0xFF
         held = [k for bit, k in ((1, _SHIFT), (2, _CTRL), (4, _ALT)) if mods & bit]
         keys += [(k, 0) for k in held] + [(vk, 0), (vk, 2)] + [(k, 2) for k in reversed(held)]
-    return _keys([*keys, (_ENTER, 0), (_ENTER, 2)])
+    # TR: FL selects the first hit by itself within about 2 s; Enter then moves the selection away (to "Fruity")
+    return _keys([*keys, (_ENTER, 0), (_ENTER, 2)] if enter else keys)
 
 
 def press_next_search_hit() -> bool:

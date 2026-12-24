@@ -179,6 +179,11 @@ plug-in keeps in the project, used to name the change log).
     PLUGINS; one `find` stops after `browser.LIMIT` seconds; a plug-in's place in PLUGINS is remembered
     (`browser-cache.json`) and checked. The Allow card is asked once per job: if it runs out, later key steps of
     the same job fail at once instead of asking again.
+    FL's search (TR, 24 Dec 2026): type the text WITHOUT Enter; FL selects the first hit by itself after about 2 s
+    (Enter moves the selection to a folder such as "Fruity"). In PLUGINS that is '3x Osc.fst'. In ALL the first
+    results are FL Cloud ('FL CLOUD', type -121; its samples type 13 preview when selected): never step there.
+    The tab SOUNDS is FL Cloud's web page: keys never reach it, never use it. Local sample hits sit in a closed
+    folder "Packs" in the results; how to open it is not measured yet.
 
 18. **A script is read before it runs, and only certain errors stop it.** `check.py` takes commands, arguments and types
     from the classes and annotations themselves, so keep annotations true: a parameter that also takes text is

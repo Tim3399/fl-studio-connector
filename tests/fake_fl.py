@@ -441,18 +441,24 @@ class Fake:
             rows[:] = [n for n in rows if not any(n is m for m, _ in marks)]
         self.last_script = "FLLinkNotes"
 
-    def search(self, text):
-        """FL's browser search: the results are the items containing the text; the first one is selected."""
+    def search(self, text, enter=True):
+        """FL's browser search, as measured on TR (FL 26.1.6): FL selects the first hit by itself (after about 2 s;
+        here at once), without Enter. Enter then moves the selection away to a folder ("Fruity"). The text stays in
+        the field and filters every tab. In ALL, with `search_works` False, nothing is found."""
         rows = self.listed()
         self.hits = [i for i, (cap, kind) in enumerate(rows) if kind > -100 and text and _loose(text) in _loose(cap)]
-        if not getattr(self, "search_works", True) and text:   # TR (FL 26.1.6, tab ALL): "Search time: 0.001 (0)"
+        self.log.append(("search", text))
+        self.filter = text
+        if not getattr(self, "search_works", True) and text and self.tabs[self.tab] != "PLUGINS":
             self.hits = []
             self.filter = "\x00" + text                 # nothing in the list matches: it looks empty
             return True
-        self.log.append(("search", text))
-        self.filter = text                       # TR: stays in the field after Escape and filters every tab
         if self.hits:
             self.cursor = self.hits[0]
+            if enter:                                    # TR: Enter moved the selection to the folder "Fruity"
+                folders = [i for i, (_, kind) in enumerate(rows) if kind <= -100]
+                if folders:
+                    self.cursor = folders[-1]
         return True
 
     def next_hit(self):
