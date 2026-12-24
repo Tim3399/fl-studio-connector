@@ -63,8 +63,13 @@ PLAIN = (dict, list, tuple, str, int, float, bool)     # literals and return val
 SCALAR = (str, int, float, bool)
 
 
+def _from_fllink(thing) -> bool:
+    """Is this class or function FLLink's own? What a script defines has __module__ None: its namespace has no name."""
+    return str(getattr(thing, "__module__", None)).partition(".")[0] == "fllink"
+
+
 def _ours(cls) -> bool:
-    return isinstance(cls, type) and cls.__module__.partition(".")[0] == "fllink"
+    return isinstance(cls, type) and _from_fllink(cls)
 
 
 @functools.cache
@@ -150,7 +155,7 @@ def _of_value(value):
     cls = type(value)
     if isinstance(value, types.ModuleType):
         return Module(value)
-    if inspect.isfunction(value) and value.__module__.partition(".")[0] == "fllink":
+    if inspect.isfunction(value) and _from_fllink(value):
         return Method(((None, value),), value.__name__)
     if _ours(cls) or cls in (dict, list, tuple, str):
         return Obj((cls,))
@@ -743,11 +748,12 @@ def read(code: str, env: dict) -> tuple[list[Finding], _Reader | None]:
     tree, found = _syntax(code)
     if tree is None:
         return found, None
-    reader = _Reader(tree, env)
     try:
+        reader = _Reader(tree, env)
         reader.block(tree.body)
-    except Exception:                                                  # a gap in this check never stops a script
-        return [], None
+    except Exception as e:                                             # a gap in this check never stops a script
+        return [Finding(0, f"FLLink could not check this script beforehand ({type(e).__name__}: {e}). That is a gap in "
+                           "FLLink, not an error in the script.", error=False)], None
     return sorted(dict.fromkeys(reader.found), key=lambda f: (f.line, not f.error)), reader
 
 
@@ -760,7 +766,7 @@ def report(code: str, found: list[Finding]) -> str:
     """Line, problem, and the line itself, for the model."""
     lines, out = code.splitlines(), []
     for f in found[:MAX_SHOWN]:
-        out.append(f"line {f.line}: {f.text}")
+        out.append(f"line {f.line}: {f.text}" if f.line else f.text)
         if 0 < f.line <= len(lines) and lines[f.line - 1].strip():
             out.append(f"    {lines[f.line - 1].strip()[:160]}")
     if len(found) > MAX_SHOWN:

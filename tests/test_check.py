@@ -122,8 +122,21 @@ def test_every_example_in_the_documentation_passes(env):
 
 
 def test_a_gap_in_the_check_never_stops_a_script(env, monkeypatch):
-    monkeypatch.setattr(check._Reader, "block", lambda *_: 1 / 0)
-    assert guide.before("x = 1", env) == ("", "")
+    for part in ("block", "__init__"):
+        with monkeypatch.context() as m:
+            m.setattr(check._Reader, part, lambda *_: 1 / 0)
+            refused, hints = guide.before("x = 1", env)
+            assert refused == "" and "a gap in FLLink" in hints
+
+
+def test_what_a_script_defines_does_not_block_the_next_one(fake):  # noqa: F811
+    """Live on Windows: a lambda of job 1 stays in the session, its __module__ is None, and every later job failed."""
+    session = {}
+    text, ok = connector.run(fake.fl, session, "import functools\ncnt = lambda: 1\ndef f(): return 2\nclass A:\n    n = 3\n"
+                                               "a = A()\npart = functools.partial(f)\nrows = [cnt, A]")
+    assert ok, text
+    text, ok = connector.run(fake.fl, session, "print(cnt() + f() + a.n + A().n + part())")
+    assert ok and "11" in text and "Hints" not in text
 
 
 def test_nothing_runs_when_a_later_line_is_wrong(fake):  # noqa: F811
