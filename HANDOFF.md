@@ -169,6 +169,11 @@ plug-in keeps in the project, used to name the change log).
     left (42) until FL answers "ALL"; `restore_tab` goes back to the user's tab afterwards, also after a failure, but
     never into STARRED (from STARRED it stops at SOUNDS). A walk starts at the top of the list (`to_top`), not where
     an open folder left the selection. Tests: `test_browser_never_goes_into_starred_and_gets_out_of_it`.
+    FL's search text stays in the field after Escape and filters EVERY tab (TR, 24 Dec 2026); only real mouse
+    clicks reach the field's X. So FLLink empties the field itself (Ctrl+F, old text removed, Enter) before every
+    list it reads and at the end of every job, also after an error, while the job's "Allow" still holds
+    (`browser.after_job`). A plug-in name is looked up in the tab PLUGINS first, without keys: the search in ALL
+    found no "3x Osc" (0 hits), PLUGINS lists '3x Osc.fst' (type 4) in folders (type -100).
 
 18. **A script is read before it runs, and only certain errors stop it.** `check.py` takes commands, arguments and types
     from the classes and annotations themselves, so keep annotations true: a parameter that also takes text is

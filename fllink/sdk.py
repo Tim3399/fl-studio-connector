@@ -1077,10 +1077,45 @@ class FL(ProjectCommands, SkillCommands):
                     page, total = page + 300, got["total"]
                 s["params"] = values
         self._track_extras(rows)
-        snap = {"labels": self.bridge.call("link.project"), "channels": self._channel_state(), "targets": self.bridge.call("link.targets"), "name": name, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "tracks": rows}
+        snap = {"labels": self.bridge.call("link.project"), "channels": self._channel_state(), "targets": self.bridge.call("link.targets"), "name": name, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "tracks": rows, "song": self._song_state()}
         safe = re.sub(r"[^\w-]+", "_", name)
         (paths.session_dir() / f"{safe}.json").write_text(json.dumps(snap), encoding="utf-8")
         return snap
+
+    def _song_state(self) -> dict:
+        """Tempo and main swing (TR: restore left 92.5 BPM and 50 % swing). What FL cannot report is left out."""
+        song: dict = {}
+        try:
+            song["tempo"] = round(self.bridge.call("mixer.getCurrentTempo") / 1000, 3)
+        except FLError:
+            pass
+        if (self.info().get("script") or 0) >= 9:
+            try:
+                got = self.bridge.call("link.rec", "main_swing", None)
+                if got.get("value") is not None and got["value"] >= 0:
+                    song["swing"] = round(got["value"] * 100, 1)
+            except FLError:                                       # FL records: no swing in the snapshot
+                pass
+        return song
+
+    def _restore_song(self, old: dict, now: dict, skipped: list) -> int:
+        """Tempo and swing back, each read back by tempo() and swing(). Returns how many it set."""
+        done = 0
+        if "tempo" in old and "tempo" in now and abs(old["tempo"] - now["tempo"]) >= 0.01:
+            try:
+                if abs(self.tempo(old["tempo"]) - old["tempo"]) < 0.01:
+                    done += 1
+                else:
+                    skipped.append(f"Tempo: wanted {old['tempo']:g} BPM, FL shows another")
+            except (FLError, ValueError) as e:
+                skipped.append(f"Tempo {old['tempo']:g} BPM: {e}")
+        if "swing" in old and "swing" in now and abs(old["swing"] - now["swing"]) > 1:
+            try:
+                self.swing(old["swing"])
+                done += 1
+            except (FLError, ValueError) as e:
+                skipped.append(f"Swing {old['swing']:g} %: {e}")
+        return done
 
     def _track_extras(self, rows: list[dict]) -> None:
         """Stereo separation and polarity of every track (TR: a snapshot missed a changed stereo separation). An FL
@@ -1219,4 +1254,9 @@ class FL(ProjectCommands, SkillCommands):
             self.bridge.batch(ops[n: n + 100])
         missed, checked = _verify(self.bridge, ops)
         skipped += missed
-        return {"changes": len(ops), "checked": checked, "skipped": skipped}
+        if "song" not in snap:                                    # snapshots before this version
+            skipped.append("Tempo and swing: this snapshot is older and has none")
+            song = 0
+        else:
+            song = self._restore_song(snap["song"], current.get("song", {}), skipped)
+        return {"changes": len(ops) + song, "checked": checked + song, "skipped": skipped}

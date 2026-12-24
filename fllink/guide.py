@@ -295,9 +295,19 @@ def _english(e: BaseException) -> str:
 def steps_of(code: str) -> list[str]:
     """The steps of a script for FLLink Tap's progress ("Step 2 of 14"): one per top-level statement, named by the
     comment right above it, else by its first line."""
-    tree = ast.parse(code)
     lines = code.splitlines()
-    return [_step_name(lines, s) for s in tree.body]
+    return [_step_name(lines, g[0]) for g in _groups(ast.parse(code).body)]
+
+
+def _groups(body: list) -> list[list]:
+    """Top-level statements, those on one line together ("a = 1; b = 2" is one step, TR: 7/11 for five named steps)."""
+    groups: list[list] = []
+    for node in body:
+        if groups and groups[-1][-1].end_lineno == node.lineno:
+            groups[-1].append(node)
+        else:
+            groups.append([node])
+    return groups
 
 
 def _step_name(lines: list[str], node) -> str:
@@ -325,19 +335,20 @@ def run_code(code: str, env: dict, progress=None) -> str:
     with contextlib.redirect_stdout(out):
         try:
             tree = ast.parse(code)
-            last = tree.body.pop() if tree.body and isinstance(tree.body[-1], ast.Expr) else None
+            last = tree.body[-1] if tree.body and isinstance(tree.body[-1], ast.Expr) else None
             lines = code.splitlines()
-            total = len(tree.body) + (last is not None)
-            for k, node in enumerate(tree.body):
+            groups = _groups(tree.body)
+            for k, group in enumerate(groups):
                 if progress:
-                    _quiet(progress, k, total, _step_name(lines, node))
-                exec(compile(ast.Module([node], []), "<fllink>", "exec"), env)
-            if last is not None:
-                if progress:
-                    _quiet(progress, total - 1, total, _step_name(lines, last))
-                value = eval(compile(ast.Expression(last.value), "<fllink>", "eval"), env)
-                if value is not None:
-                    print(value if isinstance(value, (str, audio.Clip)) else json.dumps(value, ensure_ascii=False, default=str))
+                    _quiet(progress, k, len(groups), _step_name(lines, group[0]))
+                for node in group:
+                    if node is last:                         # the value of the last line is printed
+                        value = eval(compile(ast.Expression(last.value), "<fllink>", "eval"), env)
+                        if value is not None:
+                            print(value if isinstance(value, (str, audio.Clip))
+                                  else json.dumps(value, ensure_ascii=False, default=str))
+                    else:
+                        exec(compile(ast.Module([node], []), "<fllink>", "exec"), env)
         except Exception as e:
             print(traceback.format_exc(limit=-3) + _english(e))
     if progress:

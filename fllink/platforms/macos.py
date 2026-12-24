@@ -61,9 +61,12 @@ def press_edit(action: str) -> bool:
 
 
 def press_browser_search(text: str) -> bool:
-    """Cmd+F in FL's focused browser, the text, Return [not tested live on macOS]."""
+    """Cmd+F in FL's focused browser, the old text removed (Cmd+A, Delete), the text, Return; an empty text clears
+    the search [not tested live on macOS]."""
     quoted = text.replace("\\", "\\\\").replace('"', '\\"')
-    return _keys(f'keystroke "f" using {{command down}}\ndelay 0.2\nkeystroke "{quoted}"\nkey code 36')
+    typed = f'keystroke "{quoted}"\n' if text else ""
+    return _keys(f'keystroke "f" using {{command down}}\ndelay 0.2\nkeystroke "a" using {{command down}}\n'
+                 f'key code 51\n{typed}key code 36')
 
 
 def press_next_search_hit() -> bool:

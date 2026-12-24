@@ -36,6 +36,20 @@ def _split(item: str) -> tuple[str | None, str]:
     return (folders[-1] if folders else None), name
 
 
+_open: list = []          # a Browser whose search text may still be in FL's field; after_job() clears it
+
+
+def after_job() -> None:
+    """End of every job (connector, MCP): clear FLLink's search in FL's browser and put the user's tab back, also
+    after an error (TR: "3x Osc" stayed and filtered every tab). Never raises."""
+    while _open:
+        b = _open.pop()
+        try:
+            b.restore_tab()
+        except Exception as e:                                    # FL gone: nothing to clear
+            print(f"FLLink: could not clear FL's browser search: {e}")
+
+
 class Browser:
     """fl.browser: read and walk FL's browser."""
 
@@ -59,10 +73,12 @@ class Browser:
             seen.append(name)
             if _plain(name) == "all":
                 # from ALL itself the first step also says ALL: then (and from PROJECT) FLLink cannot tell, and stays
-                if not getattr(self, "_back", 0):                # the first call of a job counts, not later ones
+                if not getattr(self, "_moved", False):           # the first call of a job counts, not later ones
+                    self._moved = True
                     self._back = len(seen) if len(seen) > 1 else 0
                     if _plain(seen[0]) == "sounds":              # it started in STARRED (right of SOUNDS): back to
                         self._back -= 1                          # SOUNDS only, never into STARRED again (Tim)
+                self._offset = 0
                 return True
             if len(seen) > 1 and name == seen[-2]:               # it no longer moves and is not ALL
                 return False
@@ -70,17 +86,62 @@ class Browser:
 
     def restore_tab(self) -> str:
         """Back to the tab the browser showed before to_all_tab(), but never STARRED (Tim); returns the tab FL names.
-        Called after every browser step, also after a failure."""
+        Called after every browser step, also after a failure. Clears FLLink's search first: it filters every tab."""
+        self.clear_search()
+        if not getattr(self, "_moved", False):
+            return ""
         b = self.fl.bridge
-        name = "ALL"
-        for _ in range(getattr(self, "_back", 0)):
-            nxt = b.call("ui.navigateBrowserTabs", TAB_RIGHT) or ""
+        name = ""
+        steps = getattr(self, "_back", 0) - getattr(self, "_offset", 0)
+        for _ in range(abs(steps)):
+            nxt = b.call("ui.navigateBrowserTabs", TAB_RIGHT if steps > 0 else TAB_LEFT) or ""
             if _plain(nxt) == "starred":                         # should not happen; never leave it there
                 name = b.call("ui.navigateBrowserTabs", TAB_LEFT) or ""
                 break
             name = nxt
-        self._back = 0
+        self._back = self._offset = 0
+        self._moved = False
         return name
+
+    def to_tab(self, tab: str) -> bool:
+        """Go to the tab FL names `tab` (e.g. "PLUGINS"): to ALL first, then right step by step, checked by name,
+        never into STARRED (Tim). False if FL has no such tab."""
+        if not self.to_all_tab():
+            return False
+        if _plain(tab) == "all":
+            return True
+        for _ in range(4):
+            name = self.fl.bridge.call("ui.navigateBrowserTabs", TAB_RIGHT) or ""
+            if _plain(name) == "starred":                        # passed it: out again at once
+                self.fl.bridge.call("ui.navigateBrowserTabs", TAB_LEFT)
+                return False
+            self._offset += 1
+            if _plain(name) == _plain(tab):
+                return True
+        return False
+
+    def in_plugins(self, item: str, max_steps: int = 1500, step: int = 40) -> tuple[str, int]:
+        """Walk the tab PLUGINS, without FL's search (TR, FL 26.1.6: the search in ALL found no "3x Osc", while
+        PLUGINS lists '3x Osc.fst' after 153 steps, in folders such as 'Synth classic'). No keys needed."""
+        parent, name = _split(item)
+        self.clear_search()                                       # a search left in the field filters every tab
+        self.focus()
+        if not self.to_tab("PLUGINS"):
+            raise FLError("FL's browser has no tab PLUGINS.")
+        self.to_top()
+        return self._scan(name, parent, max_steps, step)
+
+    def clear_search(self) -> None:
+        """Empty FL's browser search field if FLLink typed into it (TR: "3x Osc" stayed after a failed job and the
+        list was empty in every tab, also for the walk). Ctrl+F, the old text removed, Enter."""
+        if not getattr(self, "_searched", False):
+            return
+        from .tap import focus_for_keys
+        self.focus()
+        focus_for_keys(self.fl, BROWSER, what="clearing FL's browser search", strict=False)
+        platform.press_browser_search("")
+        self._searched = False
+        time.sleep(0.3)
 
     def to_top(self, most: int = 4000, step: int = 40) -> int:
         """Go to the first item of the list, without opening or closing folders (TR: FLLink's own walk had left the
@@ -100,6 +161,7 @@ class Browser:
         """Make sure the browser shows the tab ALL and lists items. FLLink does it itself; if that fails FLLink Tap
         asks the user and FLLink waits until the browser lists items again."""
         b = self.fl.bridge
+        self.clear_search()                                       # TR: a search left in the field empties the list
         self.focus()
         if self.to_all_tab():
             for _ in range(3):
@@ -122,18 +184,27 @@ class Browser:
 
     def find(self, item: str, max_steps: int = 1500, step: int = 40, hits: int = 200) -> tuple[str, int]:
         """Select `item` in FL's browser: a name ("FLEX", "22in Kick.wav") or a path whose last folder must match too
-        ("Kicks/22in Kick.wav"). First with FL's own search in the tab ALL (Ctrl+F, the name, Enter), then through
-        the short result list, opening its folders; walking the whole browser only as a fallback (Tim: too slow).
-        Returns (caption, file type); FLError if it is not found."""
+        ("Kicks/22in Kick.wav"). A plug-in name (no extension, or .fst) first in the tab PLUGINS without keys (TR);
+        then FL's own search in the tab ALL (Ctrl+F, the name, Enter) and its short result list, opening folders;
+        walking the whole browser only as a fallback (Tim: too slow). The search field is empty again after the job,
+        also after a failure. Returns (caption, file type); FLError if it is not found."""
+        name = _split(item)[1]
+        tried: list[str] = []
         try:
+            if "." not in name or name.lower().endswith(".fst"):        # a plug-in: the tab PLUGINS, no keys
+                try:
+                    return self.in_plugins(item, min(max_steps, 800), step)
+                except FLError as e:
+                    tried.append(f"Tab PLUGINS: {e}")
             try:
                 return self.search(item, hits)
             except FLError as e:
-                first = str(e)
+                tried.append(str(e))
             try:
                 return self.walk(item, max_steps, step)
             except FLError as e:
-                raise FLError(f"{first} Walking the browser: {e}") from None
+                tried.append(f"Walking the browser: {e}")
+                raise FLError(" ".join(tried)) from None
         except BaseException:
             self.restore_tab()                                    # also on failure: never stuck in STARRED (Tim)
             raise
@@ -148,6 +219,9 @@ class Browser:
         check_input("FL's browser search")
         focus_for_keys(self.fl, BROWSER, what="Ctrl+F (FL's browser search)")   # TR: FLLink Tap kept the keyboard
         before = self.selected()
+        self._searched = True                                     # from here on the field may hold the text
+        if self not in _open:
+            _open.append(self)
         for attempt in range(2):
             if not platform.press_browser_search(name.rsplit(".", 1)[0] if "." in name else name):
                 raise FLError("FL's browser search needs FL in front (keys did not reach it).")
@@ -158,15 +232,13 @@ class Browser:
             if now != before:                                     # the search moved the selection: it took the text
                 break
             if attempt == 0:                                     # TR: the search did not take; the walk then
-                platform.press_escape()                          # started deep in a folder far away
-                self.focus()
+                self.focus()                                     # started deep in a folder far away
                 time.sleep(0.3)
         else:
             raise FLError(f"FL's browser search did not take {name!r} (the selection did not move).")
         try:
             return self._scan(name, parent, hits, 20)
         except FLError:
-            platform.press_escape()
             raise FLError(f"FL's browser search found no {item!r} in its first {hits} results "
                           f"(searched for {name!r}).") from None
 
@@ -191,6 +263,7 @@ class Browser:
     def walk(self, item: str, max_steps: int = 1500, step: int = 40) -> tuple[str, int]:
         """Walk the browser (opening folders on the way) until `item` is selected. Slow on a big library."""
         parent, name = _split(item)
+        self.clear_search()                                       # a search left in the field filters the list
         self.listing()
         self.to_top()                                             # from the first item, wherever the user was
         return self._scan(name, parent, max_steps, step)
@@ -314,7 +387,6 @@ def _enter(fl, index, item, browser, rows, must_change, settle) -> str:
     changed = [i for i in range(max(len(after), len(rows))) if i >= len(after) or i >= len(rows) or after[i] != rows[i]]
     b.call("channels.showEditor", index, 0, True)
     browser.focus()                                               # TR: after Enter the browser answered ('', -1)
-    platform.press_escape()                                       # end the search, the browser lists everything again
     if not changed and must_change:
         raise FLError(f"Enter did not load {caption!r} into channel {index} (the channel list did not change).")
     if changed and changed != [index]:

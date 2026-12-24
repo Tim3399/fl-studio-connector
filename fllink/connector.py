@@ -315,19 +315,49 @@ def run(fl, env: dict, code: str, purpose: str = "", source: str = "exec", progr
     certain errors, or for another project than the open one (project, or its "# project:" line), does not start.
     progress(done, total, name) follows the script's top-level steps (FLLink Tap's "Step 2 of 14")."""
     import numpy as np
-    from . import audio, guide, tap
+    from . import audio, browser, guide, tap
+    tap.new_job()                                   # first: a refused job must not carry the last job's keys (TR)
     if "fl" not in env:
         from .knowledge import ask
         env.update(fl=fl, measure=audio.measure, difference=audio.difference, np=np, knowledge=ask)
     refused, hints = guide.before(code, env, project)
     if refused:
         return f"{_project_line(fl)}\n{refused}", False
-    tap.new_job()                                   # mouse and keyboard: the user allows them again for this job
     with fl.changes.action(source, purpose, code):
-        out = guide.run_code(code, env, progress)
+        try:
+            out = guide.run_code(code, env, progress)
+        finally:
+            browser.after_job()                     # no search text left in FL's browser, also after an error (TR)
     parts = [_project_line(fl), out, *([hints] if hints else []), *(guide.describe(item) for item in guide.drain(fl))]
     # run_code prints the traceback after whatever the script printed before it failed
     return "\n".join(p.rstrip("\n") for p in parts), "Traceback (most recent call last):" not in out
+
+
+def short_error(text: str) -> str:
+    """One sentence for FLLink Tap: what did not work, without the traceback (Tim took a traceback for a bug the code
+    check should have caught). The model still gets the whole text."""
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    if "Traceback (most recent call last):" in text:
+        tail = lines[lines.index("Traceback (most recent call last):"):]
+        last = next((ln for ln in reversed(tail) if not ln.startswith((" ", "\t")) and ":" in ln), tail[-1])
+        kind, _, msg = last.partition(": ")
+        name = kind.rsplit(".", 1)[-1]
+        where = next((ln.strip() for ln in reversed(tail) if ln.strip().startswith('File "<')), "")
+        line = where.split("line ", 1)[1].split(",", 1)[0] if "line " in where else ""
+        if name in ("FLError", "NotAsExpected"):
+            return msg.strip() or name
+        return (f"The script stopped with {name}{f' in line {line}' if line else ''}: {msg.strip()}"
+                if msg else f"The script stopped with {name}.")
+    refused = next((ln for ln in lines if ln.startswith("NOTHING RAN")), None)
+    if refused:                                       # TR: refused jobs did not show in FLLink Tap at all
+        reason = refused.split(":", 1)[1].strip() or next((ln.strip() for ln in lines[lines.index(refused) + 1:]), "")
+        return f"Not started, nothing changed: {reason}"[:300]
+    body = [ln for ln in lines if not ln.startswith("Project:")]
+    return (" ".join(body) or text).strip()[:600]
+
+
+def _indent(text: str) -> str:
+    return "\n".join("    " + ln for ln in text.rstrip().splitlines())
 
 
 TAP_GRACE = 90.0               # with_tap: how long FL may take to load the tap that started the connector
@@ -458,15 +488,24 @@ def serve(fl=None, once: bool = False, with_tap: bool = False) -> None:
                 tap.on_job_end()
                 ended[0] = time.time()
                 live["batch"]["done"] += 1
-                live["batch"]["keys"] = bool(live["batch"].get("keys") or tap.took_keys())
+                keys = tap.took_keys()
+                live["batch"]["keys"] = bool(live["batch"].get("keys") or keys)
                 live["batch"]["failed"] = live["batch"].get("failed", 0) + (not ok)
                 live.update(job=None, done=live["done"] + 1,
                             last={"purpose": purpose, "source": source, "ok": ok,
                                   "seconds": round(time.time() - started, 1), "ended": round(time.time(), 1),
-                                  # FLLink Tap shows the whole error (Tim); the end of a long one matters most
-                                  **({} if ok else {"error": text[-6000:]})})
+                                  # FLLink Tap shows one clear sentence; the traceback goes to the model and
+                                  **({} if ok else {"error": short_error(text),
+                                                    "not_started": "NOTHING RAN" in text})})   # the log (Tim, TR)
+                if not ok:                                   # TR: connector.log had only the start of the job
+                    print(f"{time.strftime('%H:%M:%S')}  failed: {short_error(text)}\n{_indent(text)}", flush=True)
                 (box / "done" / f"{path.stem}.txt").write_text(text + "\n", encoding="utf-8")
                 (box / "done" / f"{path.stem}.{'ok' if ok else 'err'}").touch()
+                if keys and n == len(jobs) - 1:              # TR: the Done card came only after later jobs without
+                    b = live["batch"]                        # keys; the user gets FL back right after this one
+                    live["batch"] = None
+                    live["finished"] = {**b, "ended": round(ended[0], 1), "seconds": round(ended[0] - b["since"], 1)}
+                    tap.on_batch_end(fl)
             live["queue"] = 0
             if once or _halt.is_set():
                 return

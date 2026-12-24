@@ -473,6 +473,7 @@
   "fllink.bridge.FLError": null,
   "fllink.browser": null,
   "fllink.browser.Browser": null,
+  "fllink.browser.Browser.clear_search": [],
   "fllink.browser.Browser.find": [
    "item",
    "max_steps=",
@@ -482,6 +483,11 @@
   "fllink.browser.Browser.focus": [],
   "fllink.browser.Browser.folder_of": [
    "most="
+  ],
+  "fllink.browser.Browser.in_plugins": [
+   "item",
+   "max_steps=",
+   "step="
   ],
   "fllink.browser.Browser.listing": [
    "timeout="
@@ -493,6 +499,9 @@
   ],
   "fllink.browser.Browser.selected": [],
   "fllink.browser.Browser.to_all_tab": [],
+  "fllink.browser.Browser.to_tab": [
+   "tab"
+  ],
   "fllink.browser.Browser.to_top": [
    "most=",
    "step="
@@ -502,6 +511,7 @@
    "max_steps=",
    "step="
   ],
+  "fllink.browser.after_job": [],
   "fllink.browser.ensure_channel": [
    "fl",
    "name",
@@ -598,6 +608,9 @@
    "fl=",
    "once=",
    "with_tap="
+  ],
+  "fllink.connector.short_error": [
+   "text"
   ],
   "fllink.connector.state": [
    "box="

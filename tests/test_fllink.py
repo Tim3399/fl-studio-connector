@@ -703,6 +703,8 @@ def test_sandbox_goes_through_the_connector(fake, serving, monkeypatch, capsys):
         if connector.running(): break
         __import__("time").sleep(0.01)
     monkeypatch.setattr("sys.stdin", _io.StringIO("# project: titel-Mein_Song\nx = fl.track('Vocals')\nx.rename('Lead')\nfl.listen((1, 2), hear=True)"))
+    fronts: list = []
+    monkeypatch.setattr("fllink.tap.platform.bring_fl_to_front", lambda: fronts.append(1) or True)
     cli.main(["exec", "-m", "first"])
     monkeypatch.setattr("sys.stdin", _io.StringIO("x.name"))                 # the session keeps variables
     cli.main(["exec"])
@@ -729,9 +731,8 @@ def test_sandbox_goes_through_the_connector(fake, serving, monkeypatch, capsys):
     from fllink import __version__
     assert state["version"] == __version__ and state["job"] is None and state["queue"] == 0
     assert state["done"] >= 2 and state["last"]["ok"] is True and state["last"]["seconds"] >= 0
-    assert state["batch"]["done"] == state["batch"]["total"] == 2          # two jobs in a row: one bar in Tap (Tim)
-    fronts = []
-    monkeypatch.setattr("fllink.tap.platform.bring_fl_to_front", lambda: fronts.append(1) or True)
+    bar = state["batch"] or state["finished"]          # a job with keys ends the batch at once (TR: Done came late)
+    assert bar["done"] == bar["total"] >= 1
     monkeypatch.setattr(connector, "BATCH_GAP", 0.1)
     for _ in range(40):                                                      # quiet: the batch is through
         try:
@@ -741,7 +742,7 @@ def test_sandbox_goes_through_the_connector(fake, serving, monkeypatch, capsys):
         if state.get("finished"):
             break
         _time.sleep(0.1)
-    assert state["batch"] is None and state["finished"]["done"] == 2 and state["finished"]["failed"] == 0
+    assert state["batch"] is None and state["finished"]["done"] >= 1 and state["finished"]["failed"] == 0
     for _ in range(20):
         if fronts: break
         _time.sleep(0.05)
@@ -1404,8 +1405,29 @@ def test_ensure_channel_uses_fl_search_and_loose_names(rack):
     """Tim: use FL's browser search, not a walk through the whole browser. TR: "3x Osc" vs "3xOsc"."""
     rack.browser[2] = ("3xOsc.fst", 4)
     rack.browser += [("Filler", 4)] * 3000                                         # a big library: no walking
+    rack.plugins_tab = [("Generators", -100)] + [(f"Fx {k}.fst", 4) for k in range(900)]   # not there: search ALL
     got = rack.fl.ensure_channel("Bass", "3x Osc")
-    assert got["loaded"] == "3xOsc.fst" and ("search", "3x Osc") in rack.log and "esc" in rack.log
+    assert got["loaded"] == "3xOsc.fst" and ("search", "3x Osc") in rack.log
+    assert rack.log[-1] != ("search", "3x Osc") and not rack.filter               # TR: the field is empty again
+
+
+def test_plugin_comes_from_the_plugins_tab_without_search(rack):
+    """TR (FL 26.1.6): the search in ALL found no "3x Osc" (0 hits), PLUGINS listed '3x Osc.fst' after 153 steps."""
+    rack.search_works = False
+    rack.plugins_tab = ([("Effects", -100)] + [(f"Fx {k}.fst", 4) for k in range(140)] +
+                        [("Sampler", -100), ("DirectWave.fst", 4), ("Fruity Granulizer.fst", 4), ("Sampler.fst", 4),
+                         ("Wave Traveller.fst", 4), ("Synth classic", -100), ("3x Osc.fst", 4), ("FLEX.fst", 4)])
+    got = rack.fl.ensure_channel("Bass", "3x Osc")
+    assert got["loaded"] == "3x Osc.fst" and not any(e[0] == "search" for e in rack.log if isinstance(e, tuple))
+    assert rack.tabs[rack.tab] == "ALL"                                             # back where it started
+
+
+def test_sample_search_that_finds_nothing_leaves_no_filter(rack):
+    """TR: FL's search found nothing, the text stayed, and the walk then saw an empty list in every tab."""
+    rack.search_works = False
+    rack.browser += [(f"Filler {k}", 4) for k in range(50)]
+    got = rack.fl.ensure_channel("Kick", "22in Kick.wav")                          # found by the walk instead
+    assert got["loaded"] == "22in Kick.wav" and not rack.filter
 
 
 def test_browser_empty_view_asks_the_user(rack, monkeypatch):
@@ -1454,6 +1476,28 @@ def test_browser_gets_out_of_starred_also_when_the_item_is_missing(rack):
         rack.fl.ensure_channel("Lead", "Harmor")
     assert rack.tabs[rack.tab] == "SOUNDS"
     assert "STARRED" not in [e[1] for e in rack.log if isinstance(e, tuple) and e[0] == "tab"]
+
+
+def test_browser_search_is_cleared_after_the_job_also_after_a_failure(rack):
+    """TR: "3x Osc" stayed in FL's search field and filtered every tab, so the next walk saw an empty list."""
+    from fllink import browser
+    with pytest.raises(FLError, match="not found"):
+        rack.fl.ensure_channel("Lead", "Harmor")
+    browser.after_job()
+    assert not getattr(rack, "filter", "") and rack.log[-1] != ("search", "Harmor")
+    assert rack.fl.ensure_channel("Lead", "FLEX")["loaded"] == "FLEX.fst"
+    assert not getattr(rack, "filter", "")                                      # cleared after a load, too
+
+
+def test_short_error_for_the_tap_is_one_sentence():
+    """Tim took a whole traceback in FLLink Tap for a bug the code check should have caught."""
+    from fllink.connector import short_error
+    tb = ("Project: testus\nTraceback (most recent call last):\n  File \"<fllink>\", line 3, in <module>\n"
+          "  File \"x/browser.py\", line 136, in find\nfllink.bridge.FLError: '3x Osc' not found in FL's browser.\n")
+    assert short_error(tb) == "'3x Osc' not found in FL's browser."
+    tb2 = "Traceback (most recent call last):\n  File \"<fllink>\", line 2, in <module>\nKeyError: 'gain'\n"
+    assert short_error(tb2) == "The script stopped with KeyError in line 2: 'gain'"
+    assert short_error("Project: x\nNOTHING RAN: 1 error.\nline 2: ...").startswith("Not started, nothing changed: 1 error")
 
 
 def test_browser_walk_starts_at_the_top_of_the_list(rack, monkeypatch):
@@ -1642,6 +1686,7 @@ def test_scripts_report_their_steps_by_comment_or_first_line():
     assert out.strip() == "3"
     assert seen[:3] == [(0, 3, "x = 1"), (1, 3, "Double it"), (2, 3, "y + 1")] and seen[-1][0] >= seen[-1][1]
     assert guide.steps_of("a = 1\nb = 2") == ["a = 1", "b = 2"]
+    assert guide.steps_of("# load\na = 1; b = 2\nc = 3") == ["load", "c = 3"]          # TR: 7/11 for 5 steps
 
 
 def test_keys_wait_for_the_users_allow_once_per_job(fake, monkeypatch):
@@ -1724,6 +1769,30 @@ def test_restore_reads_every_value_back_and_names_what_did_not_arrive(fake):
     fake.mods["mixer"].setTrackVolume = lambda *a: None                      # FL takes the write but changes nothing
     r = fl.restore("start")
     assert r["checked"] >= 1 and any(s.startswith("setTrackVolume") for s in r["skipped"]), r
+
+
+def test_restore_sets_tempo_and_swing_back(fake):
+    """TR: tempo 92.5 and swing 50 % stayed after restore; the snapshot had neither."""
+    fl = fake.fl
+    fl.tempo(140)
+    fl.swing(0)
+    fl.snapshot("song")
+    fl.tempo(92.5)
+    fl.swing(50)
+    r = fl.restore("song")
+    assert fl.tempo() == 140 and fl.swing()["swing"] == 0 and r["changes"] >= 2 and not r["skipped"], r
+
+
+def test_a_refused_job_does_not_carry_the_last_jobs_keys(fake, monkeypatch):
+    """TR: after the code check refused a job, the Done card said "FL is yours again" from the job before."""
+    from fllink import connector
+    monkeypatch.setattr(_tap, "ASK_INPUT", False)
+    with fake.fl.busy("Sorting", keys=True):
+        pass
+    assert _tap.took_keys()
+    monkeypatch.setattr("fllink.guide.before", lambda code, env, project: ("Refused.", ""))
+    connector.run(fake.fl, {}, "fl.tempo()")
+    assert not _tap.took_keys()
 
 
 def test_keys_mark_the_job_for_the_done_card(fake, monkeypatch):

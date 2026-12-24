@@ -105,12 +105,12 @@ def _run(purpose: str, code: str, source: str, project: str = "") -> list:
     except Exception as e:                                  # FL closed, port missing, script not installed
         return [f"FLLink is not connected: {e}"]
     fl = env["fl"]
-    from . import tap
+    from . import browser, tap
     from .connector import _project_line
+    tap.new_job()                                  # mouse and keyboard: the user allows them again for this call
     refused, hints = before(code, env, project)
     if refused:
         return [_project_line(fl), refused]
-    tap.new_job()                                  # mouse and keyboard: the user allows them again for this call
     started = round(time.time(), 1)
 
     def progress(done, total, name):                # FLLink Tap's "Step 2 of 14" (status.json; no connector here)
@@ -121,6 +121,7 @@ def _run(purpose: str, code: str, source: str, project: str = "") -> list:
         with fl.changes.action(source, purpose, code):
             out: list = [run_code(code, env, progress)]
     finally:
+        browser.after_job()                        # no search text left in FL's browser (TR)
         tap.status(step=None)
     out.insert(0, _project_line(fl))
     if hints:

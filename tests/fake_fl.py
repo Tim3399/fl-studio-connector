@@ -274,11 +274,14 @@ class Fake:
             return f.tabs[f.tab]
 
         def browse(direction, shift):
-            f.cursor = max(0, min(len(f.browser) - 1, f.cursor + (1 if direction == 41 else -1)))
-            return f.browser[f.cursor][0]
+            rows = f.listed()
+            f.cursor = max(0, min(len(rows) - 1, f.cursor + (1 if direction == 41 else -1)))
+            return f.node()[0]
 
         def enter():                                     # FL: the selected channel becomes the browser item
-            cap, kind = f.browser[f.cursor]
+            cap, kind = f.node()
+            if not cap:
+                return
             if f.enter_hits == "nothing":
                 return
             c = f.selected if f.enter_hits is None else f.enter_hits
@@ -436,8 +439,14 @@ class Fake:
 
     def search(self, text):
         """FL's browser search: the results are the items containing the text; the first one is selected."""
-        self.hits = [i for i, (cap, kind) in enumerate(self.browser) if kind > -100 and text.lower() in cap.lower()]
+        rows = self.listed()
+        self.hits = [i for i, (cap, kind) in enumerate(rows) if kind > -100 and text and text.lower() in cap.lower()]
+        if not getattr(self, "search_works", True) and text:   # TR (FL 26.1.6, tab ALL): "Search time: 0.001 (0)"
+            self.hits = []
+            self.filter = "\x00" + text                 # nothing in the list matches: it looks empty
+            return True
         self.log.append(("search", text))
+        self.filter = text                       # TR: stays in the field after Escape and filters every tab
         if self.hits:
             self.cursor = self.hits[0]
         return True
@@ -491,8 +500,24 @@ class Fake:
             return "FLLink Tap\ue5a0 (Master)\ue5ff"                  # as FL 26.1 shows it (TR)
         return "Piano roll -" if getattr(self, "focused", None) == 3 else "Mixer - Master"
 
+    def listed(self) -> list:
+        """The list of the browser tab FL shows. TR (FL 26.1.6): PLUGINS lists folders (-100) and plug-ins as
+        "<name>.fst" (4), '3x Osc.fst' after 153 steps behind ('Synth classic', -100); STARRED is empty here."""
+        tab = self.tabs[self.tab]
+        if tab == "ALL":
+            return self.browser
+        if tab == "PLUGINS":
+            if getattr(self, "plugins_tab", None) is not None:
+                return self.plugins_tab
+            return [("Effects", -100), ("Generators", -100)] + [r for r in self.browser if r[0].endswith(".fst")]
+        return [("", -1)]
+
     def node(self):
-        return self.browser[self.cursor] if self.tabs[self.tab] == "ALL" else ("", -1)
+        rows = self.listed()
+        cap, kind = rows[min(self.cursor, len(rows) - 1)]
+        if getattr(self, "filter", "") and self.filter.lower() not in cap.lower():
+            return ("", -1)                      # a search left in the field: the rest of the list is hidden
+        return cap, kind
 
     def clone(self):
         """Alt+C in the channel rack: a copy of the selected channel right after it."""
