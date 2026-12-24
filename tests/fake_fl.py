@@ -276,7 +276,11 @@ class Fake:
         def browse(direction, shift):
             rows = f.listed()
             f.cursor = max(0, min(len(rows) - 1, f.cursor + (1 if direction == 41 else -1)))
-            return f.node()[0]
+            f.moves = getattr(f, "moves", 0) + 1
+            cap, kind = f.node()
+            if kind in (7, 8, 9) and direction == 41:          # FL previews a sample it selects (Tim: loud)
+                f.previews = getattr(f, "previews", 0) + 1
+            return cap
 
         def enter():                                     # FL: the selected channel becomes the browser item
             cap, kind = f.node()
@@ -440,7 +444,7 @@ class Fake:
     def search(self, text):
         """FL's browser search: the results are the items containing the text; the first one is selected."""
         rows = self.listed()
-        self.hits = [i for i, (cap, kind) in enumerate(rows) if kind > -100 and text and text.lower() in cap.lower()]
+        self.hits = [i for i, (cap, kind) in enumerate(rows) if kind > -100 and text and _loose(text) in _loose(cap)]
         if not getattr(self, "search_works", True) and text:   # TR (FL 26.1.6, tab ALL): "Search time: 0.001 (0)"
             self.hits = []
             self.filter = "\x00" + text                 # nothing in the list matches: it looks empty
@@ -515,8 +519,8 @@ class Fake:
     def node(self):
         rows = self.listed()
         cap, kind = rows[min(self.cursor, len(rows) - 1)]
-        if getattr(self, "filter", "") and self.filter.lower() not in cap.lower():
-            return ("", -1)                      # a search left in the field: the rest of the list is hidden
+        if getattr(self, "filter", "") and _loose(self.filter) not in _loose(cap) and kind > -100:
+            return ("", -1)                      # a search left in the field: other items are hidden, folders shown
         return cap, kind
 
     def clone(self):
@@ -577,3 +581,8 @@ class Fake:
             out += 0.1 * g * np.sin(2 * np.pi * hz * t)[:, None]
         lat = int(.12 * RATE)
         return np.vstack([np.zeros((lat, 2)), out[: n - lat]]) if self.playing else out * 0
+
+
+def _loose(text: str) -> str:
+    """This fake's search ignores case and spaces ("3x Osc" finds "3xOsc.fst"); FL's own rule is not measured."""
+    return text.lower().replace(" ", "")

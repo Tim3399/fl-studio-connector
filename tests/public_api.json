@@ -478,7 +478,8 @@
    "item",
    "max_steps=",
    "step=",
-   "hits="
+   "hits=",
+   "walk="
   ],
   "fllink.browser.Browser.focus": [],
   "fllink.browser.Browser.folder_of": [
@@ -487,7 +488,8 @@
   "fllink.browser.Browser.in_plugins": [
    "item",
    "max_steps=",
-   "step="
+   "step=",
+   "deadline="
   ],
   "fllink.browser.Browser.listing": [
    "timeout="
@@ -495,7 +497,8 @@
   "fllink.browser.Browser.restore_tab": [],
   "fllink.browser.Browser.search": [
    "item",
-   "hits="
+   "hits=",
+   "deadline="
   ],
   "fllink.browser.Browser.selected": [],
   "fllink.browser.Browser.to_all_tab": [],
@@ -509,7 +512,8 @@
   "fllink.browser.Browser.walk": [
    "item",
    "max_steps=",
-   "step="
+   "step=",
+   "deadline="
   ],
   "fllink.browser.after_job": [],
   "fllink.browser.ensure_channel": [

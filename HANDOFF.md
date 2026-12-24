@@ -174,6 +174,11 @@ plug-in keeps in the project, used to name the change log).
     list it reads and at the end of every job, also after an error, while the job's "Allow" still holds
     (`browser.after_job`). A plug-in name is looked up in the tab PLUGINS first, without keys: the search in ALL
     found no "3x Osc" (0 hits), PLUGINS lists '3x Osc.fst' (type 4) in folders (type -100).
+    FL previews every sample `navigateBrowser` selects (TR, Tim: "dauert dumm lange und macht nervige sounds"), so
+    `find` never walks the tab ALL unless `walk=True`; samples (by extension, or found on disk in Packs) never go to
+    PLUGINS; one `find` stops after `browser.LIMIT` seconds; a plug-in's place in PLUGINS is remembered
+    (`browser-cache.json`) and checked. The Allow card is asked once per job: if it runs out, later key steps of
+    the same job fail at once instead of asking again.
 
 18. **A script is read before it runs, and only certain errors stop it.** `check.py` takes commands, arguments and types
     from the classes and annotations themselves, so keep annotations true: a parameter that also takes text is

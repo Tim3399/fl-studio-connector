@@ -8,6 +8,7 @@ is checked: the whole channel list before and after, and FLLink stops at the fir
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 from .bridge import FLError
 from .platforms import current as platform
@@ -19,6 +20,59 @@ NEXT, PREV, TAB_RIGHT, TAB_LEFT = 41, 40, 43, 42
 # ui.navigateBrowserTabs does NOT wrap: right from SOUNDS stays on STARRED, left from PROJECT stays on ALL. It returns
 # the new tab's name. Tim: FLLink never goes into STARRED, and if the browser is there, FLLink gets it out. So FLLink
 # only steps LEFT, which reaches ALL from every tab and passes STARRED never (only a start there leaves it).
+
+
+LIMIT = 30.0     # seconds one find() may take (Tim: walking took far too long)
+# Walking the tab ALL passes samples, and FL previews every sample it selects: loud, and slow (Tim, 24 Dec 2026). So
+# samples and presets come only from FL's search; a walk through ALL happens only when asked for (walk=True).
+
+
+def _cache_file():
+    from .paths import session_dir
+    return session_dir() / "browser-cache.json"
+
+
+def _cache() -> dict:
+    import json
+    try:
+        return json.loads(_cache_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _remember(key: str, steps: int) -> None:
+    import json
+    data = _cache()
+    data[key] = steps
+    try:
+        _cache_file().write_text(json.dumps(data), encoding="utf-8")
+    except OSError:
+        pass                                                      # only a shortcut
+
+
+def _kind(name: str, midi_file: str | None = None) -> str:
+    """"plugin", "sample:<where on disk>", "sample" or "other" (a preset, or not known): which way find() goes.
+    A sample never goes to the tab PLUGINS (TR: 440 steps there for "909 Ride.wav")."""
+    from . import plugindb
+    stem, ext = (name.rsplit(".", 1)[0], "." + name.rsplit(".", 1)[1].lower()) if "." in name else (name, "")
+    if ext == ".fst":
+        return "plugin"
+    if ext and ext not in plugindb.SOUND:
+        return "other"
+    try:
+        known = {_plain(n) for n in [*plugindb.instruments(), *plugindb.effects()]}
+    except OSError:
+        known = set()
+    if not ext and _plain(stem) in known:
+        return "plugin"
+    try:
+        hits = [h for h in plugindb.samples(midi_file, stem, limit=50)
+                if _plain(Path(h["file"]).stem) == _plain(stem)]
+    except OSError:
+        hits = []
+    if hits:
+        return "sample:" + str(Path(hits[0]["file"]).parent)
+    return "sample" if ext else "plugin"                          # no extension, not on disk: try PLUGINS first
 
 
 def _plain(text: str) -> str:
@@ -120,7 +174,8 @@ class Browser:
                 return True
         return False
 
-    def in_plugins(self, item: str, max_steps: int = 1500, step: int = 40) -> tuple[str, int]:
+    def in_plugins(self, item: str, max_steps: int = 1500, step: int = 40,
+                   deadline: float | None = None) -> tuple[str, int]:
         """Walk the tab PLUGINS, without FL's search (TR, FL 26.1.6: the search in ALL found no "3x Osc", while
         PLUGINS lists '3x Osc.fst' after 153 steps, in folders such as 'Synth classic'). No keys needed."""
         parent, name = _split(item)
@@ -129,7 +184,18 @@ class Browser:
         if not self.to_tab("PLUGINS"):
             raise FLError("FL's browser has no tab PLUGINS.")
         self.to_top()
-        return self._scan(name, parent, max_steps, step)
+        key = f"PLUGINS/{_plain(item)}"
+        known = _cache().get(key)
+        if isinstance(known, int) and 0 < known <= max_steps:     # the place from last time: one batch, checked
+            self.fl.bridge.batch([("ui.navigateBrowser", [NEXT, True])] * known)
+            now = self.selected()
+            if self._hit(now, name, parent):
+                return now
+            self.to_top()                                         # the list changed: walk it once more
+        got = self._scan(name, parent, max_steps, step, deadline)
+        if self.found_at:
+            _remember(key, self.found_at)
+        return got
 
     def clear_search(self) -> None:
         """Empty FL's browser search field if FLLink typed into it (TR: "3x Osc" stayed after a failed job and the
@@ -182,26 +248,38 @@ class Browser:
         raise FLError("FL's browser showed no usable list and nobody switched it to 'All' although FLLink Tap asked. "
                       "Nothing was changed; run the step again to ask once more.")
 
-    def find(self, item: str, max_steps: int = 1500, step: int = 40, hits: int = 200) -> tuple[str, int]:
+    def find(self, item: str, max_steps: int = 1500, step: int = 40, hits: int = 60,
+             walk: bool = False) -> tuple[str, int]:
         """Select `item` in FL's browser: a name ("FLEX", "22in Kick.wav") or a path whose last folder must match too
-        ("Kicks/22in Kick.wav"). A plug-in name (no extension, or .fst) first in the tab PLUGINS without keys (TR);
-        then FL's own search in the tab ALL (Ctrl+F, the name, Enter) and its short result list, opening folders;
-        walking the whole browser only as a fallback (Tim: too slow). The search field is empty again after the job,
-        also after a failure. Returns (caption, file type); FLError if it is not found."""
+        ("Kicks/22in Kick.wav"). A plug-in name (no extension, or .fst) first in the tab PLUGINS without keys (TR),
+        from the remembered place if FLLink found it before. Samples and presets only through FL's own search in the
+        tab ALL (Ctrl+F, the name, Enter) and its short result list: walking ALL previews every sample it passes
+        (Tim: slow and loud), so it happens only with walk=True. At most LIMIT seconds. The search field is empty
+        again after the job, also after a failure. Returns (caption, file type); FLError if it is not found."""
         name = _split(item)[1]
+        deadline = time.monotonic() + LIMIT
         tried: list[str] = []
         try:
-            if "." not in name or name.lower().endswith(".fst"):        # a plug-in: the tab PLUGINS, no keys
+            midi_file = self.fl.info().get("midi_file")
+        except Exception:                                         # only for finding samples on disk
+            midi_file = None
+        kind = _kind(name, midi_file)
+        try:
+            if kind == "plugin":                                  # the tab PLUGINS, no keys; never for samples (TR)
                 try:
-                    return self.in_plugins(item, min(max_steps, 800), step)
+                    return self.in_plugins(item, min(max_steps, 800), step, deadline)
                 except FLError as e:
                     tried.append(f"Tab PLUGINS: {e}")
             try:
-                return self.search(item, hits)
+                return self.search(item, hits, deadline)
             except FLError as e:
                 tried.append(str(e))
+            if not walk:
+                where = f" The file is {kind[7:]}." if kind.startswith("sample:") else ""
+                raise FLError(" ".join(tried) + where + " FLLink does not walk the whole browser: that previews "
+                              "every sample it passes. Check the name (as FL's browser shows it), or pass walk=True.")
             try:
-                return self.walk(item, max_steps, step)
+                return self.walk(item, max_steps, step, deadline)
             except FLError as e:
                 tried.append(f"Walking the browser: {e}")
                 raise FLError(" ".join(tried)) from None
@@ -209,7 +287,7 @@ class Browser:
             self.restore_tab()                                    # also on failure: never stuck in STARRED (Tim)
             raise
 
-    def search(self, item: str, hits: int = 200) -> tuple[str, int]:
+    def search(self, item: str, hits: int = 60, deadline: float | None = None) -> tuple[str, int]:
         """FL's browser search: Ctrl+F, the name, Enter. FL shows the results with their folders (TR: the selection
         lands on a folder such as "3x Osc" in Channel presets, F3 does not move it), so FLLink walks down the result
         list, opening folders, to the item itself. Needs FL in front (keys)."""
@@ -237,7 +315,7 @@ class Browser:
         else:
             raise FLError(f"FL's browser search did not take {name!r} (the selection did not move).")
         try:
-            return self._scan(name, parent, hits, 20)
+            return self._scan(name, parent, hits, 20, deadline)
         except FLError:
             raise FLError(f"FL's browser search found no {item!r} in its first {hits} results "
                           f"(searched for {name!r}).") from None
@@ -260,18 +338,23 @@ class Browser:
         b.batch([("ui.navigateBrowser", [NEXT, False])] * up)
         return found
 
-    def walk(self, item: str, max_steps: int = 1500, step: int = 40) -> tuple[str, int]:
+    def walk(self, item: str, max_steps: int = 1500, step: int = 40, deadline: float | None = None) -> tuple[str, int]:
         """Walk the browser (opening folders on the way) until `item` is selected. Slow on a big library."""
         parent, name = _split(item)
         self.clear_search()                                       # a search left in the field filters the list
         self.listing()
         self.to_top()                                             # from the first item, wherever the user was
-        return self._scan(name, parent, max_steps, step)
+        return self._scan(name, parent, max_steps, step, deadline)
 
-    def _scan(self, name: str, parent: str | None, max_steps: int, step: int) -> tuple[str, int]:
+    def _scan(self, name: str, parent: str | None, max_steps: int, step: int,
+              deadline: float | None = None) -> tuple[str, int]:
         b = self.fl.bridge
         walked, seen, folder, same = 0, [], None, 0
+        self.found_at = None                                      # steps from where the walk began, for the cache
         while walked < max_steps:
+            if deadline is not None and time.monotonic() > deadline:
+                raise FLError(f"{name!r} not found in FL's browser within {LIMIT:g} s ({walked} items looked at). "
+                              "Check the name, or give the folder too, e.g. 'Kicks/22in Kick.wav'.")
             ops = []
             for _ in range(step):
                 ops += [("ui.navigateBrowser", [NEXT, True]), ("ui.getFocusedNodeCaption", []),
@@ -283,6 +366,7 @@ class Browser:
                 if kind is not None and kind <= FOLDER:
                     folder = cap
                 elif _same(cap, name) and (parent is None or _plain(folder or "") == _plain(parent)):
+                    self.found_at = walked - step + k + 1
                     return self._back_to(name, step - 1 - k)
                 same = same + 1 if seen and seen[-1] == cap else 0
                 seen.append(cap)

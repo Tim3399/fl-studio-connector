@@ -209,13 +209,13 @@ _busy: dict | None = None
 
 ASK_INPUT = True                                 # tests turn it off: no one there to click
 INPUT_TIMEOUT = 180.0
-_input = {"ok": False, "used": False}
+_input = {"ok": False, "used": False, "refused": False}
 
 
 def new_job() -> None:
     """A new job (one `fllink exec` script, one MCP call) starts: before its first key or mouse click FLLink asks the
     user again (Tim: once per job, the next call needs a new confirmation)."""
-    _input["ok"] = _input["used"] = False
+    _input["ok"] = _input["used"] = _input["refused"] = False
 
 
 def took_keys() -> bool:
@@ -229,12 +229,16 @@ def allow_input(fl, what: str) -> None:
     if _input["ok"] or not ASK_INPUT:
         return
     from .bridge import FLError
+    if _input.get("refused"):                    # TR: three ensure_channel, the card ran out twice for 180 s each
+        raise FLError(f"Mouse and keyboard were not allowed earlier in this job, so FLLink pressed no key for: {what}."
+                      " FLLink asks once per job; run the job again to ask once more.")
     try:
         ask_until(fl, "FLLink wants to use mouse and keyboard in FL for this job, starting with: "
                       f"{what}. Click Allow, then keep your hands off mouse and keyboard until the orange card is "
                       "gone. FLLink asks again for the next job.", lambda: False, INPUT_TIMEOUT,
                   what="allowing mouse and keyboard", confirm="Allow")
     except FLError:
+        _input["refused"] = True
         raise FLError(f"The user did not allow mouse and keyboard in FLLink Tap within {INPUT_TIMEOUT:g} s, so FLLink "
                       f"pressed no key for: {what}. Nothing of this step was changed. Run the job again to ask once "
                       "more; parts that need no keys work without asking.") from None

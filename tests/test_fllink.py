@@ -1422,12 +1422,56 @@ def test_plugin_comes_from_the_plugins_tab_without_search(rack):
     assert rack.tabs[rack.tab] == "ALL"                                             # back where it started
 
 
-def test_sample_search_that_finds_nothing_leaves_no_filter(rack):
-    """TR: FL's search found nothing, the text stayed, and the walk then saw an empty list in every tab."""
+def test_sample_search_that_finds_nothing_stops_without_walking_or_previews(rack):
+    """TR: FL's search found nothing, the text stayed, and the walk then saw an empty list in every tab. Tim: the
+    walk through ALL took far too long and played every sample it passed. Now: a clear error, no walk, no filter."""
     rack.search_works = False
-    rack.browser += [(f"Filler {k}", 4) for k in range(50)]
-    got = rack.fl.ensure_channel("Kick", "22in Kick.wav")                          # found by the walk instead
-    assert got["loaded"] == "22in Kick.wav" and not rack.filter
+    rack.browser += [(f"Filler {k}.wav", 7) for k in range(50)]
+    with pytest.raises(FLError, match="does not walk the whole browser"):
+        rack.fl.ensure_channel("Kick", "22in Kick.wav")
+    assert not rack.filter and not getattr(rack, "previews", 0) and rack.chan == ["808", "Voc"]
+    assert rack.fl.browser.find("22in Kick.wav", walk=True)[0] == "22in Kick.wav"   # only when asked for
+
+
+def test_a_sample_without_extension_never_goes_through_plugins(rack, tmp_path, monkeypatch):
+    """TR: "707 Crash" (Data\\Patches\\Packs\\Drums\\Cymbals\\707 Crash.wav) walked 440 steps in PLUGINS first."""
+    packs = tmp_path / "FL" / "Data" / "Patches" / "Packs" / "Drums" / "Cymbals"
+    packs.mkdir(parents=True)
+    (packs / "707 Crash.wav").write_bytes(b"")
+    monkeypatch.setenv("FLLINK_FL_DIR", str(tmp_path / "FL"))
+    rack.search_works = False
+    with pytest.raises(FLError, match=r"The file is .*Cymbals"):
+        rack.fl.browser.find("707 Crash")
+    assert "PLUGINS" not in [e[1] for e in rack.log if isinstance(e, tuple) and e[0] == "tab"]
+
+
+def test_mouse_and_keyboard_are_asked_once_per_job(fake, monkeypatch):
+    """TR: three ensure_channel in one job, the Allow card ran out twice for 180 s each."""
+    asked = []
+    monkeypatch.setattr(_tap, "ASK_INPUT", True)
+    monkeypatch.setattr(_tap, "ask_until", lambda *a, **k: asked.append(1) or (_ for _ in ()).throw(FLError("t")))
+    _tap.new_job()
+    for _ in range(3):
+        with pytest.raises(FLError):
+            _tap.allow_input(fake.fl, "Alt+C")
+    assert asked == [1]
+    _tap.new_job()
+    with pytest.raises(FLError):
+        _tap.allow_input(fake.fl, "Alt+C")
+    assert asked == [1, 1]                                                     # the next job asks again
+
+
+def test_plugin_place_is_remembered_so_the_next_find_is_one_batch(rack):
+    """Tim: 153 steps to "3x Osc" in PLUGINS took too long. The place found is kept; next time one checked batch."""
+    rack.plugins_tab = [("Effects", -100)] + [(f"Fx {k}.fst", 4) for k in range(150)] + [("3x Osc.fst", 4)]
+    rack.fl.browser.find("3x Osc")
+    batches = []
+    real = rack.fl.bridge.batch
+    rack.fl.bridge.batch = lambda ops, *a, **k: batches.append(len(ops)) or real(ops, *a, **k)
+    assert rack.fl.browser.find("3x Osc")[0] == "3x Osc.fst"
+    assert sum(1 for n in batches if n >= 100) == 1                           # no walk in steps of 40 again
+    rack.plugins_tab.insert(1, ("New plug-in.fst", 4))                          # the list changed: walks again
+    assert rack.fl.browser.find("3x Osc")[0] == "3x Osc.fst"
 
 
 def test_browser_empty_view_asks_the_user(rack, monkeypatch):
@@ -1697,6 +1741,9 @@ def test_keys_wait_for_the_users_allow_once_per_job(fake, monkeypatch):
         pass
     with pytest.raises(FLError, match="pressed no key"):
         _tap.check_input("a key")
+    with pytest.raises(FLError, match="not allowed earlier in this job"), fake.fl.busy("Again", keys=True):
+        pass                                         # TR: no second 180 s card in the same job
+    _tap.new_job()
     asked = []
     monkeypatch.setattr(_tap, "confirmed", lambda: asked.append(1) or True)
     with fake.fl.busy("Sorting", keys=True), fake.fl.busy("Again", keys=True):
