@@ -244,11 +244,43 @@ fl.newtone("Lead Vox", key="A minor")         # correct it in NewTone, check it 
 ```
 
 `fl.tuning` measures a single voice (an audio clip channel, a recording from `fl.listen` or a file); chords and full
-mixes have no single pitch. `fl.newtone` measures the clip, loads NewTone on its mixer track and lets FLLink Tap show the
-clicks that only work in NewTone's own window: load the file, turn Center up, move the notes that do not fit the key,
-Send to playlist. FLLink then finds the new audio clip, measures it against the targets and mutes the original channel
-once the new clip lies in its place. If the result misses the targets, the new clip is muted and the original plays on.
-Not yet tested in a real FL.
+mixes have no single pitch. `fl.newtone` measures the clip, loads NewTone on its mixer track and lets FLLink Tap show
+the clicks that only work in NewTone's own window: load the file, move the notes in the plan, Send to playlist. It asks
+for the global Center knob only when every note is held steadily; glides and vibrato are listed as marks, not as moves.
+A note the user leaves as sung is listed under `skipped`. `preview=True` returns the plan without opening NewTone,
+`bars=(41, 49)` limits it to one part and `plan=` takes the moves of `fl.compare_voices`. FLLink then finds the new
+audio clip and measures it against the targets. The original is muted only if the new clip covers every place it plays;
+for a part, FLLink Tap asks the user to remove only the clips that were replaced. After an abort or a miss the original
+plays on.
+Neither command saves the project. With unsaved changes FLLink reads the last save and says so (`stale`, `note`). If the
+channel cannot be told apart from another one, it stops and asks for a file or a solo take. Not yet tested in a real FL.
+
+### Lead, double and the vocal chain
+
+```python
+r = fl.compare_voices("Lead Vox", "Double", bars=(41, 49), key="F# minor")   # reads only
+r["listen"]                                   # up to 3 places to hear: bar, file time, cents, WAV (lead, double, both)
+fl.newtone("Double", plan=r["plan"]["double"], bars=(41, 49))                # the user makes the moves, FLLink measures
+fl.compare_voices("Lead Vox", "Double", bars=(41, 49), key="F# minor", before=r)   # same places again, A/B files
+fl.pitcher_check("Lead Vox", bars=(41, 49))   # what Pitcher really changes: sung and corrected pitch per note
+fl.vocal_check("Lead Vox", bars=(41, 49), double="Double", key="F# minor")   # the whole chain, "next" says what first
+fl.space("Vocal Verb")                        # direct, wet, slot mix, sends, predelay, decay, sync, each on its own
+fl.compare_effect("Master", 3, bars=(49, 57)) # one effect on and off at equal loudness (Emphasis, a clipper, ...)
+```
+
+`fl.compare_voices` records both tracks solo and the mix, pairs the held notes and corrects for the delay between them
+before it compares pitch. Only a clear, steady note 25 to 150 cents off its partner is a candidate. Thirds and other
+intervals count as harmony, late endings go to `timing`, everything doubtful to `marked`. `intent="harmony"` or
+`[(41, 43, "unison"), (43, 45, "free")]` sets what is wanted per bar. The time in the audio file is only given when the
+file's loudness curve matches the recording at the clip's place; with a stretched or replaced clip it is `None`. These
+limits are FLLink's own choice, tested with synthetic voices, not with real singing or a real FL.
+
+`fl.vocal_check` lists uneven phrases, dropping word endings, loud breaths, sharp S sounds, what Pitcher does and how much
+each compressor takes away per band and in total. It names effects that run in another order than pitch, EQ, saturation,
+compression, space; scripts cannot move them. It changes nothing.
+
+Before every block of writes FLLink checks that the effect still sits in its slot. If the user moved it, or swapped two
+instances of one plug-in, nothing is written and the message names the new order.
 
 Recordings of a bar range follow tempo changes: FLLink reads the tempo FL plays at the start, middle and end of the
 range (and the song start); if one differs, it adds up the range bar by bar.
@@ -657,9 +689,11 @@ log follows the project across renames and machines. Without a tap the id is the
   `~/FLLink/backups/<name>.flp.before`.
 - Scripts cannot start a piano-roll script or an export; the user does that once, asked by FLLink Tap.
 - Soundgoodizer gives scripts no parameters (seen in FL 26.1.6). `t.soundgoodizer` loads it from a preset file FLLink
-  writes with the wanted mode and amount (not live-tested yet). Every new setting takes another slot and puts the old
-  instance to mix 0; if that would change the order of the effects or no slot is free, FLLink Tap asks the user to set
-  it. The setting cannot be read back.
+  writes with the wanted mode and amount (not live-tested yet). The first change takes another slot and puts the old
+  instance to mix 0. With one unused instance left behind, if a new one would change the order of the effects, or if no
+  slot is free, FLLink Tap asks the user to set the open one. The setting cannot be read back: `fx.settings()` shows the
+  slot mix from FL and, apart from it, the mode and amount FLLink set in this session.
+- Reverbs and delays: `fl.space` shows only what FL reports. The impulse response loaded in EW Spaces II is not among it.
 - The WaveShaper's curve and Distructor's modules can only be set through presets.
 - `restore` also brings back names and colours, but not notes and not markers.
 - The SIDECHAIN input of Fruity Limiter is chosen in its window: `fl.sidechain` asks the user in FLLink Tap and
@@ -673,7 +707,10 @@ log follows the project across renames and machines. Without a tap the id is the
 - Recording runs in real time.
 - While FLLink records, FL's transport belongs to it. If Play or Stop is pressed or the position moved during a take
   (FLLink Tap's song positions show the break), the take is thrown away and recorded again, up to three times; a
-  playback that already runs is stopped first, because FL's play command is play/pause.
+  playback that already runs is stopped first, because FL's play command is play/pause. A take that is too short or
+  starts elsewhere is an error, never a result.
+- After a take FLLink puts Record, solo, mutes, selection, loop mode and position back and reads them again. If another
+  project was opened meanwhile, it writes nothing there and says what could not be put back.
 
 ## Steps, progress and mouse and keyboard
 

@@ -89,6 +89,9 @@ tap.py ◄── ~/FLLink/tap/take*.f32 ◄── FLLink Tap (VST3 in FL's mixer
 | `fllink/skills/` | Commands that do a whole job in one call. `style.py`: instrument groups, the HIG "system" theme, `fl.style()`, sorting the mixer with Alt+arrow. `SkillCommands` hands every skill to `FL` |
 | `fllink/pitchtrack.py`, `skills/newtone.py` | Pitch of a single voice (YIN) and the NewTone flow: FLLink Tap asks for the clicks, FLLink measures the new clip |
 | `fllink/sibilance.py`, `skills/deess.py`, `fx/multiband.py` | Sibilants of a voice (pure audio), the de-esser loop (record, set, measure, correct) and Fruity Multiband Compressor, whose parameters are sorted by the words in their names at run time |
+| `fllink/putback.py` | Undoing temporary steps after a recording: same project first (`Guard`), effects followed to their new slot, everything read back |
+| `fllink/unison.py`, `phrasing.py` (pure audio), `skills/vocals.py` | Two voices matched note by note; phrases, endings and breaths; `fl.compare_voices`, `fl.pitcher_check`, `fl.vocal_check` |
+| `fllink/skills/space.py`, `skills/effect_ab.py` | `fl.space`: reverb and delay settings apart from each other. `fl.compare_effect`: one effect on and off at equal loudness |
 | `fllink/skills/reference.py` | `fl.compare_reference`: the mix against a finished song at equal loudness (bands, density, width), judged by the song's own range |
 | `fllink/knowledge/` | Search and `knowledge()`; one Markdown file per article in `articles/` |
 | `fllink/export/` | `route.py`: live or offline, decided from numbers (16 s limit, fallback to live). `offline.py`: FL's own export recorded by the tap, cut at beats. `encode.py`: formats, MP3 for models, gain instead of clipping, measurements. `files.py`: whole exports, file names |
@@ -199,6 +202,15 @@ plug-in keeps in the project, used to name the change log).
 19. **A script that changes something names its project** (`project.py`). A missing name is an error, not a hint: a hint
     comes when the wrong project is already changed. A new command counts as changing until it is listed in `READS`.
     FLLink Tap's id does not tell `Song.flp` from `Song_fllink.flp` ("Save as" copies it), so the file name decides.
+
+20. **Analysis never saves.** `fl.tuning`, `fl.newtone`'s plan and every check read the last save and say `stale` when FL
+    has unsaved changes. If the channel is not clear, stop and ask for a file; never save to make a check easier.
+21. **A slot number is not an effect.** The user moves effects while FLLink works. `Effect.check_place` runs before every
+    block of writes and raises `SlotMoved`; code that switches slots off and on uses `putback`, which follows the effect
+    and never writes into another project. No blind retry of an undo step.
+22. **A take counts only with the right length and song position** (`tap.Interrupted`). Never return a cut-off one.
+23. **Doubtful pitch is marked, not corrected.** Only steady notes become moves, harmony is no mistake, and a file time is
+    given only when the file matches the recording. Tests use synthetic voices; no recordings in the repository.
 
 ## 6. What to know about FL and the API
 
