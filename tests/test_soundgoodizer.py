@@ -55,7 +55,24 @@ def test_a_new_setting_replaces_the_instance(sound):
     rack = sound.fx[1]
     assert again.slot == 1 and _loaded(sound) == ("B", 55)
     assert (rack[0].mix, rack[1].mix) == (0, 0.5) and "slot 1" in again.report["replaces"]
-    assert sound.fl.track("Kick").soundgoodizer(mode="D").slot == 2 and _loaded(sound) == ("D", 55)
+    assert again.settings() | {"known_from": ""} == {"slot_mix": 0.5, "mode": "B", "amount": 55, "known_from": ""}
+
+
+def test_no_pile_of_instances(sound, monkeypatch):
+    """The first change loads one more; with that one left behind, the user sets the open one."""
+    asked = []
+    monkeypatch.setattr("fllink.tap.ask_until", lambda fl, steps, *a, **k: asked.append(steps))
+    sound.fl.track("Kick").soundgoodizer(mode="B", amount=40).amount(55)
+    fx = sound.fl.track("Kick").soundgoodizer(mode="D")
+    assert fx.slot == 1 and len(sound.loaded) == 2 and "click D" in asked[0] and "55 %" in asked[0]
+    assert fx.settings()["mode"] == "D"
+
+
+def test_a_moved_instance_is_no_longer_known(sound):
+    fx = sound.fl.track("Kick").soundgoodizer(mode="B", amount=40)
+    sound.fx[1] = {3: sound.fx[1][0]}
+    with pytest.raises(FLError, match="slot 3"): fx.settings()
+    assert sound.fl.track("Kick").fx[0].settings()["mode"] is None
 
 
 @pytest.mark.parametrize("full", [False, True])
