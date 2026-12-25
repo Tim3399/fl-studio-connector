@@ -465,8 +465,8 @@ private:
 	void writeLoop ()
 	{
 		std::vector<float> chunk;
-		FILE* wav = nullptr;
-		FILE* idx = nullptr;
+		FILE* audioFile = nullptr;
+		FILE* indexFile = nullptr;
 		FILE* beats = nullptr;
 		std::filesystem::path base;
 		int64 frames = 0;
@@ -474,13 +474,13 @@ private:
 		int32 fileChannels = 2;
 		bool fileOffline = false;
 		auto close = [&] (bool done) {
-			if (wav)
-				std::fclose (wav);
-			if (idx)
-				std::fclose (idx);
+			if (audioFile)
+				std::fclose (audioFile);
+			if (indexFile)
+				std::fclose (indexFile);
 			if (beats)
 				std::fclose (beats);
-			wav = idx = beats = nullptr;
+			audioFile = indexFile = beats = nullptr;
 			if (!base.empty ())
 			{
 				writeJson (base, fileRate, frames, overflow.load (), done, fileChannels, fileOffline);
@@ -513,8 +513,8 @@ private:
 						file += suffix;
 						return std::fopen (file.string ().c_str (), "wb");
 					};
-					wav = openPart (".f32");
-					idx = openPart (".idx");
+					audioFile = openPart (".f32");
+					indexFile = openPart (".indexFile");
 					beats = openPart (".ppq");
 					writeJson (base, fileRate, 0, false, false, fileChannels, fileOffline);
 				}
@@ -524,14 +524,14 @@ private:
 					size_t got = 0;
 					while (got < chunk.size ())           // samples are pushed before their event
 						got += audio.pop (chunk.data () + got, chunk.size () - got);
-					if (wav)
-						std::fwrite (chunk.data (), sizeof (float), chunk.size (), wav);
-					if (idx)
+					if (audioFile)
+						std::fwrite (chunk.data (), sizeof (float), chunk.size (), audioFile);
+					if (indexFile)
 					{
 						int64 t = e.projectTime;
 						int32 rec[2] = {e.frames, e.flags};
-						std::fwrite (&t, sizeof t, 1, idx);
-						std::fwrite (rec, sizeof rec, 1, idx);
+						std::fwrite (&t, sizeof t, 1, indexFile);
+						std::fwrite (rec, sizeof rec, 1, indexFile);
 					}
 					if (beats)
 						std::fwrite (&e.ppq, sizeof e.ppq, 1, beats);
