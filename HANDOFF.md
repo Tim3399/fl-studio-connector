@@ -91,12 +91,13 @@ tap.py ◄── ~/FLLink/tap/take*.f32 ◄── FLLink Tap (VST3 in FL's mixer
 | `fllink/sibilance.py`, `skills/deess.py`, `fx/multiband.py` | Sibilants of a voice (pure audio), the de-esser loop (record, set, measure, correct) and Fruity Multiband Compressor, whose parameters are sorted by the words in their names at run time |
 | `fllink/skills/reference.py` | `fl.compare_reference`: the mix against a finished song at equal loudness (bands, density, width), judged by the song's own range |
 | `fllink/knowledge/` | Search and `knowledge()`; one Markdown file per article in `articles/` |
-| `fllink/export/` | `route.py`: live or offline, decided from numbers (16 s limit, fallback to live). `offline.py`: FL's own export recorded by the tap, cut at beats. `files.py`: formats, MP3 for models, gain instead of clipping, measurements |
+| `fllink/export/` | `route.py`: live or offline, decided from numbers (16 s limit, fallback to live). `offline.py`: FL's own export recorded by the tap, cut at beats. `encode.py`: formats, MP3 for models, gain instead of clipping, measurements. `files.py`: whole exports, file names |
 | `fllink/tap.py` | FLLink Tap: build, install, start check, recording, status file for its window |
 | `fllink/changelog.py` | Per-project log of every change made through the bridge |
-| `fllink/effects.py` | Effect commands in real units, table `SPECS` |
+| `fllink/effects.py`, `fx/specs.py` | Effect commands in real units; the table `SPECS` and matching names live in `fx/specs.py`. `fx/registry.py`: plug-in classes by name |
 | `fllink/arrange.py`, `hotkey.py` | Names, colours, patterns, notes, markers; shortcuts for the piano-roll script and moving mixer tracks |
 | `fllink/playlist.py`, `sections.py` | The arrangement read from the saved file; playlist ranges copied, duplicated and deleted with FL's keys, checked and undone |
+| `fllink/units.py` | The length unit of patterns (from the saved file) for `arrange.py` and `songplan.py` |
 | `fllink/songplan.py` | `fl.arrange(plan)`: `make_plan` (pure) finds the fewest clicks and the copies that fill the plan; the rest runs it |
 | `fllink/style.py` | Only keeps the old import path valid; the code is in `fllink/skills/style.py` |
 | `fllink/audio.py`, `meters.py` | LUFS, true peak, bands, overlaps; FL's meters |
@@ -104,7 +105,7 @@ tap.py ◄── ~/FLLink/tap/take*.f32 ◄── FLLink Tap (VST3 in FL's mixer
 | `fllink/plugindb.py`, `paths.py` | Plug-in database (user's and FL's built-in), presets, FL folders |
 | `fllink/guide.py` | The model's guide (`INSTRUCTIONS`), `run_code` for whole scripts, reporting recordings |
 | `fllink/wake.py` | MIDI wake-up; sandbox detection (`CODEX_SANDBOX`, macOS only; Windows does not set it) |
-| `fllink/check.py`, `project.py` | Before the first step: the script's syntax, names, commands, arguments and types; the project it is for against the open one |
+| `fllink/check.py`, `project.py`, `projectfile.py` | Before the first step: the script's syntax, names, commands, arguments and types; the project it is for against the open one |
 | `fllink/connector.py` | `fllink connect`: mailbox protocol, shims `exec.sh` / `exec.ps1` / `exec.cmd`, one session for all scripts; heartbeat `~/FLLink/tap/connector.json` and launcher `~/FLLink/connect.command` / `connect.cmd` for FLLink Tap's start button |
 | `fllink/mcp_server.py` | MCP server: `run_python`, `one_call`, `help`, `check_start`, resources, prompt |
 | `fllink/cli.py` | `install`, `install-plugin`, `check`, `doctor`, `learn`, `scan`, `listen`, `multitrack`, `notes`, `run`, `exec`, `connect`, `docs`, `log`, `restore`, `mcp` |
@@ -138,7 +139,10 @@ plug-in keeps in the project, used to name the change log).
 11. **Operating-system code only in `fllink/platforms`.** A new difference between macOS and Windows gets one
     function with the same name and parameters in `macos.py` and `windows.py`.
 12. **The public API is frozen in `tests/public_api.json`.** Adding passes. Moving code is fine while the old import
-    path still works. Removing or renaming is a decision for the pull request, not a side effect.
+    path still works. Removing or renaming is a decision for the pull request, not a side effect. A moved name that
+    the old module does not use itself stays reachable through that module's `__getattr__` and `_MOVED`, not
+    through an unused import. Modules do not import each other in a circle (CodeQL checks it): shared parts go into
+    a small module of their own, as `fx/specs.py`, `units.py`, `export/encode.py` and `projectfile.py` did.
 13. **One new thing is one new file:** a plug-in class in `fx/`, a skill in `skills/`, an article in
     `knowledge/articles/`, an export method in `export/`.
 14. **FLLink settles every precondition, never the model.** A model that uses FLLink for the first time must be able

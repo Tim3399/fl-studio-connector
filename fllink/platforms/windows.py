@@ -23,7 +23,7 @@ class MidiPort:
 
     def __init__(self, pick, name: str = "FLLink"):
         import ctypes
-        from ctypes import wintypes
+        import ctypes.wintypes as wintypes
 
         class Caps(ctypes.Structure):
             _fields_ = [("mid", wintypes.WORD), ("pid", wintypes.WORD), ("version", wintypes.UINT),
@@ -49,7 +49,7 @@ class MidiPort:
 
     def _create(self, name: str) -> None:
         import ctypes
-        from ctypes import wintypes
+        import ctypes.wintypes as wintypes
         try:
             dll = ctypes.WinDLL("teVirtualMIDI64.dll" if ctypes.sizeof(ctypes.c_void_p) == 8 else "teVirtualMIDI.dll")
         except OSError:
@@ -119,7 +119,7 @@ def fl_window_title() -> str:
     """Such as "Song.flp - FL Studio 2026", which names the project."""
     import ctypes
     import re
-    from ctypes import wintypes
+    import ctypes.wintypes as wintypes
     user32, found = ctypes.windll.user32, []
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -193,7 +193,7 @@ def press_move_mixer_track(left: bool, times: int) -> bool:
 
 def _keys(keys: list[tuple[int, int]]) -> bool:
     import ctypes
-    from ctypes import wintypes
+    import ctypes.wintypes as wintypes
     user = ctypes.windll.user32
 
     kernel = ctypes.windll.kernel32
@@ -239,7 +239,7 @@ def _bring_to_front(user, hwnd) -> bool:
     """Windows lets a background program take the focus only in some cases. Try, in this order: a tap on Alt, then
     attaching to the input of the window in front (the usual way for tools); True if FL is in front afterwards."""
     import ctypes
-    from ctypes import wintypes
+    import ctypes.wintypes as wintypes
     kernel = ctypes.windll.kernel32
     target = wintypes.HWND(hwnd)
 

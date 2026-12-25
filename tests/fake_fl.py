@@ -401,7 +401,7 @@ class Fake:
         ch = self.roll_stuck if self.roll_stuck is not None else self.roll if self.roll is not None else self.selected
         _f, rows = self, self.scores.setdefault((self.pattern, ch), [])
         class Note:
-            def __init__(n): n.number, n.time, n.length, n.velocity, n.pan, n.color, n.slide, n.porta, n.muted, n.release, n.fcut, n.fres, n.pitchofs, n.group, n.repeats = 60, 0, 96, .8, .5, 0, False, False, False, .5, .5, .5, 0, 0, 0
+            def __init__(self): self.number, self.time, self.length, self.velocity, self.pan, self.color, self.slide, self.porta, self.muted, self.release, self.fcut, self.fres, self.pitchofs, self.group, self.repeats = 60, 0, 96, .8, .5, 0, False, False, False, .5, .5, .5, 0, 0, 0
         grid = self.steps.setdefault((self.pattern, ch), set())
         marks = []                                        # the note objects themselves: id() of a deleted one
         for step in sorted(grid):                         # step-sequencer steps are notes in the piano roll too

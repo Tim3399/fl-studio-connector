@@ -14,18 +14,16 @@ counts only while FLLink knows no file name: the project was never saved, or FL 
 from __future__ import annotations
 
 import ast
-import os
 import re
 import unicodedata
 
 from .changelog import is_change
-from .check import REFUSED
-from .platforms import current as platform
+from .projectfile import open_name
 
+REFUSED = "NOTHING RAN: "                      # the first words of every answer to a script that was not started
 UNSAVED = "unsaved"
 _NO_ID = "ohne-id"                                 # changelog.project_id() without a tap and without a title
 _ID = re.compile(r"[0-9a-f]{16}|titel-.*|" + _NO_ID)
-_FILE = re.compile(r"[^\\/:*?\"<>|]+?\.flp", re.I)
 
 # Commands that leave the project as it is; every other command of these classes changes it, new ones included.
 # FLLink Tap's start check loads only FLLink's own plug-in and must work before anything else, so it counts as reading.
@@ -91,21 +89,6 @@ def declared(code: str) -> str:
         if m := re.match(r"#\s*project\s*:\s*(.+)", line, re.I):
             return m[1].strip()
     return ""
-
-
-def open_name(fl) -> str | None:
-    """File name of the open project, or None: never saved, or FL does not show it."""
-    if os.environ.get("FLLINK_PROJECT"):
-        return os.path.basename(os.environ["FLLINK_PROJECT"])
-    title = fl.info()["title"]
-    if ".flp" not in title.lower():
-        title = platform.fl_window_title() or title
-    if found := _FILE.findall(title):                                 # also if FLLink cannot find the file itself
-        return found[0].strip()
-    try:
-        return fl._project_file()[0].name
-    except (ValueError, OSError):
-        return None
 
 
 def _plain(name: str) -> str:

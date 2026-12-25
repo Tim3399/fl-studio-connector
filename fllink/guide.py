@@ -374,7 +374,7 @@ def describe(item) -> str:
     if isinstance(item, str):
         return item
     try:
-        from .export.files import listening_copy
+        from .export.encode import listening_copy
         mp3, gain = listening_copy(item)
         copy = f"MP3 to listen to or attach: {mp3} ({mp3.stat().st_size / 1e6:.1f} MB)" + (
             f", {-gain:g} dB quieter than the recording, which goes above 0 dBFS" if gain else "") + "\n"

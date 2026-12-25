@@ -7,12 +7,7 @@ To add one: a module in this package with a subclass of Effect, decorated with @
 """
 from __future__ import annotations
 
-REGISTRY: dict[str, type] = {}
-
-
-def register(cls: type) -> type:
-    REGISTRY[cls.plugin.lower()] = cls
-    return cls
+from .registry import REGISTRY, register  # noqa: F401  (the plug-in modules import register from .registry)
 
 
 _loaded = False

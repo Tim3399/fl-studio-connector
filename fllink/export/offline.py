@@ -91,7 +91,7 @@ def arm(fl, path: Path | None, bars, fmt: str, stems: bool, overwrite: bool, pre
     try:                                         # also say it in FL's hint bar, where the user looks
         fl.bridge.call("ui.setHintMsg", "FLLink: press Ctrl+R and Start to export (any file name)")
     except Exception:
-        pass
+        pass  # the hint bar is a courtesy; the Tap card says the same
     return job
 
 

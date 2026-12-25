@@ -102,7 +102,7 @@ def fresh_projects(name: str, since: float, depth: int = 3) -> list[Path]:
                             and e.name.lower() not in _SKIP:
                         walk(Path(e.path), left - 1)
         except OSError:
-            pass
+            pass  # a folder we may not read is skipped
     for place in save_places():
         walk(place, depth)
     return sorted(found)

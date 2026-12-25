@@ -295,7 +295,7 @@ def ensure_track(fl, name: str, color=None):
         try:
             used |= {c["track"] for c in arrangement(fl)["clips"]}
         except FLError:
-            pass
+            pass  # no saved arrangement yet: no track is in use
         free = max(used, default=0) + 1
         if free > len(rows):
             raise FLError(f"All {len(rows)} playlist tracks are named or hold clips; none is free for {name!r}.")

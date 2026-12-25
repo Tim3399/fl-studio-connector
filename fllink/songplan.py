@@ -19,6 +19,7 @@ from contextlib import contextmanager
 
 from . import score, sections
 from .bridge import FLError
+from .units import length_unit
 
 E = 1e-3
 AUDIO, AUTOMATION = 4, 5                         # midi.CT_AudioClip, CT_AutoClip
@@ -227,7 +228,6 @@ class _Job:
         self.whole[item] = max(have, key=lambda n: (have[n], n)) if have else None
         size = [self.whole[item] or 0, math.ceil(end - E)]
         if item[0] == "pattern":
-            from .arrange import length_unit
             i = self.fl.info()
             size.append(self.fl.bridge.call("patterns.getPatternLength", item[1])
                         / (i["ppb"] / i["ppq"] * length_unit(self.fl)[0]))

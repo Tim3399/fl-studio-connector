@@ -19,11 +19,22 @@ from .bridge import Bridge, FLError
 from .effects import EffectCommands
 from .export import files as audio_files
 from .export import route
+from .export.encode import llm_bitrate
 from .export.files import safe_name
-from .fx.base import Effect, parse_value  # noqa: F401  (their home is fllink.fx.base; these names stay valid)
+from .fx import base as _fx_base
+from .fx.base import Effect
 from .meters import MeterWatch
 from .platforms import current as platform
 from .skills import SkillCommands
+
+_MOVED = {"parse_value"}                                     # lives in fllink.fx.base; old imports keep working
+
+
+def __getattr__(name: str):
+    if name in _MOVED:
+        return getattr(_fx_base, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 _K = 2.9974                                   # FL's fader curve: 0.8 is 0 dB, 1.0 is +5.6 dB
 _UNITY = math.exp(0.8 * _K) - 1
@@ -241,7 +252,7 @@ class FL(ProjectCommands, SkillCommands):
         try:
             self.bridge.call("ui.setHintMsg", f"FLLink: put {tap.NAME} into the last slot of the master")
         except FLError:
-            pass
+            pass  # the hint bar is a courtesy; the Tap card says the same
 
         def placed():
             now = tap.ensure(self, index)
@@ -640,7 +651,7 @@ class FL(ProjectCommands, SkillCommands):
             path = audio_files.default_path(self._project_name(), where + (" stems" if stems else ""),
                                             None if stems else fmt)
             if fmt == "mp3" and bitrate is None:
-                bitrate = audio_files.llm_bitrate(seconds + (tail if bars == "full" else 0))
+                bitrate = llm_bitrate(seconds + (tail if bars == "full" else 0))
         elif not stems and not path.suffix:
             path = path / f"{safe_name(self._title() or 'FLLink Export')}.{fmt}"
         options = {"bits": bits, "bitrate": bitrate, "clipping": clipping,
@@ -870,7 +881,7 @@ class FL(ProjectCommands, SkillCommands):
     def project_header(self) -> str:
         """One line naming the project FL has open: file, FLLink Tap's project id, unsaved changes. Every exec and
         run_python answer starts with it, so the model always knows which project it worked on."""
-        from .project import open_name
+        from .projectfile import open_name
         name, unsaved = open_name(self), bool(self.info().get("unsaved"))
         pid = self.changes.project_id()
         parts = [name or "file unknown (not saved yet, or not found)", f"id {pid}"]
@@ -989,7 +1000,7 @@ class FL(ProjectCommands, SkillCommands):
                     self._saved = [file, *[f for f in getattr(self, "_saved", []) if f != file][:9]]
                     return {"path": str(file), "project": p["open"], "bytes": file.stat().st_size}
             except OSError:
-                pass
+                pass  # FL is still writing the file: look again
             time.sleep(0.1)
         raise FLError(f"FL did not save {file.name} within {timeout:g} s. Is a dialog open in FL?")
 
@@ -1088,7 +1099,7 @@ class FL(ProjectCommands, SkillCommands):
         try:
             song["tempo"] = round(self.bridge.call("mixer.getCurrentTempo") / 1000, 3)
         except FLError:
-            pass
+            pass  # tempo stays unknown; the restore then leaves it alone
         if (self.info().get("script") or 0) >= 9:
             try:
                 got = self.bridge.call("link.rec", "main_swing", None)

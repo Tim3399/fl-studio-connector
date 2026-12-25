@@ -102,7 +102,7 @@ def check(fl, file=None) -> dict:
     try:
         names = {n: name for n, name, _ in fl.bridge.call("link.project")["patterns"]}
     except FLError:
-        pass
+        pass  # without FL's names the saved file's names are used
     song_names = {c["pattern"]: c["name"] for c in a["clips"] if "pattern" in c}
     rows, problems = [], []
     for number in sorted(set(names) | set(song_names)):

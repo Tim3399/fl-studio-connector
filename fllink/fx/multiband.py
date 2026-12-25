@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import re
 
-from ..effects import _set
-from . import register
+from .specs import _set
+from .registry import register
 from .base import Effect, parse_value
 
 BANDS = ("low", "mid", "high")

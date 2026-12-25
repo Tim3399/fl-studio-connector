@@ -593,7 +593,7 @@ class PluginTap:
             try:
                 meta = json.loads(base.with_suffix(".json").read_text(encoding="utf-8"))
             except (OSError, ValueError):
-                pass
+                pass  # the Tap is still writing the file: read it again next round
             time.sleep(0.02)
         if meta.get("overflow"):
             raise RuntimeError(f"{NAME}: buffer overflow, the disk was too slow. Please try again.")

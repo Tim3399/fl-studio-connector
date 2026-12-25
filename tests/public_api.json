@@ -793,6 +793,32 @@
   ],
   "fllink.effects.reference": [],
   "fllink.export": null,
+  "fllink.export.encode": null,
+  "fllink.export.encode.encode": [
+   "source",
+   "target",
+   "fmt",
+   "bits=",
+   "bitrate=",
+   "gain_db=",
+   "frames=",
+   "title=",
+   "comment="
+  ],
+  "fllink.export.encode.listening_copy": [
+   "clip"
+  ],
+  "fllink.export.encode.llm_bitrate": [
+   "seconds"
+  ],
+  "fllink.export.encode.lower_by": [
+   "clips",
+   "bits",
+   "clipping"
+  ],
+  "fllink.export.encode.scan": [
+   "path"
+  ],
   "fllink.export.files": null,
   "fllink.export.files.check": [
    "fmt",
@@ -1277,6 +1303,8 @@
    "**values"
   ],
   "fllink.fx.register": [],
+  "fllink.fx.registry": null,
+  "fllink.fx.registry.register": [],
   "fllink.fx.soundgoodizer": null,
   "fllink.fx.soundgoodizer.Soundgoodizer": null,
   "fllink.fx.soundgoodizer.Soundgoodizer.amount": [
@@ -1306,7 +1334,8 @@
   "fllink.fx.soundgoodizer.Soundgoodizer.setup": [
    "mode=",
    "amount=",
-   "mix="
+   "mix=",
+   "**values"
   ],
   "fllink.fx.soundgoodizer.make_preset": [
    "preset",
@@ -1322,6 +1351,18 @@
   ],
   "fllink.fx.soundgoodizer.read_preset": [
    "preset"
+  ],
+  "fllink.fx.specs": null,
+  "fllink.fx.specs.Control": null,
+  "fllink.fx.specs.Spec": null,
+  "fllink.fx.specs.apply": [
+   "fx",
+   "spec",
+   "values"
+  ],
+  "fllink.fx.specs.match": [
+   "control",
+   "names"
   ],
   "fllink.fx.wrap": [
    "fl",
@@ -1632,6 +1673,10 @@
    "fl",
    "wanted",
    "changing"
+  ],
+  "fllink.projectfile": null,
+  "fllink.projectfile.open_name": [
+   "fl"
   ],
   "fllink.score": null,
   "fllink.score.Notes": null,
@@ -2581,6 +2626,10 @@
   ],
   "fllink.tap.took_keys": [],
   "fllink.tap.vst3_dir": [],
+  "fllink.units": null,
+  "fllink.units.length_unit": [
+   "fl"
+  ],
   "fllink.wake": null,
   "fllink.wake.open_port": [],
   "fllink.wake.sandboxed": [],

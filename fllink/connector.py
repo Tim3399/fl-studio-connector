@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import sys
 import tempfile
 import threading
@@ -84,7 +85,7 @@ def boxes() -> list[Path]:
         try:
             found.append(_ensure(folder / WORKSPACE_BOX))
         except OSError:
-            pass
+            pass  # no workspace mailbox here: the others still work
     return found
 
 
@@ -233,7 +234,8 @@ def write_shims(box: Path | None = None) -> None:
     for name, text in (("exec.sh", SH), ("exec.ps1", PS1)):
         (box / name).write_text(text.replace("@@NOT_RUNNING@@", NOT_RUNNING), encoding="utf-8", newline="\n")
     (box / "exec.cmd").write_text(CMD, encoding="ascii", newline="")
-    os.chmod(box / "exec.sh", 0o755)                   # noqa: S103 - a script the user runs
+    shim = box / "exec.sh"                              # run as `sh exec.sh`; the owner may also start it directly
+    shim.chmod(shim.stat().st_mode | stat.S_IXUSR)      # read rights stay as the user's umask made them
 
 
 def launcher() -> Path:
@@ -453,7 +455,7 @@ def serve(fl=None, once: bool = False, with_tap: bool = False) -> None:
                 try:
                     jobs += [(p.stat().st_mtime, p) for p in (b / "jobs").glob("*.py")]
                 except OSError:
-                    pass
+                    pass  # the jobs folder is being written; the next round counts again
             live["queue"] = len(jobs)
             if live["batch"] and not jobs and time.time() - ended[0] > BATCH_GAP:
                 b = live["batch"]                            # all through: a "Done" card in front (Tim), but only
@@ -511,7 +513,7 @@ def serve(fl=None, once: bool = False, with_tap: bool = False) -> None:
                 return
             time.sleep(0.02)
     except KeyboardInterrupt:
-        pass
+        pass  # Ctrl+C ends the connector; finally cleans up
     finally:
         stop.set()
         for f in (*states, seen):

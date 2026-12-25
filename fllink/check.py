@@ -23,7 +23,8 @@ import typing
 from dataclasses import dataclass
 from pathlib import Path
 
-REFUSED = "NOTHING RAN: "                      # the first words of every answer to a script that was not started
+from .project import REFUSED, changes, raw_changes
+
 MAX_SHOWN = 12
 
 
@@ -684,13 +685,11 @@ class _Reader:
 
     # ---- does the script change the project? ----
     def note_change(self, node, target: Method, text: str) -> None:
-        from .project import changes
         if any(changes(cls, target.name, node) for cls, _ in target.functions):
             self.changes.append((node.lineno, text))
 
     def maybe_change(self, node, text: str) -> None:
         """A command on something FLLink cannot follow, such as a parameter: def louder(t): t.volume(change=1)."""
-        from .project import changes, raw_changes
         name, holder = node.func.attr, node.func.value
         if name in ("call", "batch") and isinstance(holder, ast.Attribute) and holder.attr == "bridge":
             if raw_changes(node):

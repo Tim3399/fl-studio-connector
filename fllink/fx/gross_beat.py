@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import re
 
-from ..effects import Control, Spec, match
-from . import register
+from .specs import Control, Spec, match
+from .registry import register
 from .base import Effect
 
 SLOTS = 36

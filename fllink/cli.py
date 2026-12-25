@@ -7,7 +7,8 @@ import json
 import sys
 from pathlib import Path
 
-from . import audio, effects, paths, plugindb, score
+from . import audio, paths, plugindb, score
+from .fx import specs as fx_specs
 from .sdk import FL
 
 
@@ -57,10 +58,10 @@ def learn(fl: FL, first_track: int | None = None, only: list[str] | None = None)
     instead (for new plug-in classes)."""
     free = _free_tracks(fl, first_track)
     report, n = {"fl": fl.info()}, 0
-    specs = {**effects.SPECS, "parametric_eq": effects.Spec("Fruity Parametric EQ 2", {
-        k: effects.Control((f"Band 1 {k}",)) for k in ("freq", "level", "width", "type", "order")})}
+    specs = {**fx_specs.SPECS, "parametric_eq": fx_specs.Spec("Fruity Parametric EQ 2", {
+        k: fx_specs.Control((f"Band 1 {k}",)) for k in ("freq", "level", "width", "type", "order")})}
     if only:
-        specs = {name: effects.Spec(name) for name in only}
+        specs = {name: fx_specs.Spec(name) for name in only}
     for kind, spec in specs.items():
         try:
             if n // 8 >= len(free):
@@ -72,7 +73,7 @@ def learn(fl: FL, first_track: int | None = None, only: list[str] | None = None)
             continue
         n += 1
         names = fx.names()
-        found = {k: effects.match(c, names) for k, c in spec.controls.items()}
+        found = {k: fx_specs.match(c, names) for k, c in spec.controls.items()}
         values = {}
         for i, name in fx._names[: 400 if only else 120]:
             start = fx._raw(i)
@@ -102,7 +103,7 @@ def doctor(fl: FL) -> None:
 
     step("Effects in the plug-in database", lambda: len(plugindb.effects()))
     have = {n.lower() for n in plugindb.effects()}
-    missing = [s.plugin for s in effects.SPECS.values() if s.plugin.lower() not in have]
+    missing = [s.plugin for s in fx_specs.SPECS.values() if s.plugin.lower() not in have]
     print(f"{'MISSING' if missing else 'OK     '} FL effects for the commands: {missing or 'all there'}")
     if step("Connection to FL", lambda: {k: fl.info()[k] for k in ("api", "tempo", "song_bars")}):
         step("Read the mixer", lambda: [t["name"] for t in fl.scan()])

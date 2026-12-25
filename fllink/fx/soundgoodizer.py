@@ -15,7 +15,7 @@ import struct
 from .. import paths, plugindb, score
 from ..bridge import FLError
 from .base import Effect
-from . import register
+from .registry import register
 
 NAME = "Soundgoodizer"
 MODES = "ABCD"
@@ -118,9 +118,13 @@ class Soundgoodizer(Effect):
     def _index(self, name: str) -> int:
         raise ValueError(f"FL gives scripts no parameters of {NAME}. Use setup(mode='B', amount=40).")
 
-    def setup(self, mode: str | None = None, amount: float | None = None, mix: float | None = None) -> Soundgoodizer:
+    def setup(self, mode: str | None = None, amount: float | None = None, mix: float | None = None,
+              **values) -> Soundgoodizer:
         """Set mode and amount. Returns the instance that has them: go on with that one. A value left out stays as
-        FLLink set it in this session; for a plug-in FLLink did not load, give both."""
+        FLLink set it in this session; for a plug-in FLLink did not load, give both. Other names are refused, as
+        Effect.setup refuses names its plug-in does not have."""
+        if values:
+            raise TypeError(f"{NAME} has only mode, amount and mix, not {', '.join(map(repr, values))}.")
         known = _known(self.fl).get(_key(self.fl, self.track, self.slot))
         setting = _wanted(mode, amount, known)
         slots = {s["slot"]: s for s in self.fl.bridge.call("link.slots", self.track.index)}

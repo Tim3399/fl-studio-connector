@@ -1,9 +1,9 @@
 """Fruity Limiter in real units."""
 from __future__ import annotations
 
-from ..effects import SPECS
+from .specs import SPECS
 from .base import Effect
-from . import register
+from .registry import register
 
 
 @register

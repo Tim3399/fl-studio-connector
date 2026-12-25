@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import re
 
-from ..effects import SPECS, _plain
+from .specs import SPECS, _plain
 from ..notetools import NAMES, key_of
 from .base import Effect
-from . import register
+from .registry import register
 
 # A note name standing alone: "C", "Note F#", "Bb"; not the A of "A3" (the tuning reference) or a letter in a word
 _NOTE = re.compile(r"(?<![A-Za-z0-9#])([A-G][#b]?)(?![A-Za-z0-9#])")

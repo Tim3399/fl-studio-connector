@@ -26,7 +26,7 @@ class Clip:
     def mp3(self) -> Path:
         """An MP3 of this recording for a model or an upload: 192 kbit/s, at most about 10 MB, next to the WAV. If the
         recording goes above 0 dBFS the MP3 is turned down instead of clipped. The WAV and .stats stay as recorded."""
-        from .export.files import listening_copy
+        from .export.encode import listening_copy
         return listening_copy(self)[0]
 
     def __str__(self):

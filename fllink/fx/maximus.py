@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 
 from .base import Effect, parse_value
-from . import register
+from .registry import register
 
 BANDS = ("low", "mid", "high", "master")
 _BAND = {"low": "low", "lo": "low", "mid": "mid", "medium": "mid", "high": "high", "hi": "high", "master": "master"}

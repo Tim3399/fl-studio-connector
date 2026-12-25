@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from . import hotkey
 from .bridge import FLError
 from .platforms import current as platform
+from .units import length_unit
 
 NOTES_VERSION = 5                # FLLinkNotes.pyscript this FLLink needs (v5 checks the notes it expects)
 
@@ -609,46 +610,12 @@ def _pattern_rows(b) -> dict[int, tuple]:
     return {i: (None if n == f"Pattern {i}" else n, c, size) for (i, n, c), size in zip(rows, sizes)}
 
 
-def length_unit(fl) -> tuple[int, str]:
-    """(FL's pattern length units per beat, how FLLink knows). FL's manual says beats (1); FLLink 0.6 took 16th steps
-    (4). An unused pattern has FL's default length of one bar, and a pattern without a length of its own ends with the
-    bar of its last note, so reading them tells. Reads only. If they say nothing, the manual counts."""
-    known = getattr(fl, "_pattern_unit", None)
-    if known is None:
-        b, i = fl.bridge, fl.info()
-        bar = i["ppb"] / i["ppq"]                                  # beats
-        used = {p for p, _, _ in b.call("link.project")["patterns"]}
-        free = [p for p in range(b.call("patterns.patternMax"), 0, -1) if p not in used][:3]
-        read = b.batch([("patterns.getPatternLength", [p]) for p in free]) if free else []
-        found = {{4: 1, bar: 1, 16: 4, 4 * bar: 4}.get(n) for n in read}
-        how = "an unused pattern"
-        if len(found) != 1 or None in found:
-            found, how = _units_from_file(fl, used, bar), "patterns of the saved project"
-        if len(found) != 1:
-            return 1, f"beats by FL's manual; not provable here (unused patterns read {read})"
-        unit = found.pop()
-        known = fl._pattern_unit = (unit, f"{'beats' if unit == 1 else '16th steps'}, seen on {how}")
-    return known
-
-
-def _units_from_file(fl, used: set, bar: float) -> set:
-    from . import score
-    try:
-        song = score.read_flp(fl._project_file()[0])
-    except (OSError, ValueError, IndexError, struct.error):
-        return set()
-    ends = {n: max(x[0] + x[2] for x in p["notes"]) / song.ppq for n, p in song.patterns.items()
-            if p["notes"] and n in used}
-    sizes = fl.bridge.batch([("patterns.getPatternLength", [n]) for n in ends]) if ends else []
-    return {unit for end, size in zip(ends.values(), sizes) for unit in (1, 4) if size == -(-end // bar) * bar * unit}
-
-
 def _mark_changed(fl) -> None:
     """Remember that FLLink changes patterns now: a project file saved earlier proves nothing about notes any more."""
     try:
         (fl.bridge.folder / "patterns_changed.txt").write_text(str(time.time()), encoding="utf-8")
     except OSError:
-        pass
+        pass  # the marker only speeds up the next read; FLLink reads the patterns anyway
 
 
 def _changed_at(fl) -> float:
@@ -698,7 +665,7 @@ def run_notes_script(fl, request: dict, prompt: bool = True, focus: int | None =
             try:
                 (d / "notes_request.json").write_text("{}", encoding="utf-8")
             except OSError:
-                pass
+                pass  # FLLinkNotes then finds no request and does nothing
 
 
 def _run_notes(fl, request, prompt, focus, check, dirs) -> dict:
@@ -707,7 +674,7 @@ def _run_notes(fl, request, prompt, focus, check, dirs) -> dict:
         try:
             (d / "notes_request.json").write_text(json.dumps({"id": rid, **request}), encoding="utf-8")
         except OSError:
-            pass
+            pass  # FLLinkNotes gets no request, and the wait below reports the timeout
     session, armed = fl.info()["session"], b.folder / "notes_armed.txt"
 
     def wait(seconds):

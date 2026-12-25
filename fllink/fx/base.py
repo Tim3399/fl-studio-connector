@@ -5,10 +5,11 @@ fllink/fx/__init__.py (_load).
 """
 from __future__ import annotations
 
-import time
-
 import itertools
 import re
+import time
+
+from .specs import apply
 
 _NUMBER = re.compile(r"([-+]?(?:\d+\.?\d*|\.\d+|inf))\s*(k?)\s*(hz|ms|sec|s\b|db|%|:1)?", re.I)
 
@@ -198,7 +199,6 @@ class Effect:
         What FL now shows goes to .report, what it did not take to .problems; print() shows both."""
         if self.spec is None:
             raise TypeError(f"FLLink has no named controls for {self.plugin}: use params() and set().")
-        from ..effects import apply
         unknown = set(values) - set(self.spec.controls)
         if unknown:
             raise TypeError(f"{self.plugin} has no {sorted(unknown)}. Known: {sorted(self.spec.controls)}")
