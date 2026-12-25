@@ -183,7 +183,10 @@ plug-in keeps in the project, used to name the change log).
     (Enter moves the selection to a folder such as "Fruity"). In PLUGINS that is '3x Osc.fst'. In ALL the first
     results are FL Cloud ('FL CLOUD', type -121; its samples type 13 preview when selected): never step there.
     The tab SOUNDS is FL Cloud's web page: keys never reach it, never use it. Local sample hits sit in a closed
-    folder "Packs" in the results; how to open it is not measured yet.
+    folder "Packs" in the results, which neither navigateBrowser(41, True) nor the right arrow opens. With the
+    extension ("909 Ride.wav") FL selects the local file itself (type 7). So FLLink types samples with their
+    extension (taken from disk if the call leaves it out), takes the selection only if it is that file, and never
+    moves in the list. A name in several folders on disk is refused when a folder is given.
 
 18. **A script is read before it runs, and only certain errors stop it.** `check.py` takes commands, arguments and types
     from the classes and annotations themselves, so keep annotations true: a parameter that also takes text is

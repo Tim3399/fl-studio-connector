@@ -1464,6 +1464,32 @@ def test_mouse_and_keyboard_are_asked_once_per_job(fake, monkeypatch):
     assert asked == [1, 1]                                                     # the next job asks again
 
 
+def test_sample_is_searched_with_its_extension_and_never_stepped_to(rack, tmp_path, monkeypatch):
+    """TR (FL 26.1.6): "909 Ride.wav" is selected by itself 2 s after the text; "909 Ride" selects 'FL CLOUD'. FLLink
+    types the file name with its extension (from disk if the call left it out) and never moves in the list."""
+    packs = tmp_path / "FL" / "Data" / "Patches" / "Packs" / "Drums" / "Cymbals"
+    packs.mkdir(parents=True)
+    (packs / "909 Ride.wav").write_bytes(b"")
+    monkeypatch.setenv("FLLINK_FL_DIR", str(tmp_path / "FL"))
+    rack.browser += [("Cymbals", -100), ("707 Crash.wav", 7), ("909 Ride.wav", 7)]
+    assert rack.fl.browser.find("909 Ride")[0] == "909 Ride.wav"
+    assert ("search", "909 Ride.wav") in rack.log and not getattr(rack, "previews", 0)
+    rack.search_works = False
+    with pytest.raises(FLError, match=r"did not select '909 Ride\.wav' by itself"):
+        rack.fl.browser.find("909 Ride.wav")
+    assert not getattr(rack, "previews", 0) and not rack.filter
+
+
+def test_a_sample_name_in_two_folders_is_refused_with_a_folder(rack, tmp_path, monkeypatch):
+    root = tmp_path / "FL" / "Data" / "Patches" / "Packs"
+    for folder in ("Kicks", "Snares"):
+        (root / folder).mkdir(parents=True)
+        (root / folder / "22in Kick.wav").write_bytes(b"")
+    monkeypatch.setenv("FLLINK_FL_DIR", str(tmp_path / "FL"))
+    with pytest.raises(FLError, match=r"Several samples are named '22in Kick\.wav'"):
+        rack.fl.browser.find("Snares/22in Kick.wav")
+
+
 def test_plugin_place_is_remembered_so_the_next_find_is_one_batch(rack, monkeypatch):
     """Without keys (no Allow in this job) FLLink cannot search; then the place found once is kept, and next time
     it is one checked batch instead of a walk (Tim: 153 steps to "3x Osc" took too long)."""
