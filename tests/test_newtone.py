@@ -79,6 +79,7 @@ def vox(fake, tmp_path, monkeypatch):  # noqa: F811 - pytest fixture
     fake.project = tmp_path / "Song.flp"
     fake.project.write_bytes(flp_maker.flp(fake.pl_clips, None, samples=fake.samples))
     monkeypatch.setenv("FLLINK_PROJECT", str(fake.project))
+    fake.keeps_original = False
     fake.cards, fake.tuned, fake.result = [], tuned, [(pitchtrack.target(m, fake_key), s) for m, s in SUNG]
 
     def user(fl, steps, done, timeout, every=0.5, what="", confirm=None):
@@ -92,10 +93,16 @@ def vox(fake, tmp_path, monkeypatch):  # noqa: F811 - pytest fixture
             fake.targets.append(0)
             fake.samples[2] = str(tuned)
             fake.pl_clips = [*fake.pl_clips, (4 * BAR, -3, 2 * BAR, 5)]
+        elif "delete the original" in steps:
+            if not fake.keeps_original:
+                fake.pl_clips = [c for c in fake.pl_clips if c[:2] != (4 * BAR, -2)]
         else:
             fake.pl_clips = [*fake.pl_clips, (12 * BAR, -3, 2 * BAR, 5)]
         fake.changed = 1
-        return done()
+        got = done()
+        if not got:
+            raise FLError("the user did nothing")
+        return got
     monkeypatch.setattr("fllink.tap.ask_until", user)
     return fake
 
@@ -105,7 +112,7 @@ fake_key = "C major"
 
 def test_tuning_takes_a_channel_or_a_file(vox, tmp_path):
     by_channel, by_file = vox.fl.tuning("Voc"), vox.fl.tuning(tmp_path / "take.wav")
-    assert by_channel == by_file and [n["note"] for n in by_file["notes"]] == ["C5", "D5", "F#5", "G5"]
+    assert by_channel == {**by_file, "stale": False} and [n["note"] for n in by_file["notes"]] == ["C5", "D5", "F#5", "G5"]
     with pytest.raises(FLError, match="has no audio file"):
         vox.fl.tuning("808")
 
@@ -148,3 +155,81 @@ def test_newtone_changes_nothing_when_not_needed_or_not_possible(vox, tmp_path):
     with pytest.raises(FLError, match="not an audio clip"):
         vox.fl.newtone("808")
     assert vox.cards == [] and not any(p.name == "NewTone" for t in vox.fx.values() for p in t.values())
+
+
+def _slide(a, b, seconds):
+    t = np.arange(int(seconds * RATE)) / RATE
+    phase = 2 * np.pi * np.cumsum(440 * 2 ** ((a + (b - a) * t / seconds - 69) / 12)) / RATE
+    return sum(np.sin(k * phase) / k for k in range(1, 6)) * 0.15
+
+
+def test_measuring_never_saves_the_project(vox):
+    """P0 of 0.8.0: an analysis overwrote the .flp. No save call, same bytes on disk, same unsaved flag."""
+    vox.changed, before = 1, vox.project.read_bytes()
+    r = vox.fl.tuning("Voc")
+    assert r["stale"] and "unsaved changes" in r["note"] and r["notes"]
+    vox.fl.newtone("Voc", key=fake_key, preview=True)
+    vox.fl.newtone("Voc", within=60)                             # nothing to correct
+    assert vox.saves == 0 and vox.changed == 1 and vox.project.read_bytes() == before
+    vox.chan.insert(1, "Pad")                                    # not in the saved file: channel numbers moved
+    vox.ctypes.insert(1, 0)
+    vox.targets.insert(1, 0)
+    with pytest.raises(FLError, match=r"not the same there.*solo recording"):
+        vox.fl.tuning("Voc")
+    assert vox.saves == 0 and vox.project.read_bytes() == before
+
+
+def test_the_new_clip_gets_the_vocal_chain(vox):
+    vox.cvol[1], vox.cpan[1] = .5, -.25
+    r = vox.fl.newtone("Voc", key=fake_key)
+    assert vox.targets[2] == 2 == r["settings"]["mixer_track"] and vox.cvol[2] == .5 and vox.cpan[2] == -.25
+
+
+def test_a_partial_correction_keeps_the_second_place(vox):
+    r = vox.fl.newtone("Voc", key=fake_key, bars=(5, 7))
+    assert not r["original_muted"] and r["original_plays_elsewhere"] == 1 and vox.ch_muted == set()
+    assert (12 * BAR, -2, 2 * BAR, 1) in vox.pl_clips and (4 * BAR, -2, 2 * BAR, 1) not in vox.pl_clips
+    assert "Leave its other 1 clips alone" in vox.cards[-1]
+
+
+def test_an_abort_leaves_the_original_audible(vox):
+    vox.keeps_original = True
+    with pytest.raises(FLError):
+        vox.fl.newtone("Voc", key=fake_key, bars=(5, 7))
+    assert vox.ch_muted == {2} and (4 * BAR, -2, 2 * BAR, 1) in vox.pl_clips
+
+
+def test_slides_are_left_as_sung(vox, tmp_path):
+    x = np.concatenate([_voice([(60.35, .6)]), _slide(60, 63, 1.0), np.zeros(4410), _voice([(64.02, .6)])])
+    sf.write(tmp_path / "take.wav", x, RATE)
+    r = vox.fl.newtone("Voc", preview=True)
+    assert not r["center_all"] and r["left_as_sung"] >= 1
+    assert len(r["moves"]) == 1 and "C5 to C5 (-35 cents)" in r["moves"][0] and vox.cards == []
+
+
+def test_a_plan_moves_only_its_notes(vox):
+    plan = [{"source_time": 0.72, "length": 0.5, "target_midi": 62, "bar": 5, "file": "take.wav"}]
+    r = vox.fl.newtone("Voc", plan=plan, preview=True)
+    assert r["moved"] == 1 and "D5 to D5 (-30 cents)" in r["moves"][0]
+    vox.result = [SUNG[0], (62, .6), *SUNG[2:]]
+    assert vox.fl.newtone("Voc", plan=plan)["after_cents"] < 5
+    vox.chan, vox.ctypes, vox.targets, vox.ch_muted = vox.chan[:2], vox.ctypes[:2], vox.targets[:2], set()
+    vox.pl_clips, vox.result = vox.pl_clips[:2], [(61.35, .6), (62, .6), *SUNG[2:]]
+    with pytest.raises(FLError, match="stay as sung changed"):
+        vox.fl.newtone("Voc", plan=plan)
+    with pytest.raises(FLError, match="no time in the audio file"):
+        vox.fl.newtone("Voc", plan=[{**plan[0], "source_time": None}])
+
+
+def test_a_move_the_user_leaves_out_is_reported(vox):
+    plan = [{"source_time": at, "length": .5, "target_midi": m, "bar": 5, "file": "take.wav"} for at, m in ((.72, 62), (2.12, 67))]
+    vox.result = [SUNG[0], (62, .6), *SUNG[2:]]
+    r = vox.fl.newtone("Voc", plan=plan)
+    assert r["moved"] == 1 and len(r["skipped"]) == 1 and "to G5" in r["skipped"][0] and r["after_cents"] < 5
+
+
+def test_nothing_is_replaced_when_no_note_was_moved(vox):
+    vox.result = SUNG
+    with pytest.raises(FLError, match="None of the notes was moved"):
+        vox.fl.newtone("Voc", plan=[{"source_time": .72, "length": .5, "target_midi": 62, "bar": 5, "file": "take.wav"}])
+    assert 1 not in vox.ch_muted

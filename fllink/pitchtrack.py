@@ -21,6 +21,8 @@ CLARITY = 0.2                                   # YIN's aperiodicity above this:
 QUIET = 45.0                                    # dB below the loudest frame: silence
 SPLIT = 0.6                                     # semitones away from the running note that start a new one
 SHORTEST = 8                                    # frames a note lasts at least
+STEADY = 0.7                                    # semitones a note may glide from start to end and still count as held
+WIDE = 60                                       # +- cents of vibrato or drift above which a note has no one pitch
 
 
 def name(midi: float) -> str:
@@ -76,8 +78,20 @@ def _center(p: np.ndarray) -> float:
     return float(p[(p >= low) & (p <= high)].mean())
 
 
+def _glide(p: np.ndarray) -> float:
+    """Semitones from the note's first quarter to its last: a slide moves, vibrato does not."""
+    n = max(1, len(p) // 4)
+    return float(np.median(p[-n:]) - np.median(p[:n]))
+
+
+def steady(note: dict) -> bool:
+    """Is this a held note with one pitch? Slides and very wide vibrato are not."""
+    return abs(note["glide"]) <= STEADY and note["spread"] <= WIDE
+
+
 def notes(times: np.ndarray, pitch: np.ndarray) -> list[dict]:
-    """Runs of steady pitch: [{"start", "length" (seconds), "midi" (its centre, with fractions), "spread" (+- cents)}].
+    """Runs of steady pitch: [{"start", "length" (seconds), "midi" (its centre, with fractions), "spread" (+- cents), "glide" (semitones
+    from its start to its end)}].
     A new note starts after a gap, or once the pitch stays more than SPLIT semitones away for 50 ms."""
     out, run, away = [], [], []
 
@@ -86,7 +100,8 @@ def notes(times: np.ndarray, pitch: np.ndarray) -> list[dict]:
             p = pitch[run]
             out.append({"start": round(float(times[run[0]]), 3), "length": round((run[-1] - run[0] + 1) * HOP / RATE, 3),
                         "midi": round(_center(p), 3),
-                        "spread": round(float(np.percentile(p, 90) - np.percentile(p, 10)) * 50)})
+                        "spread": round(float(np.percentile(p, 90) - np.percentile(p, 10)) * 50),
+                        "glide": round(_glide(p), 2)})
     gap = 0
     for i, p in enumerate(pitch):
         if np.isnan(p):
@@ -124,7 +139,8 @@ def _weighted_median(values: list[float], weights: list[float]) -> float:
 
 
 def tuning(audio: np.ndarray, rate: int, key: str | None = None) -> dict:
-    """{"notes": [{"start", "length", "note", "cents", "target", "spread"}], "off_cents", "worst", "voiced", "keys"}.
+    """{"notes": [{"start", "length", "note", "cents", "target", "spread", "steady"}], "off_cents", "worst", "voiced", "keys"}.
+    steady: False for a slide or very wide vibrato, which have no single pitch to correct.
     spread: how far the pitch moves within the note, +- cents (vibrato, drift). cents: distance of the sung pitch from "note", the nearest semitone. target: where it belongs (the nearest note
     of `key`, else "note"). off_cents: median distance from the targets, weighted by length. voiced: share of the
     time with a clear pitch. keys: the most likely keys."""
@@ -134,7 +150,7 @@ def tuning(audio: np.ndarray, rate: int, key: str | None = None) -> dict:
         goal = target(n["midi"], key)
         rows.append({"start": n["start"], "length": n["length"], "note": name(n["midi"]),
                      "cents": round((n["midi"] - round(n["midi"])) * 100), "target": name(goal), "spread": n["spread"],
-                     "midi": n["midi"], "target_midi": goal})
+                     "midi": n["midi"], "target_midi": goal, "glide": n["glide"], "steady": steady(n)})
     if not rows:
         return {"notes": [], "off_cents": None, "worst": [], "voiced": 0.0, "keys": []}
 
