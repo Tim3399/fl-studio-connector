@@ -283,7 +283,7 @@ public:
 
 		int64 projectTime = -1;
 		int32 flags = 0;
-		double ppq = -1.0;
+		double songQuarters = -1.0;
 		if (auto* ctx = data.processContext)
 		{
 			if (ctx->state & ProcessContext::kPlaying)
@@ -292,8 +292,8 @@ public:
 			ui.playing.store ((ctx->state & ProcessContext::kPlaying) != 0, std::memory_order_relaxed);
 			ui.tempo.store (ctx->state & ProcessContext::kTempoValid ? ctx->tempo : 0.0, std::memory_order_relaxed);
 			if (ctx->state & ProcessContext::kProjectTimeMusicValid)
-				ppq = ctx->projectTimeMusic;
-			ui.ppq.store (ppq, std::memory_order_relaxed);
+				songQuarters = ctx->projectTimeMusic;
+			ui.ppq.store (songQuarters, std::memory_order_relaxed);
 			ui.barStart.store (ctx->state & ProcessContext::kBarPositionValid ? ctx->barPositionMusic : -1.0,
 			                   std::memory_order_relaxed);
 			bool sig = (ctx->state & ProcessContext::kTimeSigValid) != 0;
@@ -326,14 +326,14 @@ public:
 			else
 			{
 				to = switchAt < 0 ? 0 : switchAt;
-				write (data, 0, to, projectTime, flags, ppq);
+				write (data, 0, to, projectTime, flags, songQuarters);
 				stop ();
 				return kResultOk;
 			}
 		}
 		if (recording)
 		{
-			write (data, from, to, projectTime < 0 ? -1 : projectTime + from, flags, ppq);
+			write (data, from, to, projectTime < 0 ? -1 : projectTime + from, flags, songQuarters);
 			ui.recFrames.fetch_add (std::max (0, to - from), std::memory_order_relaxed);
 		}
 		return kResultOk;
@@ -442,16 +442,7 @@ private:
 		events.push (&e, 1);
 	}
 
-	static std::filesystem::path folder ()
-	{
-#ifdef _WIN32
-		const char* home = std::getenv ("USERPROFILE");
-#else
-		const char* home = std::getenv ("HOME");
-#endif
-		std::filesystem::path p = home ? home : ".";
-		return p / "FLLink" / "tap";
-	}
+	static std::filesystem::path folder () { return fllinkHome () / "tap"; }
 
 	void writeJson (const std::filesystem::path& base, double r, int64 frames, bool over, bool done, int32 ch,
 	                bool off = false)
@@ -517,12 +508,14 @@ private:
 					fileRate = e.rate;
 					fileChannels = e.channels;
 					fileOffline = e.frames == 1;
-					auto p = base;
-					wav = std::fopen ((p += ".f32").string ().c_str (), "wb");
-					p = base;
-					idx = std::fopen ((p += ".idx").string ().c_str (), "wb");
-					p = base;
-					beats = std::fopen ((p += ".ppq").string ().c_str (), "wb");
+					auto openPart = [&base] (const char* suffix) {
+						std::filesystem::path file = base;
+						file += suffix;
+						return std::fopen (file.string ().c_str (), "wb");
+					};
+					wav = openPart (".f32");
+					idx = openPart (".idx");
+					beats = openPart (".ppq");
 					writeJson (base, fileRate, 0, false, false, fileChannels, fileOffline);
 				}
 				else if (e.kind == Event::Block)

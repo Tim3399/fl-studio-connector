@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <filesystem>
 
 namespace FLLink {
 
@@ -143,5 +144,9 @@ bool keepConnectorRunning ();
 // that FLLink Tap started (--with-tap) ends when no such file is fresh (Tim: it ends with FLLink Tap).
 void markAlive (const void* id);
 void markGone (const void* id);
+
+// ~/FLLink: the user's home folder as the operating system keeps it (not from environment variables, which any
+// parent process may set), "." if it has none. Python's Path.home() names the same folder.
+std::filesystem::path fllinkHome ();
 
 } // namespace FLLink

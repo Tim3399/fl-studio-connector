@@ -58,8 +58,11 @@
 #endif
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "ole32.lib")
 #else
+#include <pwd.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -75,16 +78,25 @@ static constexpr double kDoneSeconds = 600.0;      // the "Done" card goes away 
 static constexpr double kConnectorSeconds = 5.0;   // the connector writes its heartbeat every second
 static constexpr CCoord kWidth = 480, kHeight = 368;
 
-static std::filesystem::path fllinkDir ()
+std::filesystem::path fllinkHome ()
 {
+	std::filesystem::path home (".");
 #ifdef _WIN32
-	const wchar_t* home = _wgetenv (L"USERPROFILE");
-	return std::filesystem::path (home ? home : L".") / "FLLink";
+	PWSTR profile = nullptr;
+	if (SUCCEEDED (SHGetKnownFolderPath (FOLDERID_Profile, KF_FLAG_DEFAULT, nullptr, &profile)))
+		home = profile;
+	CoTaskMemFree (profile);
 #else
-	const char* home = std::getenv ("HOME");
-	return std::filesystem::path (home ? home : ".") / "FLLink";
+	std::vector<char> buffer (16384);
+	passwd entry {};
+	passwd* found = nullptr;
+	if (getpwuid_r (getuid (), &entry, buffer.data (), buffer.size (), &found) == 0 && found && found->pw_dir)
+		home = found->pw_dir;
 #endif
+	return home / "FLLink";
 }
+
+static std::filesystem::path fllinkDir () { return fllinkHome (); }
 
 static std::filesystem::path statusFile () { return fllinkDir () / "tap" / "status.json"; }
 static std::filesystem::path connectorFile () { return fllinkDir () / "tap" / "connector.json"; }
@@ -198,19 +210,21 @@ static size_t readString (const std::string& s, size_t p, std::string& out)
 		}
 		return true;
 	};
-	for (++p; p < s.size (); ++p)
+	size_t i = p + 1;                                              // a cursor, moved by what each character needs
+	while (i < s.size ())
 	{
-		char c = s[p];
+		char c = s[i++];
 		if (c == '"')
-			return p + 1;
+			return i;
 		if (c != '\\')
 		{
 			out += c;
 			continue;
 		}
-		if (++p >= s.size ())
+		if (i >= s.size ())
 			break;
-		switch (s[p])
+		char esc = s[i++];
+		switch (esc)
 		{
 			case 'n': out += '\n'; break;
 			case 't': out += '\t'; break;
@@ -218,20 +232,20 @@ static size_t readString (const std::string& s, size_t p, std::string& out)
 			case 'u':
 			{
 				unsigned cp;
-				if (!hex4 (p + 1, cp))
+				if (!hex4 (i, cp))
 					return std::string::npos;
-				p += 4;
+				i += 4;
 				unsigned lo;
-				if (cp >= 0xD800 && cp < 0xDC00 && p + 2 < s.size () && s[p + 1] == '\\' && s[p + 2] == 'u' &&
-				    hex4 (p + 3, lo) && lo >= 0xDC00 && lo < 0xE000)
+				if (cp >= 0xD800 && cp < 0xDC00 && i + 1 < s.size () && s[i] == '\\' && s[i + 1] == 'u' &&
+				    hex4 (i + 2, lo) && lo >= 0xDC00 && lo < 0xE000)
 				{
 					cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-					p += 6;
+					i += 6;
 				}
 				putUtf8 (out, cp);
 				break;
 			}
-			default: out += s[p];          // \" \\ \/
+			default: out += esc;          // \" \\ \/
 		}
 	}
 	return std::string::npos;
@@ -248,20 +262,22 @@ static size_t skipValue (const std::string& s, size_t p)
 	if (s[p] == '{' || s[p] == '[')
 	{
 		int depth = 0;
-		for (; p < s.size (); ++p)
+		size_t i = p;
+		while (i < s.size ())
 		{
-			char c = s[p];
+			char c = s[i];
 			if (c == '"')
 			{
-				p = readString (s, p, tmp);
-				if (p == std::string::npos)
-					return p;
-				--p;
+				i = readString (s, i, tmp);                         // index after the string
+				if (i == std::string::npos)
+					return i;
+				continue;
 			}
-			else if (c == '{' || c == '[')
+			if (c == '{' || c == '[')
 				++depth;
 			else if ((c == '}' || c == ']') && --depth == 0)
-				return p + 1;
+				return i + 1;
+			++i;
 		}
 		return std::string::npos;
 	}
@@ -320,6 +336,12 @@ static double now ()
 {
 	using namespace std::chrono;
 	return duration<double> (system_clock::now ().time_since_epoch ()).count ();
+}
+
+// Two time stamps name the same event: one is a copy of the other. Events are milliseconds apart at least.
+static bool sameTime (double a, double b)
+{
+	return std::fabs (a - b) < 1e-6;
 }
 
 static std::filesystem::path aliveFile (const void* id)
@@ -623,21 +645,28 @@ public:
 			jobLine = jobPurpose + format ("  \xC2\xB7  %s", clock (t - jobStarted).c_str ());
 			if (stepTotal > 1)
 				jobLine += format ("  \xC2\xB7  step %d/%d", std::min (stepDone + 1, stepTotal), stepTotal);
-			jobShape = 3, jobColor = Theme::blue;
+			jobShape = 3;
+			jobColor = Theme::blue;
 		}
 		else if (connectorUp && jobStarted > 0)
 		{
 			jobLine = format ("Running  \xC2\xB7  %s", clock (t - jobStarted).c_str ());
-			jobShape = 3, jobColor = Theme::blue;
+			jobShape = 3;
+			jobColor = Theme::blue;
 		}
 		else if (stepFromStatus)                                    // an MCP call: no connector job, only its steps
 		{
 			jobLine = (stepPurpose.empty () ? std::string ("Script") : stepPurpose) +
 			          format ("  \xC2\xB7  step %d/%d", std::min (stepDone + 1, stepTotal), stepTotal);
-			jobShape = 3, jobColor = Theme::blue;
+			jobShape = 3;
+			jobColor = Theme::blue;
 		}
-		if (jobShape == 3 && !stepName.empty () && stepTotal > 1)
-			jobLine += "  \xC2\xB7  " + stepName;
+		// A running job keeps its line. Before, a job without a step name fell through to the last result's line.
+		if (jobShape == 3)
+		{
+			if (!stepName.empty () && stepTotal > 1)
+				jobLine += "  \xC2\xB7  " + stepName;
+		}
 		else if (lastEnded > 0)
 		{
 			std::string what = lastPurpose.empty () ? std::string ("Script") : lastPurpose;
@@ -826,7 +855,7 @@ private:
 	// All tasks of a batch are through (Tim): a large green card until the user clicks it or new work starts.
 	bool doneShown (double t) const
 	{
-		return finishedEnded > 0 && finishedEnded != doneDismissed && t - finishedEnded < kDoneSeconds &&
+		return finishedEnded > 0 && !sameTime (finishedEnded, doneDismissed) && t - finishedEnded < kDoneSeconds &&
 		       !(connectorUp && (jobStarted > 0 || batchTotal > 0));
 	}
 
@@ -856,7 +885,7 @@ private:
 
 	bool errorShown () const
 	{
-		return !lastOk && !lastError.empty () && lastEnded > 0 && lastEnded != errorDismissed && !(connectorUp && jobStarted > 0);
+		return !lastOk && !lastError.empty () && lastEnded > 0 && !sameTime (lastEnded, errorDismissed) && !(connectorUp && jobStarted > 0);
 	}
 
 	// Breaks text into lines that fit `width`: at spaces, inside long words if needed, never inside a UTF-8 character.
@@ -1038,7 +1067,7 @@ private:
 		if (busyAsk && !busyConfirm.empty ())
 		{
 			// a white button on the blue card: the user clicks it when the step is done
-			bool sent = confirmedSince == busySince;
+			bool sent = sameTime (confirmedSince, busySince);
 			CRect b (right - 150, barTop - 6, right, barTop + 22);
 			rounded (dc, b, 8, sent ? CColor (255, 255, 255, 120) : CColor (255, 255, 255));
 			dc->setFont (kSystemFont, 15, kBoldFace);
@@ -1181,7 +1210,7 @@ private:
 		busyHeld = false;
 		if (!busy.empty () && batchSince > 0)
 			busyBatch = batchSince;
-		else if (busy.empty () && batchSince > 0 && busyBatch == batchSince && connectorUp && batchTotal > 1 &&
+		else if (busy.empty () && batchSince > 0 && sameTime (busyBatch, batchSince) && connectorUp && batchTotal > 1 &&
 		         (!jobPurpose.empty () || queue > 0))
 		{
 			busyHeld = true;                                       // the next task of the batch comes in a moment:
