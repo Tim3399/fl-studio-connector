@@ -1,9 +1,9 @@
 """Fruity Compressor in real units."""
 from __future__ import annotations
 
-from ..effects import SPECS
-from ..sdk import Effect
-from . import register
+from .specs import SPECS
+from .base import Effect
+from .registry import register
 
 
 @register
@@ -13,20 +13,20 @@ class Compressor(Effect):
     commands = ("threshold(db), ratio(x) for x:1, attack(ms), release(ms), gain(db) make-up, "
                 "knee('Hard'|'Medium'|'Soft'); or setup(threshold=-18, ratio=4, ...)")
 
-    def threshold(self, db: float) -> "Compressor":
+    def threshold(self, db: float) -> Compressor:
         return self.setup(threshold=db)
 
-    def ratio(self, x: float) -> "Compressor":
+    def ratio(self, x: float) -> Compressor:
         return self.setup(ratio=x)
 
-    def attack(self, ms: float) -> "Compressor":
+    def attack(self, ms: float) -> Compressor:
         return self.setup(attack=ms)
 
-    def release(self, ms: float) -> "Compressor":
+    def release(self, ms: float) -> Compressor:
         return self.setup(release=ms)
 
-    def gain(self, db: float) -> "Compressor":
+    def gain(self, db: float) -> Compressor:
         return self.setup(gain=db)
 
-    def knee(self, kind: str) -> "Compressor":
+    def knee(self, kind: str) -> Compressor:
         return self.setup(knee=kind)

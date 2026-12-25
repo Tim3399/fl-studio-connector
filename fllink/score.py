@@ -20,6 +20,9 @@ class Song:
     channels: dict[int, dict] = field(default_factory=dict)      # index -> {"name", "mixer"}
     patterns: dict[int, dict] = field(default_factory=dict)      # number -> {"name", "notes"}
     clips: list[dict] = field(default_factory=list)
+    markers: list[dict] = field(default_factory=list)            # first arrangement: {"tick", "name", "signature"}
+    arrangements: int = 1                                        # clips and markers are the first one's
+    time_signature: tuple[int, int] = (4, 4)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -43,7 +46,7 @@ def _events(data: bytes):
                 if byte < 128:
                     break
         if at + size > len(data):
-            raise ValueError("Projektdatei ist unvollständig")
+            raise ValueError("Project file is incomplete")
         yield key, data[at: at + size]
         at += size
 
@@ -53,7 +56,7 @@ def _clips(raw: bytes) -> list[dict]:
     stride = next((s for s in range(32, 257, 4) if len(raw) % s == 0 and
                    all(raw[p + 4: p + 6] == b"\x00\x50" for p in range(0, len(raw), s))), None)
     if stride is None:
-        raise ValueError("Unbekanntes Format der Playlist-Clips")
+        raise ValueError("Unknown format of the playlist clips")
     out = []
     for p in range(0, len(raw), stride):
         start, _, item, length, row = struct.unpack_from("<IHHIH", raw, p)
@@ -69,9 +72,9 @@ def _clips(raw: bytes) -> list[dict]:
 def read_flp(path: str | Path) -> Song:
     data = Path(path).read_bytes()
     if data[:4] != b"FLhd" or data[14:18] != b"FLdt":
-        raise ValueError(f"{path} ist keine FL-Projektdatei")
+        raise ValueError(f"{path} is not an FL project file")
     song = Song(ppq=struct.unpack_from("<H", data, 12)[0])
-    wide, channel, pattern, arrangement, header = False, None, None, 0, {}
+    wide, channel, pattern, arrangement, header, first = False, None, None, 0, {}, None
 
     def text(raw):
         return raw.decode("utf-16-le" if wide else "cp1252", "replace").rstrip("\0")
@@ -90,19 +93,34 @@ def read_flp(path: str | Path) -> Song:
             channel["name"] = text(raw)
         elif key == 201 and channel is not None:
             channel["name"] = channel["name"] or text(raw)
+        elif key == 196 and channel is not None:                  # pyflp ChannelID.SamplePath
+            channel["sample"] = text(raw)
         elif key in (22, 104) and channel is not None:
             channel["mixer"] = int.from_bytes(raw, "little", signed=True)
         elif key == 193 and pattern is not None:
             pattern["name"] = text(raw)
+        elif key == 223 and pattern is not None:                  # pyflp PatternID.Controllers: recorded automation
+            pattern["events"] = raw
         elif key == 224 and pattern is not None and len(raw) % 24 == 0:
+            pattern["raw"] = raw                                  # every note property, to compare whole patterns
             for p in range(0, len(raw), 24):
                 tick, flags, ch, length, pitch = struct.unpack_from("<IHHIH", raw, p)
                 pattern["notes"].append((tick, ch, length, pitch, round(raw[p + 21] / 128, 2), bool(flags & 0x8000)))
         elif key == 99:
             arrangement, channel, pattern = number, None, None
+            song.arrangements += first is not None
+            first = number if first is None else first
+        elif key == 148 and first is not None and arrangement == first:
+            signature = number >= 0x08000000                     # pyflp TimeMarkerType.Signature
+            song.markers.append({"tick": number - 0x08000000 if signature else number, "name": "",
+                                 "signature": None if not signature else [4, 4]})
+        elif key == 205 and song.markers and first is not None and arrangement == first:
+            song.markers[-1]["name"] = text(raw)
+        elif key in (33, 34) and first is not None and arrangement == first and song.markers and song.markers[-1]["signature"]:
+            song.markers[-1]["signature"][key - 33] = number
         elif key == 233:
             channel = pattern = None
-            if arrangement == 0 and not song.clips and raw:
+            if (first is None or arrangement == first) and not song.clips and raw:
                 try:
                     song.clips = _clips(raw)
                 except ValueError as e:
@@ -110,6 +128,7 @@ def read_flp(path: str | Path) -> Song:
         elif key == 236:
             channel = pattern = None
     if header.get(17) and header.get(18):
+        song.time_signature = (header[17], header[18])
         song.beats_per_bar = header[17] * 4 / header[18] if header.get(35) == 1 else header[17] * header[18] / 4
     return song
 
@@ -157,7 +176,7 @@ class Notes:
     __repr__ = __str__
 
 
-def load(path: "str | Path", bars="full") -> Notes:
+def load(path: str | Path, bars="full") -> Notes:
     song = read(path)
     first, last = (1, None) if bars == "full" else bars
     warnings = list(song.warnings)
@@ -166,7 +185,7 @@ def load(path: "str | Path", bars="full") -> Notes:
     return Notes(Path(path), notes_between(song, first, last), song.beats_per_bar, warnings)
 
 
-def find_project(title: str, folders: list[Path], files: "list[Path] | None" = None) -> Path | None:
+def find_project(title: str, folders: list[Path], files: list[Path] | None = None) -> Path | None:
     """The saved file of the project whose name FL shows in its window title, from `files` (such as FL's recent
     files) or the .flp files below `folders`."""
     best = None

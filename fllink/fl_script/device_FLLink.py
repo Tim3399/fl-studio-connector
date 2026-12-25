@@ -22,22 +22,32 @@ import transport
 import ui
 
 try:
+    import device           # REC event readback (getLinkedValue); FL's controller scripts always have it
+except ImportError:
+    device = None
+
+try:
     import ilmcp            # FL 2026's own module for its assistant: places and clears effects in a given slot
 except ImportError:
     ilmcp = None
 
-VERSION = 5
+VERSION = 9
 BASE = r"@@BASE@@"          # filled in by `fllink install`
 WAKE_STATUS = 0xBF          # CC on MIDI channel 16
 WAKE_CC = 119
 
 _MODULES = {"arrangement": arrangement, "channels": channels, "general": general,
             "mixer": mixer, "patterns": patterns, "playlist": playlist, "plugins": plugins, "transport": transport}
-_UI_ALLOWED = ("launchAudioEditor", "setFocused", "getFocused", "setHintMsg", "showWindow")
+_UI_ALLOWED = ("launchAudioEditor", "setFocused", "getFocused", "setHintMsg", "showWindow", "hideWindow",
+               "navigateBrowser", "navigateBrowserTabs", "getFocusedNodeCaption", "getFocusedNodeFileType",
+               "toggleBrowserNode", "isBrowserAutoHide", "getFocusedFormCaption", "getFocusedFormID",
+               "getFocusedPluginName", "getVisible", "showPicker", "enter",
+               "scrollWindow")
 # These open a dialog (which blocks FL's scripts) or start recording into the project.
 _BLOCKED = ("transport.record", "transport.globalTransport", "general.processRECEvent",
             "general.restoreUndo", "general.restoreUndoLevel", "patterns.clearPattern")
 _last_id = None
+_pending = None                              # (id, results so far, ops left) to finish in OnIdle
 _session = ""
 
 
@@ -194,8 +204,27 @@ def api():
     return out
 
 
+# general.processRECEvent stays blocked (it can record into the project); these named controls are the only ones
+# FLLink sets through it, never while FL records. The value is 0..1 (REC_MIDIController: 0..2^30).
+_REC = {"main_swing": "REC_MainShuffle"}
+
+
+def rec(key, value=None):
+    eid = getattr(midi, _REC[key])
+    if value is not None:
+        if transport.isRecording():
+            raise RuntimeError("FL is recording; FLLink sends no control changes then")
+        v = max(0.0, min(1.0, float(value)))
+        general.processRECEvent(eid, round(v * (1 << 30)),
+                                midi.REC_UpdateValue | midi.REC_UpdateControl | midi.REC_MIDIController)
+    if device is None:
+        return {"value": None, "text": None}
+    return {"value": device.getLinkedValue(eid), "text": _try(device.getLinkedValueString, eid)}
+
+
 _OWN = {"link.info": info, "link.track": track, "link.scan": scan, "link.project": project, "link.targets": targets, "link.peaks": peaks, "link.params": params,
-        "link.param": param, "link.slots": _slots, "link.place": place, "link.clear": clear, "link.save": save, "link.api": api}
+        "link.param": param, "link.slots": _slots, "link.place": place, "link.clear": clear, "link.save": save, "link.api": api,
+        "link.rec": rec}
 
 
 def _resolve(name):
@@ -211,17 +240,43 @@ def _resolve(name):
     raise ValueError("not allowed: " + name)
 
 
-def _run(ops):
-    results = []
-    for name, args in ops:
+def _run(ops, results=None):
+    """Run the calls in order. Returns (results, ops left): FL 2026 refuses some calls (pattern name and length)
+    while it handles a MIDI message ("Operation unsafe at current time"); those and the rest go on in OnIdle."""
+    results = results if results is not None else []
+    for n, (name, args) in enumerate(ops):
         try:
             value = _resolve(name)(*args)
             json.dumps(value)
             results.append({"ok": True, "v": value})
         except Exception as e:
+            if "unsafe" in str(e).lower() and not _in_idle:
+                return results, ops[n:]
             results.append({"ok": False, "e": "%s: %s: %s" % (name, type(e).__name__, e)})
             break                            # later calls may rely on this one
-    return results
+    return results, []
+
+
+_in_idle = False
+
+
+def _answer(cmd_id, results):
+    with open(BASE + "/response.json", "w", encoding="utf-8") as f:
+        f.write(json.dumps({"id": cmd_id, "results": results}))
+
+
+def OnIdle():
+    global _pending, _in_idle
+    if _pending is None:
+        return
+    cmd_id, results, ops = _pending
+    _pending = None
+    _in_idle = True
+    try:
+        results, _ = _run(ops, results)
+    finally:
+        _in_idle = False
+    _answer(cmd_id, results)
 
 
 def OnInit():
@@ -231,20 +286,23 @@ def OnInit():
 
 
 def OnMidiMsg(event):
-    global _last_id
+    global _last_id, _pending
     if event.status != WAKE_STATUS or event.data1 != WAKE_CC:
         return
     event.handled = True
     if event.data2 == 0:
         return
     try:
-        with open(BASE + "/command.json", "r", encoding="utf-8") as f:
+        with open(BASE + "/command.json", encoding="utf-8") as f:
             cmd = json.load(f)
     except Exception:
         return                               # half written: the host wakes us again
     if cmd.get("id") == _last_id:
         return                               # repeated wake-up: never run a command twice
     _last_id = cmd.get("id")
-    body = json.dumps({"id": _last_id, "results": _run(cmd.get("ops", []))})
-    with open(BASE + "/response.json", "w", encoding="utf-8") as f:
-        f.write(body)
+    _pending = None                          # the host gave up on it and reported a failure: never run it late
+    results, left = _run(cmd.get("ops", []))
+    if left:
+        _pending = (_last_id, results, left)  # OnIdle answers
+        return
+    _answer(_last_id, results)

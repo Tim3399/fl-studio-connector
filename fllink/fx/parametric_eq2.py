@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import math
 
-from ..effects import EQ_TYPES, _plain
-from ..sdk import Effect
-from . import register
+from .specs import EQ_TYPES, _plain
+from .base import Effect
+from .registry import register
 
 FIELDS = {"band", "type", "freq", "gain", "q", "order"}
 
@@ -17,7 +17,7 @@ class ParametricEQ2(Effect):
                 "bands([{...}, ...]) several at once, band_info(n) reads one back")
 
     def band(self, n: int, type: str | None = None, freq: float | None = None, gain: float | None = None,
-             q: float | None = None, order: int | None = None) -> "ParametricEQ2":
+             q: float | None = None, order: int | None = None) -> ParametricEQ2:
         """Set band n (1..7). Only the given values change. Returns the EQ; print() shows what FL now displays."""
         if not 1 <= n <= 7:
             raise ValueError("Fruity Parametric EQ 2 has bands 1 to 7.")
@@ -47,7 +47,7 @@ class ParametricEQ2(Effect):
                 self.problems[f"{n} type"] = f"FL shows {row['display']!r} instead of {type!r}"
         return self
 
-    def bands(self, bands: list[dict]) -> "ParametricEQ2":
+    def bands(self, bands: list[dict]) -> ParametricEQ2:
         """[{"type": "high pass", "freq": 80, "order": 4}, {"freq": 300, "gain": -3, "q": 1.4}]. Without "band" a
         dict takes the next band not named elsewhere, and is a peaking band unless it says otherwise."""
         free = iter([b for b in range(1, 8) if b not in {x.get("band") for x in bands}])

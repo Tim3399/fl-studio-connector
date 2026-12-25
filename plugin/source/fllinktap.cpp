@@ -10,14 +10,19 @@
 //   2 Track   0..999  normalized value * 999, part of the file name
 //   3 Project read-only; its display text is an id the plug-in keeps in the project file. FLLink names the
 //             project's change log after it, so the log follows the project, whatever its file is called.
+//   4 Offline 0/1     arm for FL's own export: the next OFFLINE render (File > Export, the host's processMode is
+//             kOffline) is recorded from its first to its last block, as fast as FL renders, then the arm is used
+//             up. Real-time playback is never recorded through this switch. The .json then says "offline": true.
 //
 // While armed, a writer thread stores in <home>/FLLink/tap:
 //   take<T>-track<N>.f32   interleaved float32 stereo
 //   take<T>-track<N>.idx   one record per audio block: int64 projectTimeSamples, int32 frames, int32 flags
+//   take<T>-track<N>.ppq   one float64 per audio block: song position in quarter notes, -1 if the host gives none
 //   take<T>-track<N>.json  {"rate", "frames", "overflow", "done"}; done turns true once all is on disk
 // The audio thread never allocates, locks or touches files.
 //
-// The window (tapeditor.cpp) shows a status light, L/R meters and the latest recording.
+// The window (tapeditor.cpp) shows status, transport, L/R meters, loudness, FLLink's current job and the latest
+// recording.
 //
 // FLLink Stems (prototype) is the same plug-in with kStemBuses extra stereo inputs (aux buses). In FL the mixer tracks
 // routed or sidechained into the track it sits on can be mapped to these inputs (wrapper: Processing > Auto map
@@ -49,9 +54,9 @@ namespace FLLink {
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 
-static constexpr int kVersion = 3;
+static constexpr int kVersion = 4;
 static constexpr int32 kStemBuses = 16;
-enum ParamIds : ParamID { kRecord = 0, kTake = 1, kTrack = 2, kProject = 3, kNumParams };
+enum ParamIds : ParamID { kRecord = 0, kTake = 1, kTrack = 2, kProject = 3, kOffline = 4, kNumParams };
 
 // Shows a fixed text instead of a number: the project id.
 class TextParam : public Parameter
@@ -117,12 +122,13 @@ private:
 struct Event
 {
 	enum Kind : int32 { Start, Block, Stop } kind;
-	int32 frames;     // Block
+	int32 frames;     // Block; Start and Stop: 1 = offline render
 	int32 flags;      // Block: 1 = transport playing
 	int32 take, track;
 	int32 channels;   // interleaved channels per frame
 	int64 projectTime;
 	double rate;
+	double ppq;       // Block: song position in quarter notes, -1 unknown
 };
 
 class Tap : public SingleComponentEffect
@@ -156,10 +162,23 @@ public:
 		parameters.addParameter (STR16 ("Track"), nullptr, 999, 0, ParameterInfo::kCanAutomate, kTrack);
 		projectId = newId ();                // replaced by setState when the project already has one
 		parameters.addParameter (new TextParam (STR16 ("Project"), kProject, &projectId));
+		parameters.addParameter (STR16 ("Offline"), nullptr, 1, 0, ParameterInfo::kCanAutomate, kOffline);
 		audio.allocate (aux ? (1 << 24) : (1 << 21));   // ~21 s (Tap) or ~10 s (Stems) at 48 kHz before the writer must catch up
 		events.allocate (1 << 14);
 		running = true;
 		writer = std::thread ([this] { writeLoop (); });
+		// Tim: starting the connector is never the user's task. While FL runs with a tap, a missing connector is
+		// started (first check after FL had 15 s to settle, then every 10 s).
+		keeper = std::thread ([this] {
+			for (int k = 0; running; ++k)
+			{
+				std::this_thread::sleep_for (std::chrono::milliseconds (250));
+				if (k % 8 == 0)
+					markAlive (this);
+				if (k >= 60 && k % 40 == 0)
+					keepConnectorRunning ();
+			}
+		});
 		return kResultOk;
 	}
 
@@ -168,6 +187,9 @@ public:
 		running = false;
 		if (writer.joinable ())
 			writer.join ();
+		if (keeper.joinable ())
+			keeper.join ();
+		markGone (this);
 		return SingleComponentEffect::terminate ();
 	}
 
@@ -196,18 +218,21 @@ public:
 
 	uint32 PLUGIN_API getProcessContextRequirements () SMTG_OVERRIDE
 	{
-		return IProcessContextRequirements::kNeedProjectTimeMusic | IProcessContextRequirements::kNeedTransportState;
+		return IProcessContextRequirements::kNeedProjectTimeMusic | IProcessContextRequirements::kNeedTransportState |
+		       IProcessContextRequirements::kNeedTempo | IProcessContextRequirements::kNeedTimeSignature |
+		       IProcessContextRequirements::kNeedBarPositionMusic;
 	}
 
 	tresult PLUGIN_API setupProcessing (ProcessSetup& setup) SMTG_OVERRIDE
 	{
 		rate = setup.sampleRate;
+		ui.setup (setup.sampleRate, setup.maxSamplesPerBlock);
 		return SingleComponentEffect::setupProcessing (setup);
 	}
 
 	tresult PLUGIN_API setActive (TBool state) SMTG_OVERRIDE
 	{
-		if (!state && recording)
+		if (!state && recording)            // also the end of an offline render
 			stop ();
 		return SingleComponentEffect::setActive (state);
 	}
@@ -236,6 +261,7 @@ public:
 						break;
 					case kTake: take = (int32)std::lround (v * 9999); break;
 					case kTrack: track = (int32)std::lround (v * 999); break;
+					case kOffline: offlineArmed = v > 0.5; break;
 				}
 			}
 		}
@@ -257,11 +283,36 @@ public:
 
 		int64 projectTime = -1;
 		int32 flags = 0;
+		double songQuarters = -1.0;
 		if (auto* ctx = data.processContext)
 		{
 			if (ctx->state & ProcessContext::kPlaying)
 				flags |= 1;
 			projectTime = ctx->projectTimeSamples;
+			ui.playing.store ((ctx->state & ProcessContext::kPlaying) != 0, std::memory_order_relaxed);
+			ui.tempo.store (ctx->state & ProcessContext::kTempoValid ? ctx->tempo : 0.0, std::memory_order_relaxed);
+			if (ctx->state & ProcessContext::kProjectTimeMusicValid)
+				songQuarters = ctx->projectTimeMusic;
+			ui.ppq.store (songQuarters, std::memory_order_relaxed);
+			ui.barStart.store (ctx->state & ProcessContext::kBarPositionValid ? ctx->barPositionMusic : -1.0,
+			                   std::memory_order_relaxed);
+			bool sig = (ctx->state & ProcessContext::kTimeSigValid) != 0;
+			ui.sigNum.store (sig ? ctx->timeSigNumerator : 0, std::memory_order_relaxed);
+			ui.sigDen.store (sig ? ctx->timeSigDenominator : 0, std::memory_order_relaxed);
+		}
+
+		// FL's own export: armed, and the host renders offline. Recording ends when it goes back to real time.
+		bool offline = data.processMode == kOffline;
+		if (offlineArmed && offline && !recording)
+		{
+			wantRecord = true;
+			switchAt = 0;
+			offlineTake = true;
+		}
+		else if (recording && offlineTake && !offline)
+		{
+			stop ();
+			return kResultOk;
 		}
 
 		int32 from = 0, to = data.numSamples;
@@ -275,13 +326,16 @@ public:
 			else
 			{
 				to = switchAt < 0 ? 0 : switchAt;
-				write (data, 0, to, projectTime, flags);
+				write (data, 0, to, projectTime, flags, songQuarters);
 				stop ();
 				return kResultOk;
 			}
 		}
 		if (recording)
-			write (data, from, to, projectTime < 0 ? -1 : projectTime + from, flags);
+		{
+			write (data, from, to, projectTime < 0 ? -1 : projectTime + from, flags, songQuarters);
+			ui.recFrames.fetch_add (std::max (0, to - from), std::memory_order_relaxed);
+		}
 		return kResultOk;
 	}
 
@@ -297,6 +351,14 @@ public:
 		char id[17] = {};
 		if (version >= 2 && s.readRaw (id, 16) == 16)
 			projectId.assign (id, 16);
+		int32 armed = 0, tk2 = 0;
+		if (version >= 4 && s.readInt32 (armed) && s.readInt32 (tk2))   // FL may reload plug-ins for an export
+		{
+			offlineArmed = armed != 0;
+			take = tk2;
+			setParamNormalized (kOffline, armed ? 1 : 0);
+			setParamNormalized (kTake, tk2 / 9999.0);
+		}
 		return kResultOk;
 	}
 
@@ -306,21 +368,30 @@ public:
 		s.writeInt32 (kVersion);
 		s.writeInt32 (track);
 		s.writeRaw (projectId.data (), 16);
+		s.writeInt32 (offlineArmed ? 1 : 0);
+		s.writeInt32 (take);
 		return kResultOk;
 	}
 
 private:
 	void start (int64 projectTime)
 	{
-		Event e {Event::Start, 0, 0, take, track, channels (), projectTime, rate};
+		offlineFlag = offlineTake ? 1 : 0;
+		Event e {Event::Start, offlineFlag, 0, take, track, channels (), projectTime, rate, -1.0};
 		overflow = !events.push (&e, 1);
 		recording = true;
+		ui.recFrames = 0;
 		ui.recording = true;
 	}
 
 	void stop ()
 	{
-		Event e {Event::Stop, 0, 0, take, track, channels (), -1, rate};
+		if (offlineTake)                     // an offline arm is used once
+		{
+			offlineTake = false;
+			offlineArmed = false;
+		}
+		Event e {Event::Stop, offlineFlag, 0, take, track, channels (), -1, rate, -1.0};
 		while (!events.push (&e, 1))         // never lose the end marker; the writer drains within ms
 			std::this_thread::yield ();
 		recording = false;
@@ -330,11 +401,14 @@ private:
 	int32 channels () const { return 2 * (1 + aux); }
 
 	// Interleaves the main input and, for FLLink Stems, every aux input (silence where FL gives no buffer).
-	void write (ProcessData& data, int32 from, int32 to, int64 projectTime, int32 flags)
+	void write (ProcessData& data, int32 from, int32 to, int64 projectTime, int32 flags, double ppq)
 	{
 		int32 n = to - from, c = channels ();
 		if (n <= 0)
 			return;
+		// Offline the host waits for us, so wait for the writer instead of dropping audio.
+		while (offlineTake && (audio.free () < (size_t)n * c || events.free () < 2))
+			std::this_thread::sleep_for (std::chrono::microseconds (200));
 		if (audio.free () < (size_t)n * c || events.free () < 2)
 		{
 			overflow = true;
@@ -364,29 +438,22 @@ private:
 			audio.push (frame, (size_t)k * c);
 			i += k;
 		}
-		Event e {Event::Block, n, flags, take, track, c, projectTime, rate};
+		Event e {Event::Block, n, flags, take, track, c, projectTime, rate, ppq};
 		events.push (&e, 1);
 	}
 
-	static std::filesystem::path folder ()
-	{
-#ifdef _WIN32
-		const char* home = std::getenv ("USERPROFILE");
-#else
-		const char* home = std::getenv ("HOME");
-#endif
-		std::filesystem::path p = home ? home : ".";
-		return p / "FLLink" / "tap";
-	}
+	static std::filesystem::path folder () { return fllinkHome () / "tap"; }
 
-	void writeJson (const std::filesystem::path& base, double r, int64 frames, bool over, bool done, int32 ch)
+	void writeJson (const std::filesystem::path& base, double r, int64 frames, bool over, bool done, int32 ch,
+	                bool off = false)
 	{
 		auto tmp = base;
 		tmp += ".json.tmp";
 		if (FILE* f = std::fopen (tmp.string ().c_str (), "wb"))
 		{
-			std::fprintf (f, "{\"version\": %d, \"rate\": %.0f, \"frames\": %lld, \"channels\": %d, \"overflow\": %s, \"done\": %s}",
-			              kVersion, r, (long long)frames, (int)ch, over ? "true" : "false", done ? "true" : "false");
+			std::fprintf (f, "{\"version\": %d, \"rate\": %.0f, \"frames\": %lld, \"channels\": %d, \"overflow\": %s, "
+			              "\"done\": %s, \"offline\": %s}", kVersion, r, (long long)frames, (int)ch,
+			              over ? "true" : "false", done ? "true" : "false", off ? "true" : "false");
 			std::fclose (f);
 			auto json = base;
 			json += ".json";
@@ -398,21 +465,25 @@ private:
 	void writeLoop ()
 	{
 		std::vector<float> chunk;
-		FILE* wav = nullptr;
-		FILE* idx = nullptr;
+		FILE* audioFile = nullptr;
+		FILE* indexFile = nullptr;
+		FILE* beats = nullptr;
 		std::filesystem::path base;
 		int64 frames = 0;
 		double fileRate = 0;
 		int32 fileChannels = 2;
+		bool fileOffline = false;
 		auto close = [&] (bool done) {
-			if (wav)
-				std::fclose (wav);
-			if (idx)
-				std::fclose (idx);
-			wav = idx = nullptr;
+			if (audioFile)
+				std::fclose (audioFile);
+			if (indexFile)
+				std::fclose (indexFile);
+			if (beats)
+				std::fclose (beats);
+			audioFile = indexFile = beats = nullptr;
 			if (!base.empty ())
 			{
-				writeJson (base, fileRate, frames, overflow.load (), done, fileChannels);
+				writeJson (base, fileRate, frames, overflow.load (), done, fileChannels, fileOffline);
 				ui.takeFrames = frames;
 				ui.takeRate = fileRate;
 			}
@@ -436,11 +507,16 @@ private:
 					frames = 0;
 					fileRate = e.rate;
 					fileChannels = e.channels;
-					auto p = base;
-					wav = std::fopen ((p += ".f32").string ().c_str (), "wb");
-					p = base;
-					idx = std::fopen ((p += ".idx").string ().c_str (), "wb");
-					writeJson (base, fileRate, 0, false, false, fileChannels);
+					fileOffline = e.frames == 1;
+					auto openPart = [&base] (const char* suffix) {
+						std::filesystem::path file = base;
+						file += suffix;
+						return std::fopen (file.string ().c_str (), "wb");
+					};
+					audioFile = openPart (".f32");
+					indexFile = openPart (".indexFile");
+					beats = openPart (".ppq");
+					writeJson (base, fileRate, 0, false, false, fileChannels, fileOffline);
 				}
 				else if (e.kind == Event::Block)
 				{
@@ -448,15 +524,17 @@ private:
 					size_t got = 0;
 					while (got < chunk.size ())           // samples are pushed before their event
 						got += audio.pop (chunk.data () + got, chunk.size () - got);
-					if (wav)
-						std::fwrite (chunk.data (), sizeof (float), chunk.size (), wav);
-					if (idx)
+					if (audioFile)
+						std::fwrite (chunk.data (), sizeof (float), chunk.size (), audioFile);
+					if (indexFile)
 					{
 						int64 t = e.projectTime;
 						int32 rec[2] = {e.frames, e.flags};
-						std::fwrite (&t, sizeof t, 1, idx);
-						std::fwrite (rec, sizeof rec, 1, idx);
+						std::fwrite (&t, sizeof t, 1, indexFile);
+						std::fwrite (rec, sizeof rec, 1, indexFile);
 					}
+					if (beats)
+						std::fwrite (&e.ppq, sizeof e.ppq, 1, beats);
 					frames += e.frames;
 				}
 				else
@@ -473,9 +551,10 @@ private:
 	TapState ui;
 	Ring<float> audio;
 	Ring<Event> events;
-	std::thread writer;
+	std::thread writer, keeper;
 	std::atomic<bool> running {false}, overflow {false};
-	bool recording = false;
+	bool recording = false, offlineArmed = false, offlineTake = false;
+	int32 offlineFlag = 0;
 	int32 take = 0, track = 0, aux = 0;
 	double rate = 48000;
 	std::string projectId;
