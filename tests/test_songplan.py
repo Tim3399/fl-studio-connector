@@ -83,7 +83,10 @@ def user(edits):  # noqa: F811 - pytest fixture
         from fllink import tap
         seen = None
         while not stop.is_set():
-            card = dict(tap._busy or {})
+            try:
+                card = dict(tap._busy or {})
+            except RuntimeError:                              # FLLink changed the card while it was copied: look again
+                continue
             m = re.search(r"on track (\d+) .*? at bar ([\d.]+)", card.get("reason", "")) if card.get("ask") else None
             if m and card["reason"] != seen and not f.lazy:
                 seen, track, bar = card["reason"], int(m[1]), float(m[2])
