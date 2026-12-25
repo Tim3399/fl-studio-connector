@@ -13,7 +13,7 @@ from pathlib import Path
 
 import soundfile as sf
 
-from . import audio, paths, plugindb, score, tap
+from . import audio, paths, plugindb, putback, score, tap
 from .arrange import Labelled, ProjectCommands
 from .bridge import Bridge, FLError
 from .effects import EffectCommands
@@ -108,7 +108,11 @@ class Track(EffectCommands, Labelled):
     @property
     def fx(self) -> list[Effect]:
         from . import fx
-        return [fx.wrap(self.fl, self, s["slot"], s["plugin"]) for s in self.fl.bridge.call("link.slots", self.index)]
+        found = [fx.wrap(self.fl, self, s["slot"], s["plugin"]) for s in self.fl.bridge.call("link.slots", self.index)]
+        for e in found:
+            if sum(o.plugin == e.plugin for o in found) > 1:
+                e.remember()                                  # two EQs: told apart by their settings, not by the slot
+        return found
 
     def volume(self, db: float | None = None, change: float | None = None) -> float:
         """Set the fader to `db`, or move it by `change` dB. Returns the new level in dB."""
@@ -419,6 +423,7 @@ class FL(ProjectCommands, SkillCommands):
         unsolo = [("mixer.muteTrack", [r["index"], int(r["muted"])]) for r in rows]
         unsolo += [("mixer.soloTrack", [r["index"], 1, 3]) for r in rows if r["solo"]]
         selection = b.batch([("arrangement.selectionStart", []), ("arrangement.selectionEnd", [])])
+        guard, soloed = putback.Guard(self), []
 
         def record(solo: int | None = None, offset: int | None = None, tracks: list[int] | None = None,
                    inputs: bool = False):
@@ -442,6 +447,7 @@ class FL(ProjectCommands, SkillCommands):
             from .tap import Interrupted
             try:
                 if solo:
+                    soloed.append(solo)
                     b.call("mixer.soloTrack", solo, 1, 3)
                 for attempt in range(1, TAKES + 1):
                     try:
@@ -465,7 +471,8 @@ class FL(ProjectCommands, SkillCommands):
                         b.call("transport.setSongPos", start - pre_ticks, 2)
             finally:
                 meters.stop()
-                b.batch([("transport.stop", [])] + ([("mixer.soloTrack", [solo, 0, 3]), *unsolo] if solo else []))
+                guard.run(lambda: b.batch([("transport.stop", [])] + (
+                    [("mixer.soloTrack", [solo, 0, 3]), *unsolo] if solo else [])), "the solo of the recording")
             if offset is not None:
                 found = offset
             else:
@@ -490,25 +497,64 @@ class FL(ProjectCommands, SkillCommands):
                            False, True, False)
             if tail and hasattr(self.recorder, "tail"):
                 self.recorder.tail = tail
+            if hasattr(self.recorder, "start_beat"):              # FLLink Tap checks that FL really played from here
+                self.recorder.start_beat = (start - pre_ticks) / i["ppq"]
             yield record, seconds, rows, i
-        finally:
-            if hasattr(self.recorder, "tail"):
-                self.recorder.tail = 0.0
-            restore = []
-            if i["can_select"]:
-                restore.append(("arrangement.selectionClear", []))
-                if selection[1] > selection[0] >= 0:
-                    restore.append(("arrangement.selectionSet", [*selection, False, True, False]))
-            if i["loop_mode"] != 1:
-                restore.append(("transport.setLoopMode", []))
-            restore.append(("transport.setSongPos", [i["pos_ticks"], 2]))
-            if i["playing"]:                                  # it played before: play on from where it was (TR R7)
-                restore.append(("transport.start", []))
-            for op in restore:                               # one by one: a failed step must not skip the others
-                try:
-                    b.call(op[0], *op[1])
-                except Exception:  # noqa: S112 - also after Ctrl+C: put back what can be put back
-                    continue
+        except Exception as e:
+            left = self._section_back(guard, i, selection, rows)
+            if left:
+                raise FLError(f"{e} FLLink also could not put everything back: {'; '.join(left)}.") from e
+            raise
+        except BaseException:                                 # Ctrl+C: put back, then stop
+            for text in self._section_back(guard, i, selection, rows):
+                print(f"FLLink could not put back: {text}")
+            raise
+        else:
+            left = self._section_back(guard, i, selection, rows if soloed else [])
+            if left:
+                raise FLError(f"The recording is done, but FLLink could not put everything back: {'; '.join(left)}.")
+
+    def _section_back(self, guard, i: dict, selection: list, rows: list[dict]) -> list[str]:
+        """Time selection, loop mode, position and playback as before a recording, solo and mute of `rows` compared
+        with FL. Only in the same project. Returns what could not be put back."""
+        b, left = self.bridge, []
+        for name, value in (("tail", 0.0), ("start_beat", None)):
+            if hasattr(self.recorder, name):
+                setattr(self.recorder, name, value)
+        try:
+            guard.run(guard.check, "FL's state")
+        except putback.ProjectChanged as e:
+            return [str(e)]
+        except FLError as e:
+            return [f"FL does not answer ({e}). Check solo, mutes and the time selection in FL"]
+
+        def attempt(step, what):                             # one by one: a failed step must not skip the others
+            try:
+                return guard.run(step, what)
+            except FLError as e:
+                left.append(str(e))
+        if hasattr(self.recorder, "settle"):
+            attempt(self.recorder.settle, "FLLink Tap's Record switch")
+        if i["can_select"]:
+            ops = [("arrangement.selectionClear", [])]
+            if selection[1] > selection[0] >= 0:
+                ops.append(("arrangement.selectionSet", [*selection, False, True, False]))
+            attempt(lambda: b.batch(ops), "the time selection")
+
+        def loop_mode():                                     # setLoopMode toggles, so look first
+            if self.info()["loop_mode"] != i["loop_mode"]:
+                b.call("transport.setLoopMode")
+        attempt(loop_mode, "pattern or song mode")
+        attempt(lambda: b.call("transport.setSongPos", i["pos_ticks"], 2), "the song position")
+        if rows:
+            left += attempt(lambda: putback.tracks_back(self, guard, rows), "solo and mute") or []
+
+        def play():                                          # it played before: play on from where it was (TR R7)
+            if not self.info()["playing"]:
+                b.call("transport.start")
+        if i["playing"]:
+            attempt(play, "the playback")
+        return left
 
     def _report(self, clip, bars) -> None:
         from .tap import PluginTap, report
@@ -754,19 +800,18 @@ class FL(ProjectCommands, SkillCommands):
             master = next((r for r in rows if r["index"] == 0), {"fx": []})
             dry = [f for f in master.get("fx", []) if f["plugin"] != NAME and (f.get("mix") or 0) > 0] if own else []
             bypass = i["master_fx"] and not own
+            from .dynamics import _mixes
+            guard = putback.Guard(self)
             try:
                 if bypass:
                     self.bridge.call("mixer.enableTrackSlots", 0, False)
-                if dry:
-                    self.bridge.batch([("mixer.setPluginMixLevel", [0, f["slot"], 0.0]) for f in dry])
-                for index, label in parts:
-                    time.sleep(self.pause)                    # let the previous track's reverb die away
-                    stems[label] = record(index, offset)[0]
+                with _mixes(self, [(0, f["slot"], float(f["mix"])) for f in dry]):
+                    for index, label in parts:
+                        time.sleep(self.pause)                # let the previous track's reverb die away
+                        stems[label] = record(index, offset)[0]
             finally:
                 if bypass:
-                    self.bridge.call("mixer.enableTrackSlots", 0, True)
-                if dry:
-                    self.bridge.batch([("mixer.setPluginMixLevel", [0, f["slot"], float(f["mix"])]) for f in dry])
+                    guard.run(lambda: self.bridge.call("mixer.enableTrackSlots", 0, True), "the master's effects")
         result = self._bundle(bars, x, stems, hear, quiet, {"tracks": meters})
         result.skipped = skipped
         return self._with_notes(result, bars, notes, hear)
@@ -1218,15 +1263,27 @@ class FL(ProjectCommands, SkillCommands):
                     if o[key] is not None and c.get(key) != o[key]:
                         ops.append((fn, [t, b, o[key]]))
             slots = {s["slot"]: s for s in cur["fx"]}
+            places = putback.follow({s["slot"]: s["plugin"] for s in old["fx"]}, {n: s["plugin"] for n, s in slots.items()})
             for s in old["fx"]:
-                c = slots.pop(s["slot"], None)
-                if c is None or c["plugin"] != s["plugin"]:
-                    skipped.append(f"Track {t}, slot {s['slot']}: {s['plugin']} is gone")
+                at = places[s["slot"]]
+                if at is None:
+                    twins = [n for n, c in slots.items() if c["plugin"] == s["plugin"]]
+                    for n in twins:                            # moved, not added: never switch it off below
+                        slots.pop(n)
+                    skipped.append(f"Track {t}, slot {s['slot']}: {s['plugin']} " + (
+                        "moved, and FLLink cannot tell which one it is now" if twins or sum(
+                            o["plugin"] == s["plugin"] for o in old["fx"]) > 1 else "is gone"))
                     continue
+                c = slots.pop(at, None)
+                if c is None:
+                    continue
+                if at != s["slot"]:
+                    skipped.append(f"Track {t}: {s['plugin']} moved from slot {s['slot']} to {at}; its settings are back, "
+                                   "the order is not (scripts cannot move effects)")
                 have = dict(map(tuple, c["params"]))
-                ops += [("plugins.setParamValue", [v, i, t, s["slot"], 0, False]) for i, v in s["params"] if have.get(i) != v]
+                ops += [("plugins.setParamValue", [v, i, t, at, 0, False]) for i, v in s["params"] if have.get(i) != v]
                 if s["mix"] is not None and c["mix"] != s["mix"]:
-                    ops.append(("mixer.setPluginMixLevel", [t, s["slot"], s["mix"]]))
+                    ops.append(("mixer.setPluginMixLevel", [t, at, s["mix"]]))
             ops += [("mixer.setPluginMixLevel", [t, s, 0.0]) for s in slots]
             was, has = dict(map(tuple, old["sends"])), dict(map(tuple, cur["sends"]))
             routes = [("mixer.setRouteTo", [t, d, False, False]) for d in has if d not in was]

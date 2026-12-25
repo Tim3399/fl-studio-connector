@@ -28,6 +28,7 @@ from pathlib import Path
 import numpy as np
 from scipy.signal import butter, correlate, sosfiltfilt
 
+from . import putback
 from .bridge import FLError
 
 CROSSOVERS = (200.0, 4000.0)                                   # FLLink's own; used when the plug-in's are unknown
@@ -246,31 +247,29 @@ def behind(rows: list[dict], track: int, slot: int) -> list[tuple[int, int, floa
 
 @contextmanager
 def _mixes(fl, was: list[tuple[int, int, float]]):
-    """These slots at mix 0, then back to what they were, checked."""
-    b = fl.bridge
+    """These slots at mix 0, then back to what they were: only in the same project, on the same effects, checked."""
+    if not was:
+        yield
+        return
+    guard, before = putback.Guard(fl), putback.racks(fl, [t for t, _, _ in was])
     try:
-        if was:
-            b.batch([("mixer.setPluginMixLevel", [t, s, 0.0]) for t, s, _ in was])
+        fl.bridge.batch([("mixer.setPluginMixLevel", [t, s, 0.0]) for t, s, _ in was])
         yield
     finally:
-        if was:
-            b.batch([("mixer.setPluginMixLevel", [t, s, m]) for t, s, m in was])
-            now = b.batch([("mixer.getPluginMixLevel", [t, s]) for t, s, _ in was])
-            wrong = [(t, s, m) for (t, s, m), n in zip(was, now) if abs(n - m) > 0.01]
-            if wrong:
-                raise FLError(f"FL did not take these slots' mix back, (track, slot, mix): {wrong}")
+        putback.put_mixes_back(fl, guard, was, before)
 
 
 @contextmanager
 def _switched(fx, off: dict):
     """The effect's parameters in `off` set, then back to their raw values."""
-    was = {n: fx._raw(fx._index(n)) for n in off}
+    was, guard = {n: fx._raw(fx._index(n)) for n in off}, putback.Guard(fx.fl)
     try:
         for n, v in off.items():
             fx.set(n, v)
         yield
     finally:
         failed = []
+        guard.run(guard.check, f"the parameters of {fx.plugin}")   # never into another project
         for n, v in was.items():                                   # one failure must not keep the others from it
             try:
                 fx.set(n, v)
@@ -310,6 +309,7 @@ def measure(fl, track, slot: int | None = None, bars="full", bands=None, file=No
             time.sleep(fl.pause)
             wet, _, found = record(solo)
             fl._check(wet)
+            fx.check_place()                                       # the first pass took a while: still the same slot?
             with _switched(fx, off) if off else _mixes(fl, [(t.index, fx.slot, mix)]):
                 time.sleep(fl.pause)                               # let tails of the first pass die away
                 dry, _, _ = record(solo, found)

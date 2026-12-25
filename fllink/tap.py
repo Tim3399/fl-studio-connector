@@ -20,6 +20,7 @@ import numpy as np
 from scipy.signal import resample_poly
 
 from . import audio
+from .bridge import FLError
 from .platforms import current as platform
 
 NAME = "FLLink Tap"
@@ -228,7 +229,6 @@ def allow_input(fl, what: str) -> None:
     surprised (Tim). Without a click FLLink presses no key and raises FLError; nothing was changed by this step."""
     if _input["ok"] or not ASK_INPUT:
         return
-    from .bridge import FLError
     if _input.get("refused"):                    # TR: three ensure_channel, the card ran out twice for 180 s each
         raise FLError(f"Mouse and keyboard were not allowed earlier in this job, so FLLink pressed no key for: {what}."
                       " FLLink asks once per job; run the job again to ask once more.")
@@ -296,8 +296,7 @@ def focus_for_keys(fl, window: int, check=None, what: str = "its keys", strict: 
 def check_input(what: str) -> None:
     """The last guard before a key press: allowed in this job? Asking happens in busy(keys=True)."""
     if ASK_INPUT and not _input["ok"]:
-        from .bridge import FLError
-        raise FLError(f"FLLink pressed no key for {what}: the user has not allowed mouse and keyboard for this job "
+            raise FLError(f"FLLink pressed no key for {what}: the user has not allowed mouse and keyboard for this job "
                       "(FLLink asks in FLLink Tap inside fl.busy(..., keys=True)).")
 
 
@@ -326,7 +325,6 @@ def ask_until(fl, steps: str, done, timeout: float = 300, every: float = 0.5, wh
     something true, which is returned. After `timeout` seconds without it: FLError saying FLLink asked.
     confirm="Done": for a step FLLink cannot see (a choice inside a plug-in window) the card gets a button, and a
     click counts as done (returns True); the caller then checks the result itself."""
-    from .bridge import FLError
     end = time.monotonic() + timeout
     with busy(fl, steps, timeout, ask=True, confirm=confirm):
         while True:
@@ -492,10 +490,13 @@ class PluginTap:
     """The recorder for FL.listen: record(seconds, start) returns the audio of FLLink Tap's take.
     aligned=True tells the caller that the audio already starts at the song position."""
     aligned = True
+    retry = (0.0, 1.0, 3.0)                        # seconds before each try to switch Record off
 
     def __init__(self, fl):
         self.fl = fl
         fl.bridge.on_answer = status
+        self.start_beat: float | None = None       # song position (quarter notes) the next recordings must start at
+        self.armed: tuple[dict, object] | None = None      # ({track: slot}, session) while Record is on
         self.tail = 0.0                            # seconds of the next recordings that lie after the song's end
         self.problems: dict[int, str] = {}         # tracks the last record_tracks left out, with the reason
 
@@ -535,30 +536,54 @@ class PluginTap:
         b.batch([op for t, s in slots.items() for op in (
             ("plugins.setParamValue", [take / 9999, TAKE, t, s, 0, False]),
             ("plugins.setParamValue", [t / 999, TRACK, t, s, 0, False]))])
-        b.batch([("plugins.setParamValue", [1.0, RECORD, t, s, 0, False]) for t, s in slots.items()])
         session = self.fl.info().get("session")
+        self.armed = (slots, session)
+        b.batch([("plugins.setParamValue", [1.0, RECORD, t, s, 0, False]) for t, s in slots.items()])
         try:
             start()
             _sleep(seconds)
         finally:
             self._disarm(slots, session)
-        return {t: self._read(d / f"take{take}-track{t}", seconds, tail=self.tail)[:, :2] for t in slots}
+        return {t: self._read(d / f"take{take}-track{t}", seconds, tail=self.tail, start_beat=self.start_beat)[:, :2]
+                for t in slots}
 
     def _disarm(self, slots: dict[int, int], session) -> None:
         """Stop the taps, but only if FL still has the same project and the taps where they were: after a project
         was opened during the recording, these slots belong to another project and must not be touched."""
-        b = self.fl.bridge
-        try:
-            now = b.batch([("link.info", [])] + [("link.slots", [t]) for t in slots])
-        except Exception as e:
-            raise RuntimeError(f"FL did not answer at the end of the recording ({e}). Recording discarded.") from None
-        moved = [t for t, rack in zip(slots, now[1:])
-                 if not any(r["slot"] == slots[t] and r["plugin"] in TAPS for r in rack)]
-        if now[0].get("session") != session or moved:
-            raise RuntimeError("FL's project or FLLink Tap changed during the recording (a project was opened or the "
-                               "plug-in moved). Recording discarded; nothing was sent to the slots of the new project. "
-                               "Scan again (fl.scan()) before the next step.")
-        b.batch([("plugins.setParamValue", [0.0, RECORD, t, s, 0, False]) for t, s in slots.items()])
+        b, error = self.fl.bridge, "no answer"
+        for wait in self.retry:                    # FL did not answer once at this point (TR, 0.7.0): ask again
+            _sleep(wait)
+            try:
+                now = b.batch([("link.info", [])] + [("link.slots", [t]) for t in slots])
+            except FLError as e:
+                error = str(e)
+                continue
+            moved = [t for t, rack in zip(slots, now[1:])
+                     if not any(r["slot"] == slots[t] and r["plugin"] in TAPS for r in rack)]
+            if now[0].get("session") != session or moved:
+                self.armed = None                  # those slots are not ours any more
+                raise RuntimeError("FL's project or FLLink Tap changed during the recording (a project was opened or the "
+                                   "plug-in moved). Recording discarded; nothing was sent to the slots of the new "
+                                   "project. Scan again (fl.scan()) before the next step.")
+            try:
+                b.batch([("plugins.setParamValue", [0.0, RECORD, t, s, 0, False]) for t, s in slots.items()])
+                on = b.batch([("link.param", [RECORD, t, s]) for t, s in slots.items()])      # a second call: rule 2
+            except FLError as e:
+                error = str(e)
+                continue
+            if all(row[2] < 0.5 for row in on):
+                self.armed = None
+                return
+            error = "FLLink Tap still shows Record on"
+        raise RuntimeError(f"FL did not answer at the end of the recording ({error}). Recording discarded.")
+
+    def settle(self) -> None:
+        """Switch off a Record that an earlier failure left on."""
+        if self.armed:
+            try:
+                self._disarm(*self.armed)
+            except RuntimeError as e:
+                raise FLError(str(e)) from e
 
     def record_stems(self, seconds: float, start) -> dict[int, np.ndarray]:
         """FLLink Stems in the master's last slot: {0: master, 1..16: its aux inputs} from ONE playback.
@@ -574,18 +599,20 @@ class PluginTap:
         d.mkdir(parents=True, exist_ok=True)
         b.batch([("plugins.setParamValue", [take / 9999, TAKE, 0, slot, 0, False]),
                  ("plugins.setParamValue", [0.0, TRACK, 0, slot, 0, False])])
-        b.call("plugins.setParamValue", 1.0, RECORD, 0, slot, 0, False)
         session = self.fl.info().get("session")
+        self.armed = ({0: slot}, session)
+        b.call("plugins.setParamValue", 1.0, RECORD, 0, slot, 0, False)
         try:
             start()
             _sleep(seconds)
         finally:
             self._disarm({0: slot}, session)
-        x = self._read(d / f"take{take}-track0", seconds, tail=self.tail)
+        x = self._read(d / f"take{take}-track0", seconds, tail=self.tail, start_beat=self.start_beat)
         return {n: x[:, 2 * n: 2 * n + 2] for n in range(x.shape[1] // 2)}
 
     @staticmethod
-    def _read(base: Path, seconds: float, timeout: float = 10.0, tail: float = 0.0) -> np.ndarray:
+    def _read(base: Path, seconds: float, timeout: float = 10.0, tail: float = 0.0,
+              start_beat: float | None = None) -> np.ndarray:
         meta, deadline = {}, time.monotonic() + timeout
         while not meta.get("done"):
             if time.monotonic() > deadline:
@@ -606,10 +633,12 @@ class PluginTap:
         first = int(offsets[playing[0]]) if len(playing) else 0     # FL starts playing a few blocks after arming
         x = x[first:]
         try:
-            if len(playing):
-                PluginTap._check_playback(idx[playing[0]:], rate, int((seconds - tail - 0.5) * rate))
-                if tail:                                    # FL jumped back to bar 1: that is not the tail any more
-                    x = x[:PluginTap._until_jump(idx[playing[0]:], rate, int((seconds - tail - 0.5) * rate))]
+            if not len(playing):
+                raise Interrupted("FL did not play while FLLink Tap recorded")
+            PluginTap._check_beats(base, playing, start_beat)
+            PluginTap._check_playback(idx[playing[0]:], rate, int((seconds - tail - 0.5) * rate))
+            if tail:                                        # FL jumped back to bar 1: that is not the tail any more
+                x = x[:PluginTap._until_jump(idx[playing[0]:], rate, int((seconds - tail - 0.5) * rate))]
         finally:
             for ext in PARTS:
                 base.with_suffix(ext).unlink(missing_ok=True)
@@ -649,3 +678,19 @@ class PluginTap:
                                   f"{done / rate:.1f} s into the recording (the position was moved or Play pressed)")
             end = t + frames if t >= 0 else -1
             done += frames
+        if done < need:                              # 0.6 reported 16 s of 58 s as a success
+            raise Interrupted(f"the recording holds only {done / rate:.1f} of {need / rate:.1f} s")
+
+    @staticmethod
+    def _check_beats(base: Path, playing, start_beat: float | None) -> None:
+        """Raise Interrupted if FL played from another place than FLLink asked for (the user clicked into the
+        playlist). Taps before 0.7.0 write no beats, some hosts report none: then nothing is checked."""
+        try:
+            beats = np.fromfile(base.with_suffix(".ppq"), dtype="<f8")
+        except OSError:
+            return
+        if start_beat is None or len(beats) <= playing[0] or beats[playing[0]] < 0:
+            return
+        if abs(beats[playing[0]] - start_beat) > 0.5:
+            raise Interrupted(f"FL played from beat {beats[playing[0]] + 1:.1f} of the song instead of "
+                              f"{start_beat + 1:.1f} (the position was moved)")

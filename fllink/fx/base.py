@@ -11,6 +11,8 @@ import time
 
 from .specs import apply
 
+from ..bridge import FLError
+
 _NUMBER = re.compile(r"([-+]?(?:\d+\.?\d*|\.\d+|inf))\s*(k?)\s*(hz|ms|sec|s\b|db|%|:1)?", re.I)
 
 
@@ -27,8 +29,16 @@ def parse_value(text: str | None) -> tuple[float, str] | None:
     return (value * 1000, "ms") if unit in ("s", "sec") else (value, unit)
 
 
+def _alike(a: dict[int, float], b: dict[int, float]) -> bool:
+    return a.keys() == b.keys() and all(abs(v - b[i]) <= 1e-3 for i, v in a.items())
+
+
 class _DisplayLags(Exception):
     pass
+
+
+class SlotMoved(FLError):
+    """The effect is no longer in the slot it was found in. Nothing was written."""
 
 
 class Effect:
@@ -41,6 +51,8 @@ class Effect:
         self.fl, self.track, self.slot, self.plugin = fl, track, slot, plugin
         self._names: list[tuple[int, str]] | None = None
         self._lags = False
+        self._prints: dict[int, dict[int, float]] = {}        # settings of every effect of this name, if there are several
+        self._checked = 0.0
         self.added = False                                    # filled in by the effect commands
         self.report: dict[str, str] = {}
         self.problems: dict[str, str] = {}
@@ -52,6 +64,42 @@ class Effect:
         if self.problems:
             text += f" NOT SET: {self.problems}"
         return text
+
+    # ---- is this still the same effect? A slot number is not an effect: FL lets the user move them any time ----
+    def _print(self, slot: int) -> dict[int, float]:
+        """The first 300 parameters of a slot, to tell two instances of one plug-in apart."""
+        return {r[0]: r[2] for r in self.fl.bridge.call("link.params", self.track.index, slot, 0, 300)["params"]}
+
+    def remember(self) -> None:
+        """Keep this effect's settings, so check_place() can tell it from another instance of the same plug-in."""
+        self._prints = {self.slot: self._print(self.slot)}
+
+    def check_place(self, within: float = 0.0) -> None:
+        """Raise SlotMoved unless this effect still sits in its slot. Two instances of one plug-in that swapped places
+        are told apart by their settings. within: skip it if the last check is at most so many seconds old."""
+        if within and time.monotonic() - self._checked < within:
+            return
+        rack = {s["slot"]: s["plugin"] for s in self.fl.bridge.call("link.slots", self.track.index)}
+        same = [s for s, name in rack.items() if name.lower() == self.plugin.lower()]
+        where = None
+        if self.slot not in same:
+            where = f"it is now in slot {', '.join(map(str, same))}" if same else "it is gone"
+        elif self._prints and len(same) > 1:
+            mine, now = self._prints[self.slot], self._print(self.slot)
+            if not _alike(mine, now):
+                other = next((s for s in same if s != self.slot and _alike(mine, self._print(s))), None)
+                if other is not None:
+                    where = f"it changed places with the other {self.plugin}, now in slot {other}"
+                self._prints[self.slot] = mine if other is not None else now    # else the user turned a knob
+        if where:
+            raise SlotMoved(f"{self.plugin} is no longer in slot {self.slot} of {self.track.name!r}: {where} (slots count "
+                            f"from 0). The order is now {[rack[s] for s in sorted(rack)]}. FLLink wrote nothing. Take the "
+                            "effect from t.fx again before the next change.")
+        self._checked = time.monotonic()
+
+    def _wrote(self, i: int, value: float) -> None:
+        if self._prints:
+            self._prints[self.slot][i] = value
 
     def names(self) -> list[str]:
         if self._names is None:
@@ -97,14 +145,19 @@ class Effect:
                 "params": [(r[0], r[2]) for r in rows]}
 
     def _put_back(self, state: dict) -> None:
+        self.check_place()
         now, t, s = dict(self._state()["params"]), self.track.index, self.slot
         ops = [("plugins.setParamValue", [v, i, t, s, 0, False]) for i, v in state["params"] if now.get(i) != v]
         ops.append(("mixer.setPluginMixLevel", [t, s, state["mix"]]))
         for n in range(0, len(ops), 100):
             self.fl.bridge.batch(ops[n: n + 100])
+        if self._prints:
+            self.remember()
 
     def _write(self, i: int, value: float) -> dict:
+        self.check_place(within=0.3)
         self.fl.bridge.call("plugins.setParamValue", float(value), i, self.track.index, self.slot, 0, False)
+        self._wrote(i, float(value))
         return self._read(i)
 
     def get(self, name: str) -> dict:
@@ -134,11 +187,14 @@ class Effect:
         """What the plugin displays at each raw value."""
         if not fast:
             return [self._write(i, v)["display"] or "" for v in values]
+        self.check_place(within=0.3)
         ops = []
         for v in values:
             ops += [("plugins.setParamValue", [v, i, self.track.index, self.slot, 0, False]),
                     ("link.param", [i, self.track.index, self.slot])]
-        return [row[3] or "" for row in self.fl.bridge.batch(ops)[1::2]]
+        shown = [row[3] or "" for row in self.fl.bridge.batch(ops)[1::2]]
+        self._wrote(i, float(values[-1]))
+        return shown
 
     def _search(self, i: int, wanted: str, fast: bool) -> dict:
         """Find the raw value whose display matches. Most plugins update their display within one FL
@@ -207,6 +263,7 @@ class Effect:
 
     def mix(self, level: float) -> None:
         """Dry/wet of the slot, 0..1."""
+        self.check_place(within=0.3)
         self.fl.bridge.call("mixer.setPluginMixLevel", self.track.index, self.slot, float(level))
 
     def bypass(self) -> None:
@@ -218,7 +275,6 @@ class Effect:
         before mute() for on, both read back. FL 2026's mixer.setPluginMuteState / getPluginMuteState are NOT used:
         on TR (API 45) the getter returned 0 whatever the slot did, so FLLink could not check them.
         {"muted", "via", "mix", "checked"}; FLError when FL does not show the mix it should."""
-        from ..bridge import FLError
         b, t, s = self.fl.bridge, self.track.index, self.slot
         cache = self.fl.__dict__.setdefault("_mix_before_mute", {})
         now = float(b.call("mixer.getPluginMixLevel", t, s))
