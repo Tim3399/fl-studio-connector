@@ -29,14 +29,14 @@ _ID = re.compile(r"[0-9a-f]{16}|titel-.*|" + _NO_ID)
 # FLLink Tap's start check loads only FLLink's own plug-in and must work before anything else, so it counts as reading.
 READS = {
     "FL": {"ab", "add_project_root", "arrangement", "busy", "channel", "check_arrangement", "check_song",
-           "compare_reference", "dynamics", "ensure_piano_roll_ready", "ensure_tap", "export", "export_finish", "info",
+           "compare_effect", "compare_reference", "compare_voices", "dynamics", "ensure_piano_roll_ready", "ensure_tap", "export", "export_finish", "info",
            "instruments", "key", "listen", "markers", "multitrack", "notes", "pattern", "piano_roll_status", "play",
-           "playlist_track", "plugins", "presets", "process_audio", "project", "project_files", "project_header",
-           "samples", "scan", "select", "sibilance", "snapshot", "stems_sidechain", "stop", "style", "tap_window",
-           "tempo_at", "theme", "track", "tuning", "use_fllink_project", "why_silent"},
+           "pitcher_check", "playlist_track", "plugins", "presets", "process_audio", "project", "project_files", "project_header",
+           "samples", "scan", "select", "sibilance", "snapshot", "space", "stems_sidechain", "stop", "style", "tap_window",
+           "tempo_at", "theme", "track", "tuning", "use_fllink_project", "vocal_check", "why_silent"},
     "Labelled": {"current_preset", "get", "info", "instrument", "key", "params", "presets", "read"},
     "Effect": {"allowed", "band_info", "compresses", "current", "get", "layout", "mapping", "names", "params",
-               "slot_names"},
+               "settings", "slot_names"},
 }
 READS_WITHOUT_VALUES = {"tempo", "time_signature", "swing", "volume", "pan", "pitch", "stereo", "polarity", "crossovers"}
 CHANGES_WITH = {"style": "apply", "pattern": "create"}               # fl.style() plans, fl.style(apply=True) does it

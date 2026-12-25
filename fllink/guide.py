@@ -78,9 +78,10 @@ returns the plug-in again, so calls chain; print(fx) shows what FL now displays 
                                   (fx.slot_names("time")), time_mix=, volume_mix= 0..100, attack=, release= ms,
                                   tension=; preset= one of fl.presets("Gross Beat"). What a slot does depends on the
                                   preset: listen. FLLink Tap asks the user for a slot FL cannot confirm.
-  t.soundgoodizer(mode="B", amount=40)   Soundgoodizer: mode A-D, amount 0..100. Each new setting takes one more slot
-                                  (old one: mix 0), so decide first; to try less of it use fx.mix(0..1). FL cannot
-                                  confirm the setting: listen before and after
+  t.soundgoodizer(mode="B", amount=40)   Soundgoodizer: mode A-D, amount 0..100. The first change takes one more slot
+                                  (old one: mix 0), later ones the user makes in FLLink Tap, so decide first; to try
+                                  less of it use fx.mix(0..1). fx.settings(): slot mix and, apart from it, what FLLink
+                                  set. FL cannot confirm the setting: listen before and after
   t.pitcher(key="A minor")        Pitcher: key (all scales of p.fit_scale, set with its 12 note bypasses),
                                   notes(["A", "C", "E"]), allowed(), speed 0..100, fine_tune, gender -100..100.
                                   FL 26.1's Pitcher has no key/scale/A3/formant knob. Key unknown: fl.key() lists
@@ -105,6 +106,15 @@ fl.sibilance("Vocals", bars=(17, 25))   sharp S sounds of a single voice: bar, l
 fl.deess("Vocals", bars=(17, 25), reduce=5)   de-esser: sets a multiband compressor on the sibilants' range and measures
                                   until they drop by reduce dB; freq=6000 or (5000, 9000) sets the range. Up to 5
                                   real-time passes: pick a phrase with sharp S sounds. Check "warnings" and listen
+fl.vocal_check("Lead", bars=(41, 49), double="Double", key="F# minor")   first look at a vocal, changes nothing: effect
+                                  order, uneven phrases, word endings, breaths, sharp S, Pitcher, compression per band
+                                  and in total, the double. "next" says what to do first
+fl.compare_voices("Lead", "Double", bars=(41, 49), key=..., intent=...)   a double against its lead: up to 3 places to
+                                  hear, plan for NewTone with bar and file time; "marked" is for the ear, never a fix
+fl.pitcher_check("Lead", bars=(41, 49))   what Pitcher really does: an enabled key proves nothing
+fl.space("Verb")                  reverbs/delays of a track: direct, wet, slot mix, sends, predelay, decay, sync apart
+fl.compare_effect("Master", 3, bars=(49, 57))   one effect on/off at equal loudness: true peak, short-term loudness,
+                                  transients, bass share, two files. No decision from one number
 fl.master_to(lufs=-14, true_peak=-1, bars=(49, 57))   loudness target on the master's limiter, measured per pass,
                                   set back if not reached; use the loudest section, each pass plays in real time
 fl.compare_reference("ref.wav", bars=(49, 57))   the master against a finished song (user's file) at equal loudness:
@@ -262,7 +272,11 @@ How to work
    asks the user for the one choice inside the plug-in window, and FLLink measures the ducking.
    Pitch of one voice: fl.tuning("Lead Vox", key="A minor") measures each sung note in cents (also takes a file or a
    fl.listen(..., solo="Vocals", hear=False) clip; no chords or mixes). fl.newtone("Lead Vox", key="A minor") corrects
-   an audio clip in NewTone: the user does the clicks FLLink Tap shows, FLLink measures the result and mutes the original.
+   an audio clip in NewTone: the user does the clicks FLLink Tap shows, FLLink measures the result. preview=True only
+   plans; plan=r["plan"]["double"] from fl.compare_voices moves just those notes. Nothing here saves the project; "stale"
+   means FLLink read the last save. "In tune" is what a measurement or the user's ear says, not a call that succeeded.
+   Vocals: diagnose with fl.vocal_check before any EQ or compressor change, change one thing per comparison, give the
+   user the places to hear and the before/after files, and name the effects' actual order if it is not the usual one.
 6. Channels, samples and presets: fl.ensure_channel("Bass", "3x Osc") and ch.load("Pluck.fst") (FL's browser,
    checked). Arrange with ONE fl.arrange(plan) for all clips (fewest clicks for the user), change sections later
    with fl.copy_bars/duplicate_bars; check with fl.check_arrangement().
