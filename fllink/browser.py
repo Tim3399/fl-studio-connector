@@ -78,9 +78,15 @@ def _kind(name: str, midi_file: str | None = None) -> str:
                 if _plain(Path(h["file"]).stem) == _plain(stem)]
     except OSError:
         hits = []
+    if ext:
+        hits = [h for h in hits if Path(h["file"]).suffix.lower() == ext]
+    _files[name] = [Path(h["file"]) for h in hits]
     if hits:
         return "sample:" + str(Path(hits[0]["file"]).parent)
     return "sample" if ext else "plugin"                          # no extension, not on disk: try PLUGINS first
+
+
+_files: dict = {}         # name -> sample files on disk with that name, from the last _kind()
 
 
 def _plain(text: str) -> str:
@@ -223,7 +229,8 @@ class Browser:
         self._searched = False
         time.sleep(0.3)
 
-    def _type_and_wait(self, name: str, parent: str | None, deadline: float | None, wait: float = SEARCH_WAIT):
+    def _type_and_wait(self, name: str, parent: str | None, deadline: float | None, wait: float = SEARCH_WAIT,
+                       text: str | None = None, check_folder: bool = True):
         """Type `name` into FL's search field WITHOUT Enter and wait until FL selects a hit by itself (TR: after 0.3 s
         still the old line, after 2 s '3x Osc.fst'). Returns (caption, type) of the hit, or None. An empty answer
         before `wait` is over is not "no hit"."""
@@ -232,13 +239,14 @@ class Browser:
         self._searched = True
         if self not in _open:
             _open.append(self)
-        if not platform.press_browser_search(name.rsplit(".", 1)[0] if "." in name else name, enter=False):
+        typed = text or (name.rsplit(".", 1)[0] if "." in name else name)
+        if not platform.press_browser_search(typed, enter=False):
             raise FLError("FL's browser search needs FL in front (keys did not reach it).")
         end = time.monotonic() + wait
         while time.monotonic() < end and (deadline is None or time.monotonic() < deadline):
             time.sleep(0.25)
             now = self.selected()
-            if self._hit(now, name, parent):
+            if self._hit(now, name, parent if check_folder else None):
                 return now
         return None
 
@@ -330,6 +338,8 @@ class Browser:
         self.listing()
         from .tap import check_input
         check_input("FL's browser search")
+        if samples:
+            return self._sample(item, parent, name, deadline)
         before = self.selected()
         got = self._type_and_wait(name, parent, deadline)
         if got:
@@ -346,6 +356,30 @@ class Browser:
         except FLError:
             raise FLError(f"FL's browser search found no {item!r} in its first {hits} results "
                           f"(searched for {name!r}).") from None
+
+    def _sample(self, item: str, parent: str | None, name: str, deadline: float | None) -> tuple[str, int]:
+        """A sample through FL's search WITH its extension (TR, FL 26.1.6: "909 Ride.wav" is selected by itself after
+        2 s, type 7; without the extension FL selects 'FL CLOUD' and the local hits sit in a folder 'Packs' that
+        neither navigateBrowser(41, True) nor the right arrow opens). FLLink takes the selection only if it is the
+        file itself and never moves in the list: every sample it selects would play."""
+        files = _files.get(name, [])
+        if parent is not None:
+            files = [f for f in files if _plain(f.parent.name) == _plain(parent)] or files
+        full = name if "." in name else (files[0].name if files else "")
+        if not full:
+            raise FLError(f"{item!r}: FLLink searches samples with their file name and extension (e.g. "
+                          "'909 Ride.wav') and found no such file on disk to take it from. Give the extension.")
+        same = [f for f in _files.get(name, []) if f.name.lower() == full.lower()]
+        if parent is not None and len({f.parent for f in same}) > 1:
+            raise FLError(f"Several samples are named {full!r} ({', '.join(sorted({f.parent.name for f in same}))}). "
+                          "FL's search selects the first one, and checking its folder would mean stepping through "
+                          "the list, which plays samples. Copy the one you want under a unique name.")
+        got = self._type_and_wait(full, None, deadline, text=full, check_folder=False)
+        if got and got[1] not in CLOUD:
+            return got
+        now = self.selected()
+        raise FLError(f"FL's browser search did not select {full!r} by itself (it shows {now[0]!r}). FLLink does not "
+                      "step through the results, because FL plays every sample it selects. Check the file name.")
 
     def _hit(self, now: tuple[str, int], name: str, parent: str | None) -> bool:
         return (_same(now[0], name) and not (now[1] is not None and now[1] <= FOLDER)   # never a folder (TR)
