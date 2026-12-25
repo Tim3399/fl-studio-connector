@@ -202,7 +202,8 @@ def test_piano_roll_notes(fake, capsys):
     assert [(n["pitch"], n["start"], n["length"], n["velocity"]) for n in out["notes"]] == [(60, 0, 1, .8), (54, 1.5, .5, .6)]
     more = p.write("Voc", [{"pitch": 64, "start": 2, "length": 1, "slide": True}], replace=False)
     assert len(more["notes"]) == 3 and more["notes"][2]["slide"] and more["before"] == out["notes"]
-    assert p.write("Voc", more["before"])["notes"] == out["notes"] == p.read("Voc")
+    rewritten = p.write("Voc", more["before"])["notes"]
+    assert rewritten == out["notes"] == p.read("Voc")
     assert fake.hotkeys == 4 and fake.selected == 1
     with pytest.raises(ValueError): p.write("Voc", [("X9", 0, 1)])
     fake.ns["OnInit"]()                                                     # FL restarted: ask again
@@ -949,7 +950,8 @@ def test_float_recordings_and_measured_exports(fake, tmp_path):
     assert mp3["true_peak_db"] < 1.0 and "warning" in mp3
     with pytest.raises(FileExistsError):
         write("hot.wav")
-    assert write("hot.wav", overwrite=True)["file"].endswith("hot.wav")
+    hot = write("hot.wav", overwrite=True)
+    assert hot["file"].endswith("hot.wav")
 
 
 def test_level_matched_reports_the_new_level(fake):
@@ -1137,12 +1139,15 @@ def _user_exports(f, x):
     seen = {}
 
     def render():
+        job = None
         for _ in range(100):
             try:
                 job = json.loads(offline._job_file().read_text(encoding="utf-8"))
                 break
             except (OSError, ValueError):
                 time.sleep(0.05)
+        if job is None:
+            return
         seen["offline"] = f.fx[0][f.slots - 1].live["Offline"]
         _fake_render(job["take"], x)
     _th.Thread(target=render, daemon=True).start()
@@ -1198,7 +1203,8 @@ def test_pattern_length_read_back(fake, per_beat):
     p = fake.fl.pattern("Len", create=True)
     fake.per_beat = per_beat
     got = p.length(8)
-    assert got.pop("unit").endswith("seen on an unused pattern")
+    unit = got.pop("unit")
+    assert unit.endswith("seen on an unused pattern")
     assert got == {"wanted": 8, "bars": 8.0, "steps": 128} and fake.plen[p.index] == 32 * per_beat
     got = p.length(200)
     assert got["bars"] == 128 / per_beat and "Split" in got["warning"]
@@ -1623,7 +1629,6 @@ def test_move_notes_wrong_channel_changes_nothing(fake):
     p = fl.pattern("Intro")
     _arm(fake)
     p.write("808", [("C5", 0, 1), ("D5", 1, 1)])
-    before = _everything(fake)
     fake.steps[(fake.pattern, 1)] = {10}                                # Voc has a step 808 has no note at
     before = _everything(fake)
     fake.roll_stuck = 0                                                 # stays on 808 when Voc is wanted

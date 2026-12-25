@@ -35,13 +35,15 @@ def tapped(fake, monkeypatch):  # noqa: F811
 def in_a_moment(do):
     """Run do(job) as soon as an offline render is armed."""
     def wait():
+        job = None
         for _ in range(200):
             try:
                 job = json.loads(offline._job_file().read_text(encoding="utf-8"))
                 break
             except (OSError, ValueError):
                 time.sleep(0.02)
-        do(job)
+        if job is not None:
+            do(job)
     threading.Thread(target=wait, daemon=True).start()
 
 

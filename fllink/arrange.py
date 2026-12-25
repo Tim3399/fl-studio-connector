@@ -165,6 +165,7 @@ class Channel(Labelled):
         """Read or set the channel volume. db=-6 (searched with FL's own dB readback) or value=0..1.
         Returns {"value", "db"}."""
         b, i = self.fl.bridge, self.index
+        was = None
         if value is not None:
             if not 0 <= value <= 1:
                 raise ValueError("value is 0..1")
@@ -181,7 +182,7 @@ class Channel(Labelled):
                     hi = mid
             b.call("channels.setChannelVolume", i, hi, 0, True)
         v, d = b.batch([("channels.getChannelVolume", [i, False, True]), ("channels.getChannelVolume", [i, True, True])])
-        if value is None and db is not None and abs(d - db) > 0.1 and d > -100:
+        if was is not None and abs(d - db) > 0.1 and d > -100:
             b.call("channels.setChannelVolume", i, was, 0, True)
             raise FLError(f"Channel {self.name!r}: FL reaches {d:.2f} dB, not {db:g} dB (its range ends there). The "
                           "volume is as before.")
