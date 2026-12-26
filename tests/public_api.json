@@ -264,6 +264,12 @@
   "fllink.arrange.ProjectCommands.delete_bars": [
    "bars"
   ],
+  "fllink.arrange.ProjectCommands.drop_test": [
+   "item",
+   "drop=",
+   "at=",
+   "keep="
+  ],
   "fllink.arrange.ProjectCommands.duplicate_bars": [
    "bars"
   ],
@@ -477,6 +483,9 @@
   "fllink.bridge.FLError": null,
   "fllink.browser": null,
   "fllink.browser.Browser": null,
+  "fllink.browser.Browser.awake": [
+   "tries="
+  ],
   "fllink.browser.Browser.clear_search": [],
   "fllink.browser.Browser.find": [
    "item",
@@ -506,6 +515,9 @@
    "samples="
   ],
   "fllink.browser.Browser.selected": [],
+  "fllink.browser.Browser.still_on": [
+   "item"
+  ],
   "fllink.browser.Browser.to_all_tab": [],
   "fllink.browser.Browser.to_tab": [
    "tab"
@@ -537,7 +549,8 @@
    "browser=",
    "rows=",
    "must_change=",
-   "settle="
+   "settle=",
+   "found="
   ],
   "fllink.changelog": null,
   "fllink.changelog.ChangeLog": null,
@@ -636,6 +649,14 @@
   "fllink.connector.workspaces": [],
   "fllink.connector.write_shims": [
    "box="
+  ],
+  "fllink.dropload": null,
+  "fllink.dropload.drop_test": [
+   "fl",
+   "item",
+   "drop=",
+   "at=",
+   "keep="
   ],
   "fllink.dynamics": null,
   "fllink.dynamics.align": [
@@ -1590,9 +1611,16 @@
    "source",
    "target"
   ],
+  "fllink.platforms.macos.drop_file": [
+   "path",
+   "x",
+   "y",
+   "let_go"
+  ],
   "fllink.platforms.macos.fl_install_dirs": [],
   "fllink.platforms.macos.fl_user_data": [],
   "fllink.platforms.macos.fl_window_title": [],
+  "fllink.platforms.macos.fl_windows": [],
   "fllink.platforms.macos.ninja_finds_compiler": [],
   "fllink.platforms.macos.press_browser_search": [
    "text",
@@ -1610,6 +1638,10 @@
   "fllink.platforms.macos.press_next_search_hit": [],
   "fllink.platforms.macos.press_run_last_script": [],
   "fllink.platforms.macos.vst3_dir": [],
+  "fllink.platforms.macos.window_at": [
+   "x",
+   "y"
+  ],
   "fllink.platforms.macos.write_launcher": [
    "folder",
    "python"
@@ -1627,9 +1659,16 @@
    "source",
    "target"
   ],
+  "fllink.platforms.windows.drop_file": [
+   "path",
+   "x",
+   "y",
+   "let_go"
+  ],
   "fllink.platforms.windows.fl_install_dirs": [],
   "fllink.platforms.windows.fl_user_data": [],
   "fllink.platforms.windows.fl_window_title": [],
+  "fllink.platforms.windows.fl_windows": [],
   "fllink.platforms.windows.ninja_finds_compiler": [],
   "fllink.platforms.windows.press_browser_search": [
    "text",
@@ -1647,9 +1686,21 @@
   "fllink.platforms.windows.press_next_search_hit": [],
   "fllink.platforms.windows.press_run_last_script": [],
   "fllink.platforms.windows.vst3_dir": [],
+  "fllink.platforms.windows.window_at": [
+   "x",
+   "y"
+  ],
   "fllink.platforms.windows.write_launcher": [
    "folder",
    "python"
+  ],
+  "fllink.platforms.windows_drop": null,
+  "fllink.platforms.windows_drop.drop": [
+   "path",
+   "x",
+   "y",
+   "let_go=",
+   "seconds="
   ],
   "fllink.playlist": null,
   "fllink.playlist.arrangement": [
@@ -1889,6 +1940,12 @@
   ],
   "fllink.sdk.FL.delete_bars": [
    "bars"
+  ],
+  "fllink.sdk.FL.drop_test": [
+   "item",
+   "drop=",
+   "at=",
+   "keep="
   ],
   "fllink.sdk.FL.duplicate_bars": [
    "bars"

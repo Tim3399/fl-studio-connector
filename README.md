@@ -556,6 +556,9 @@ channel and item once more and repeats it. An effect name is refused before any 
 is checked again. FL must be in front while it runs; FLLink Tap shows the hands-off card. `preset()` steps through a
 generator's internal presets until FL reports the wanted name.
 
+`fl.drop_test("Kick.wav")` is an experiment for Windows: would the channel rack take the file dropped onto it as from
+Explorer? It only hovers; `drop=True` lets go once, reports what changed and undoes it.
+
 `move_notes` reads the source, adds the notes to the target, reads the target back and compares every note property
 (pitch, start, length, velocity, pan, release, filter, colour, fine pitch, slide, porta, mute). Only then does it
 remove them from the source; on any difference the source stays as it was.

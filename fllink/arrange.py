@@ -1032,6 +1032,14 @@ class ProjectCommands:
         from .browser import ensure_channel
         return ensure_channel(self, name, item, source)
 
+    def drop_test(self, item: str, drop: bool = False, at=None, keep: bool = False) -> dict:
+        """Experiment (Windows): would FL's channel rack take `item` dropped onto it like a file from Explorer? This
+        would load samples and plug-ins without FL's browser. drop=False only hovers over the rack and changes nothing.
+        drop=True lets go once at `at` (across, down: 0..1 of the rack; default the lowest place that takes it),
+        reports what changed and undoes it unless keep=True. item: a path, a name from fl.samples() or an instrument."""
+        from .dropload import drop_test
+        return drop_test(self, item, drop, at, keep)
+
     def piano_roll_status(self) -> dict:
         """Can FLLink write notes right now? installed (script in FL's piano-roll folder, its version), armed (it ran in
         this FL session, so FLLink can repeat it with FL's "run last script" shortcut), and what the user must do."""

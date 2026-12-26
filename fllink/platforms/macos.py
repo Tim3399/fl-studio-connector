@@ -104,6 +104,18 @@ end tell'''
     return done.stdout.strip() == "ok"
 
 
+def fl_windows() -> list[dict]:
+    return []                                                       # not built: needs its own drag code on macOS
+
+
+def window_at(x: int, y: int) -> list[int]:
+    return []
+
+
+def drop_file(path: str, x: int, y: int, let_go: bool) -> dict:
+    raise OSError("Dropping files onto FL is not built for macOS yet.")
+
+
 def vst3_dir() -> Path:
     return Path.home() / "Library" / "Audio" / "Plug-Ins" / "VST3"
 

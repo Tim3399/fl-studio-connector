@@ -271,6 +271,65 @@ def _bring_to_front(user, hwnd) -> bool:
     return front()
 
 
+def fl_windows() -> list[dict]:
+    """FL's visible windows and the windows inside them: {"id", "title", "kind", "box": (left, top, right, bottom)}."""
+    import ctypes
+    import ctypes.wintypes as wintypes
+    user, out = ctypes.windll.user32, []
+    owner, wanted = wintypes.DWORD(), wintypes.DWORD()
+    title_of = ctypes.create_unicode_buffer(200)
+    kind_of = ctypes.create_unicode_buffer(80)
+
+    def row(hwnd) -> dict:
+        box = wintypes.RECT()
+        user.GetWindowTextW(wintypes.HWND(hwnd), title_of, 200)
+        user.GetClassNameW(wintypes.HWND(hwnd), kind_of, 80)
+        user.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(box))
+        return {"id": hwnd, "title": title_of.value, "kind": kind_of.value,
+                "box": (box.left, box.top, box.right, box.bottom)}
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def inner(hwnd, _):
+        if user.IsWindowVisible(wintypes.HWND(hwnd)):
+            out.append(row(hwnd))
+        return True
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def outer(hwnd, _):
+        user.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(owner))
+        if owner.value == wanted.value and user.IsWindowVisible(wintypes.HWND(hwnd)):
+            out.append(row(hwnd))
+            user.EnumChildWindows(wintypes.HWND(hwnd), inner, 0)
+        return True
+
+    if not _keys([]):                                               # brings FL to the front, presses nothing
+        return []
+    user.GetForegroundWindow.restype = wintypes.HWND
+    user.GetWindowThreadProcessId(wintypes.HWND(user.GetForegroundWindow()), ctypes.byref(wanted))
+    user.EnumWindows(outer, 0)
+    return out
+
+
+def window_at(x: int, y: int) -> list[int]:
+    """The window a user would hit at this screen point and the windows around it, innermost first."""
+    import ctypes
+    import ctypes.wintypes as wintypes
+    user = ctypes.windll.user32
+    user.WindowFromPoint.argtypes, user.WindowFromPoint.restype = [wintypes.POINT], wintypes.HWND
+    user.GetParent.argtypes, user.GetParent.restype = [wintypes.HWND], wintypes.HWND
+    chain, hwnd = [], user.WindowFromPoint(wintypes.POINT(x, y))
+    while hwnd and len(chain) < 20:
+        chain.append(hwnd)
+        hwnd = user.GetParent(hwnd)
+    return chain
+
+
+def drop_file(path: str, x: int, y: int, let_go: bool) -> dict:
+    """Drop a file at a screen point as if dragged from Explorer; let_go=False only asks whether it would be taken."""
+    from .windows_drop import drop
+    return drop(path, x, y, let_go, seconds=1.0)
+
+
 def vst3_dir() -> Path:
     # FL 2026 (26.1.6) scans VST3 only in the system folder; extra search paths are scanned as VST2 only, so the
     # per-user folder %LOCALAPPDATA%\Programs\Common\VST3 is never found. Writing here needs admin rights.

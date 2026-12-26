@@ -203,6 +203,11 @@ plug-in keeps in the project, used to name the change log).
     three times while the rack was just opening: each further try closes and reopens the rack. If Enter changes
     nothing for `ENTER_AGAIN` seconds, channel and item are checked again and Enter is pressed once more.
 
+    Experiment `fl.drop_test(item)` (`dropload.py`, `platforms/windows_drop.py`): drops the file onto the channel rack
+    as if dragged from Explorer (FL's manual allows that for samples), so without the browser. The drag code was checked
+    under Wine against a window of our own, not in FL. `ensure_channel` does not use it until a live test shows which
+    place adds a channel and whether `.fst` files are taken too.
+
 18. **A script is read before it runs, and only certain errors stop it.** `check.py` takes commands, arguments and types
     from the classes and annotations themselves, so keep annotations true: a parameter that also takes text is
     `int | str`. What it cannot follow counts as fine; what is only doubtful is a hint. If the check itself fails, the

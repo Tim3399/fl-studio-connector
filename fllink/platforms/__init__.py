@@ -17,6 +17,9 @@ macos.py and windows.py offer the same names (tests/test_platforms.py checks tha
   press_escape()                Esc: ends the browser search
   press_edit(action)            FL's edit keys in the focused window: duplicate, copy, paste, delete (playlist sections)
   bring_fl_to_front()           make FL the window in front (FLLink Tap's "Done" card); False if it did not happen
+  fl_windows()                  FL's visible windows: id, title, kind, box; [] where dropping files is not built
+  window_at(x, y)               ids of the window at a screen point and of those around it, innermost first
+  drop_file(path, x, y, let_go) drop a file there as if dragged from Explorer; let_go=False only asks the window
   KEYSTROKE_HINT                what the user must allow so that the two above work, "" if nothing
   vst3_dir()                    where FL finds VST3 plug-ins
   copy_as_admin(source, target) copy a bundle with admin rights; False if this system has no such way
