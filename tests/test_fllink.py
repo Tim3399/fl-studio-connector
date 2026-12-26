@@ -1379,6 +1379,8 @@ def rack(fake, monkeypatch):
     monkeypatch.setattr("fllink.browser.SEARCH_WAIT", 0.05)                    # FL: about 2 s; this fake: at once
     monkeypatch.setattr("fllink.browser.ENTER_AGAIN", 0.1)
     monkeypatch.setattr("fllink.browser.LOAD_WAIT", 0.1)
+    monkeypatch.setattr("fllink.browser.CLONE_WAIT", 0.1)
+    monkeypatch.setattr("fllink.browser.UNDO_WAIT", 0.1)
     return fake
 
 
@@ -1559,6 +1561,31 @@ def test_alt_c_reopens_the_rack_when_a_press_does_nothing(rack):
     rack.clone_fails = 2
     assert rack.fl.ensure_channel("Lead", "FLEX")["created"]
     assert rack.log.count(("hide", 1)) == 2
+
+
+def test_a_clone_fl_shows_late_is_not_made_twice(rack, monkeypatch):
+    late = []
+    monkeypatch.setattr("fllink.browser.platform.press_clone_channel", lambda: late.append(1) or True)
+    hide = rack.mods["ui"].hideWindow
+    monkeypatch.setattr(rack.mods["ui"], "hideWindow", lambda w: (hide(w), w == 1 and rack.clone())[0])
+    monkeypatch.setattr("fllink.browser.CLONE_WAIT", 0.02)
+    assert rack.fl.ensure_channel("Lead", "FLEX")["created"]
+    assert rack.chan == ["808", "Voc", "Lead"]
+
+
+def test_the_clone_goes_also_when_undo_needs_two_steps_or_the_job_is_stopped(rack, monkeypatch):
+    """Tim, 26 Dec 2026: "Sampler #2" and "Sampler #3" stayed in the rack after failed loads."""
+    rack.enter_hits = "nothing"
+    general, real, steps = rack.mods["general"], rack.mods["general"].undoUp, []
+    monkeypatch.setattr(general, "undoUp", lambda: steps.append(1) or (real() if len(steps) == 2 else 0))
+    with pytest.raises(FLError, match="clone was removed again"):
+        rack.fl.ensure_channel("Lead", "FLEX")
+    assert rack.chan == ["808", "Voc"] and len(steps) == 2
+    monkeypatch.setattr(general, "undoUp", real)
+    monkeypatch.setattr("fllink.browser._enter", lambda *a: (_ for _ in ()).throw(KeyboardInterrupt()))
+    with pytest.raises(KeyboardInterrupt):
+        rack.fl.ensure_channel("Lead", "FLEX")
+    assert rack.chan == ["808", "Voc"]
 
 
 def test_enter_is_pressed_again_when_nothing_loaded(rack, monkeypatch):

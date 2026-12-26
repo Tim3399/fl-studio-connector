@@ -24,6 +24,8 @@ NEXT, PREV, TAB_RIGHT, TAB_LEFT = 41, 40, 43, 42
 
 
 SEARCH_WAIT = 6.0   # most seconds FL may take to select its first search hit (TR: 2 s in a tiny project); a hit ends it
+CLONE_WAIT = 4.0    # most seconds until FL shows the clone after Alt+C; pressing again too early makes two
+UNDO_WAIT, UNDO_STEPS = 2.0, 2   # after a failed load: seconds per undo step until FL's list shows it, steps
 LOAD_WAIT = 20.0    # most seconds until the channel shows what Enter loaded; big plug-ins take long
 ENTER_AGAIN = 5.0   # nothing changed for so long: check everything again and press Enter once more
 LIMIT = 30.0     # seconds one find() may take (Tim: walking took far too long)
@@ -511,7 +513,13 @@ def ensure_channel(fl, name: str, item: str, source=None, tries: int = 4, settle
         browser.find(item)                                        # fail before anything changes
         src = len(rows) - 1 if source is None else fl.channel(source).index
         new = src + 1                                             # FL puts the clone right after its source
+
+        def count() -> int:
+            return b.call("channels.channelCount", True)
+
         for attempt in range(tries):
+            if count() > len(rows):                               # the press before worked, FL only showed it late
+                break
             # TR, 26 Dec 2026: three presses did nothing although FL was in front; with the rack already open it worked.
             # So the rack gets time to open, and each further try closes and opens it, which hands it the keyboard.
             if attempt:
@@ -524,13 +532,13 @@ def ensure_channel(fl, name: str, item: str, source=None, tries: int = 4, settle
             focus_for_keys(fl, RACK, what="Alt+C (cloning a channel)")   # TR: FLLink Tap kept the keyboard
             if b.call("channels.selectedChannel", False, 0, True) != src:
                 continue                                          # never clone another channel
-            platform.press_clone_channel()
-            deadline = time.time() + 2.0
-            while time.time() < deadline and b.call("channels.channelCount", True) == len(rows):
-                time.sleep(0.1)
-            if b.call("channels.channelCount", True) == len(rows) + 1:
+            if count() > len(rows):
                 break
-        else:
+            platform.press_clone_channel()
+            deadline = time.monotonic() + CLONE_WAIT
+            while time.monotonic() < deadline and count() == len(rows):
+                time.sleep(0.1)
+        if count() == len(rows):
             raise FLError(f"Alt+C did not clone channel {rows[src][0]!r} ({tries} tries; FL must be in front). "
                           "Nothing was changed.")
         cloned = _channels(fl)
@@ -541,6 +549,9 @@ def ensure_channel(fl, name: str, item: str, source=None, tries: int = 4, settle
             caption = load_into(fl, new, item, browser, cloned, found=True)
         except FLError as e:
             raise FLError(f"{e} {_drop_clone(fl, rows, cloned, new)}") from None
+        except BaseException:                                     # the job was stopped: leave no empty clone behind
+            print(f"FLLink: {_drop_clone(fl, rows, cloned, new)}")
+            raise
         b.call("channels.setChannelName", new, name, True)
     return {"index": new, "name": b.call("channels.getChannelName", new, True), "created": True, "loaded": caption}
 
@@ -606,13 +617,26 @@ def _enter(fl, index, item, browser, rows, must_change, settle) -> str:
 
 
 def _drop_clone(fl, rows: list, cloned: list, new: int) -> str:
-    """Remove the clone again after a failed load (TR: it was left behind). FL's API cannot delete a channel, so one
-    step of FL's undo, checked: afterwards the list must be the one before the clone, else redo."""
+    """Remove the clone again after a failed load (TR: it was left behind). FL's API cannot delete a channel, so FL's
+    undo, checked after every step: the list must become the one before the clone. A big project needs a moment to show
+    it (Tim, 26 Dec 2026: two empty "Sampler" clones stayed after 0.3 s of waiting), and showing the editor may be a
+    step of its own, so up to UNDO_STEPS. If the clone stays, every step is redone."""
+    b = fl.bridge
     if _channels(fl) != cloned:
         return f"The channel list changed after the clone; nothing was undone (the clone is channel {new})."
-    fl.bridge.call("general.undoUp")
-    time.sleep(0.3)
-    if _channels(fl) == rows:
-        return "The clone was removed again (one undo step); the channel rack is as before."
-    fl.bridge.call("general.undoDown")
-    return f"Undo did not remove the clone, so it was redone; the empty clone {cloned[new][0]!r} is left."
+    done = 0
+    for _ in range(UNDO_STEPS):
+        b.call("general.undoUp")
+        done += 1
+        now, end = cloned, time.monotonic() + UNDO_WAIT
+        while now == cloned and time.monotonic() < end:
+            time.sleep(0.1)
+            now = _channels(fl)
+        if now == rows:
+            return "The clone was removed again (FL's undo); the channel rack is as before."
+        if now != cloned:                                         # that step was something else
+            break
+    for _ in range(done):
+        b.call("general.undoDown")
+    return (f"FL's undo did not remove the clone, so it was redone; the empty clone {cloned[new][0]!r} (channel {new}) "
+            "is left.")
