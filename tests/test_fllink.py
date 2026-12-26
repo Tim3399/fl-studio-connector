@@ -1377,6 +1377,8 @@ def rack(fake, monkeypatch):
     monkeypatch.setattr("fllink.browser.platform.press_escape", lambda: fake.log.append("esc") or True)
     monkeypatch.setattr("fllink.browser.time.sleep", lambda s: None)
     monkeypatch.setattr("fllink.browser.SEARCH_WAIT", 0.05)                    # FL: about 2 s; this fake: at once
+    monkeypatch.setattr("fllink.browser.ENTER_AGAIN", 0.1)
+    monkeypatch.setattr("fllink.browser.LOAD_WAIT", 0.1)
     return fake
 
 
@@ -1525,7 +1527,56 @@ def test_browser_empty_view_asks_the_user(rack, monkeypatch):
     rack.browser = [("", -1)]
     monkeypatch.setattr("fllink.browser.time.sleep", lambda s: None)
     rack.fl.browser.listing(timeout=5)
-    assert cards and cards[-1][1] is True and "click 'All'" in cards[-1][0]
+    assert cards and cards[-1][1] is True and "Click once on any line" in cards[-1][0]
+
+
+def test_browser_card_does_not_hold_itself_open(rack, monkeypatch):
+    """Tim, 26 Dec 2026: ALL was open and full, and the card "shows no list" stayed. FLLink Tap's window had the focus,
+    FL then names no browser item, and the card itself brought that window to the front."""
+    from fllink import tap
+    from fllink.browser import Browser
+    rack.needs_focus, rack.focused = True, "tap"
+    rack.fl.browser.listing(timeout=5)                                           # FLLink focuses the browser: no card
+    assert ("editor", 0, 9) not in rack.log
+    monkeypatch.setattr(tap, "open_window", lambda fl, track=0: setattr(rack, "focused", "tap"))
+    real, calls = Browser.awake, []
+    monkeypatch.setattr(Browser, "awake", lambda self, tries=6: bool(calls.append(tries) or (len(calls) > 1 and real(self, tries))))
+    rack.fl.browser.listing(timeout=5)                                           # with the card: it closes by itself
+    assert calls == [6, 2]
+
+
+def test_a_sample_search_needs_no_selected_line_first(rack, monkeypatch):
+    """Tim, 26 Dec 2026: "DNC_ClubKick.wav" ended in the card before FLLink had typed anything."""
+    monkeypatch.setattr("fllink.browser.Browser.listing", lambda *a, **k: pytest.fail("no list needed"))
+    rack.browser += [("DNC_ClubKick.wav", 7)]
+    rack.cursor = 0                                                              # nothing selected: ("", -1)
+    assert rack.fl.ensure_channel("Club", "DNC_ClubKick.wav")["loaded"] == "DNC_ClubKick.wav"
+    assert [e for e in rack.log if e == ("search", "DNC_ClubKick.wav")] == [("search", "DNC_ClubKick.wav")]   # once
+
+
+def test_alt_c_reopens_the_rack_when_a_press_does_nothing(rack):
+    """TR, 26 Dec 2026: three presses did nothing, with the rack already open it worked."""
+    rack.clone_fails = 2
+    assert rack.fl.ensure_channel("Lead", "FLEX")["created"]
+    assert rack.log.count(("hide", 1)) == 2
+
+
+def test_enter_is_pressed_again_when_nothing_loaded(rack, monkeypatch):
+    monkeypatch.setattr("fllink.browser.ENTER_AGAIN", 0.05)
+    ui = rack.mods["ui"]
+    real, presses = ui.enter, []
+    monkeypatch.setattr(ui, "enter", lambda: presses.append(1) or (real() if len(presses) > 1 else None))
+    assert rack.fl.ensure_channel("Lead", "FLEX")["loaded"] == "FLEX.fst"
+    assert len(presses) == 2 and rack.chan == ["808", "Voc", "Lead"]
+
+
+def test_an_effect_is_refused_as_a_channel_before_any_key(rack, monkeypatch):
+    from fllink import plugindb
+    monkeypatch.setattr(plugindb, "effects", lambda root=None, kind="Effects": {"Fruity Limiter": None})
+    monkeypatch.setattr(plugindb, "instruments", lambda root=None: {"FLEX": None})
+    with pytest.raises(FLError, match="is an effect, not an instrument"):
+        rack.fl.ensure_channel("Lead", "fruity limiter")
+    assert not [e for e in rack.log if isinstance(e, tuple) and e[0] == "search"]
 
 
 def test_ensure_channel_removes_the_clone_when_enter_loads_nothing(rack):

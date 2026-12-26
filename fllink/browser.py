@@ -23,7 +23,9 @@ NEXT, PREV, TAB_RIGHT, TAB_LEFT = 41, 40, 43, 42
 # only steps LEFT, which reaches ALL from every tab and passes STARRED never (only a start there leaves it).
 
 
-SEARCH_WAIT = 2.5   # seconds FL takes to select its first search hit (TR: 2 s)
+SEARCH_WAIT = 6.0   # most seconds FL may take to select its first search hit (TR: 2 s in a tiny project); a hit ends it
+LOAD_WAIT = 20.0    # most seconds until the channel shows what Enter loaded; big plug-ins take long
+ENTER_AGAIN = 5.0   # nothing changed for so long: check everything again and press Enter once more
 LIMIT = 30.0     # seconds one find() may take (Tim: walking took far too long)
 # Walking the tab ALL passes samples, and FL previews every sample it selects: loud, and slow (Tim, 24 Dec 2026). So
 # samples and presets come only from FL's search; a walk through ALL happens only when asked for (walk=True).
@@ -131,6 +133,20 @@ class Browser:
 
     def focus(self) -> None:
         self.fl.bridge.batch([("ui.showWindow", [BROWSER]), ("ui.setFocused", [BROWSER])])
+
+    def awake(self, tries: int = 6) -> bool:
+        """Does the browser name a selected item? FL answers ('', -1) while another window has the focus (TR: after
+        Enter; Tim, 26 Dec 2026: ALL was open and full, but FLLink Tap's window was in front) or while the list has no
+        selection. So: focus the browser, read, and only then move one line. Moving opens and closes nothing."""
+        for n in range(tries):
+            self.focus()
+            time.sleep(0.15)
+            if self.selected() != ("", -1):
+                return True
+            self.fl.bridge.call("ui.navigateBrowser", NEXT if n % 2 == 0 else PREV, False)
+            if self.selected() != ("", -1):
+                return True
+        return False
 
     def to_all_tab(self) -> bool:
         """Go to the browser tab "ALL" by stepping LEFT only (TR: going right ended in STARRED, Tim's bug). Remembers
@@ -243,11 +259,15 @@ class Browser:
         if not platform.press_browser_search(typed, enter=False):
             raise FLError("FL's browser search needs FL in front (keys did not reach it).")
         end = time.monotonic() + wait
+        refocus = time.monotonic() + wait / 2
         while time.monotonic() < end and (deadline is None or time.monotonic() < deadline):
             time.sleep(0.25)
             now = self.selected()
             if self._hit(now, name, parent if check_folder else None):
                 return now
+            if now == ("", -1) and time.monotonic() > refocus:    # another window took the focus: FL names nothing then
+                self.focus()
+                refocus = end
         return None
 
     def to_top(self, most: int = 4000, step: int = 40) -> int:
@@ -267,26 +287,24 @@ class Browser:
     def listing(self, timeout: float = 120) -> None:
         """Make sure the browser shows the tab ALL and lists items. FLLink does it itself; if that fails FLLink Tap
         asks the user and FLLink waits until the browser lists items again."""
-        b = self.fl.bridge
         self.clear_search()                                       # TR: a search left in the field empties the list
         self.focus()
-        if self.to_all_tab():
-            for _ in range(3):
-                if self.selected() != ("", -1):
-                    return
-                b.call("ui.navigateBrowser", NEXT, False)
-            if self.selected() != ("", -1):
-                return
+        self.to_all_tab()
+        if self.awake():
+            return
         from . import tap
         end = time.monotonic() + timeout
-        with tap.busy(self.fl, "FL's browser shows no list FLLink can use. In the browser (left side of FL) click "
-                               "'All' at the top and select any item in the list. FLLink goes on by itself.",
+        with tap.busy(self.fl, "Click once on any line in FL's browser (left side of FL). FLLink goes on by itself.",
                       timeout, ask=True):
             while time.monotonic() < end:
                 time.sleep(0.5)
                 if self.selected() != ("", -1):
                     return
-        raise FLError("FL's browser showed no usable list and nobody switched it to 'All' although FLLink Tap asked. "
+                # FLLink Tap's own window came to the front with this card, and FL then names no browser item: without
+                # focusing the browser again the card stayed although ALL was open (Tim, 26 Dec 2026)
+                if self.awake(tries=2):
+                    return
+        raise FLError("FL's browser named no selected item, also after FLLink focused it and asked in FLLink Tap. "
                       "Nothing was changed; run the step again to ask once more.")
 
     def find(self, item: str, max_steps: int = 1500, step: int = 40, hits: int = 60,
@@ -335,7 +353,10 @@ class Browser:
         short result list, opening folders, but never for samples (samples=True): FL previews every sample it
         selects, and in ALL the first results are FL Cloud samples (TR: 'FL CLOUD', type -121). Needs keys."""
         parent, name = _split(item)
-        self.listing()
+        self.clear_search()
+        self.focus()
+        if not self.to_all_tab():                                 # no card: typing needs the tab, not a selected line
+            raise FLError("FL's browser did not go to its tab ALL.")
         from .tap import check_input
         check_input("FL's browser search")
         if samples:
@@ -380,6 +401,13 @@ class Browser:
         now = self.selected()
         raise FLError(f"FL's browser search did not select {full!r} by itself (it shows {now[0]!r}). FLLink does not "
                       "step through the results, because FL plays every sample it selects. Check the file name.")
+
+    def still_on(self, item: str) -> bool:
+        """Is the browser still on `item` after other windows had the focus? Reads only."""
+        self.focus()
+        time.sleep(0.15)
+        now = self.selected()
+        return _same(now[0], _split(item)[1]) and now[1] > FOLDER and now[1] not in CLOUD
 
     def _hit(self, now: tuple[str, int], name: str, parent: str | None) -> bool:
         return (_same(now[0], name) and not (now[1] is not None and now[1] <= FOLDER)   # never a folder (TR)
@@ -454,7 +482,21 @@ def _channels(fl) -> list[tuple[str, int]]:
     return [(got[2 * c], got[2 * c + 1]) for c in range(n)]
 
 
-def ensure_channel(fl, name: str, item: str, source=None, tries: int = 3, settle: float = 0.45) -> dict:
+def _not_an_effect(item: str) -> None:
+    """Fail at once, before any key, when `item` is an effect: it belongs on a mixer track, not into a channel."""
+    from . import plugindb
+    name = _plain(_split(item)[1].removesuffix(".fst"))
+    try:
+        effects = {_plain(n): n for n in plugindb.effects()}
+        instruments = {_plain(n) for n in plugindb.instruments()}
+    except OSError:
+        return
+    if name in effects and instruments and name not in instruments:
+        raise FLError(f"{effects[name]!r} is an effect, not an instrument. Load it on a mixer track: "
+                      f"fl.track(...).add({effects[name]!r}). Nothing was changed.")
+
+
+def ensure_channel(fl, name: str, item: str, source=None, tries: int = 4, settle: float = 0.45) -> dict:
     """The channel `name`, created if missing: clone a channel (source, default the last one) with Alt+C, load `item`
     from FL's browser into the clone with Enter, check that only the clone changed, and name it. `item` as for
     Browser.find ("3x Osc", "FLEX", "Kicks/22in Kick.wav"). Returns {"index", "name", "created", "loaded"}."""
@@ -463,15 +505,25 @@ def ensure_channel(fl, name: str, item: str, source=None, tries: int = 3, settle
     for i, (n, _) in enumerate(rows):
         if n.lower() == name.lower():
             return {"index": i, "name": n, "created": False, "loaded": None}
+    _not_an_effect(item)
     browser = Browser(fl)
     with fl.busy(f"Creating channel {name!r} from {item!r} (Alt+C, then Enter in the browser)", keys=True):
         browser.find(item)                                        # fail before anything changes
         src = len(rows) - 1 if source is None else fl.channel(source).index
         new = src + 1                                             # FL puts the clone right after its source
-        for _attempt in range(tries):                             # Astra: the first Alt+C did nothing once
-            b.batch([("ui.showWindow", [RACK]), ("ui.setFocused", [RACK]), ("channels.selectOneChannel", [src, True])])
+        for attempt in range(tries):
+            # TR, 26 Dec 2026: three presses did nothing although FL was in front; with the rack already open it worked.
+            # So the rack gets time to open, and each further try closes and opens it, which hands it the keyboard.
+            if attempt:
+                b.call("ui.hideWindow", RACK)
+                time.sleep(settle)
+            b.batch([("ui.showWindow", [RACK]), ("ui.setFocused", [RACK])])
+            time.sleep(settle)
+            b.batch([("ui.setFocused", [RACK]), ("channels.selectOneChannel", [src, True])])
             from .tap import focus_for_keys
             focus_for_keys(fl, RACK, what="Alt+C (cloning a channel)")   # TR: FLLink Tap kept the keyboard
+            if b.call("channels.selectedChannel", False, 0, True) != src:
+                continue                                          # never clone another channel
             platform.press_clone_channel()
             deadline = time.time() + 2.0
             while time.time() < deadline and b.call("channels.channelCount", True) == len(rows):
@@ -486,7 +538,7 @@ def ensure_channel(fl, name: str, item: str, source=None, tries: int = 3, settle
             raise FLError(f"The clone did not land right after {rows[src][0]!r}; check the channel rack "
                           "(Ctrl+Z in FL undoes it).")
         try:
-            caption = load_into(fl, new, item, browser, cloned)
+            caption = load_into(fl, new, item, browser, cloned, found=True)
         except FLError as e:
             raise FLError(f"{e} {_drop_clone(fl, rows, cloned, new)}") from None
         b.call("channels.setChannelName", new, name, True)
@@ -494,14 +546,15 @@ def ensure_channel(fl, name: str, item: str, source=None, tries: int = 3, settle
 
 
 def load_into(fl, index: int, item: str, browser: Browser | None = None, rows: list | None = None,
-              must_change: bool = True, settle: float = 0.45) -> str:
+              must_change: bool = True, settle: float = 0.45, found: bool = False) -> str:
     """Load the browser item into channel `index` with Enter (FL replaces the channel's plug-in or sample, or loads a
     preset into it). Checked: before Enter the channel is selected and the browser is on the item; afterwards no
     other channel changed. must_change=False accepts an unchanged list (a preset keeps name and type).
-    Returns the caption that was loaded."""
+    found=True: the browser was put on the item just now; FLLink only checks that. Returns the caption that was loaded."""
     browser = browser or Browser(fl)
     rows = rows if rows is not None else _channels(fl)
-    browser.find(item)
+    if not (found and browser.still_on(item)):                    # one search per channel, not two
+        browser.find(item)
     try:
         return _enter(fl, index, item, browser, rows, must_change, settle)
     finally:
@@ -510,25 +563,35 @@ def load_into(fl, index: int, item: str, browser: Browser | None = None, rows: l
 
 def _enter(fl, index, item, browser, rows, must_change, settle) -> str:
     b = fl.bridge
-    # Astra: Enter only reached the channel after its editor was shown, then a short pause and a new selection
-    b.batch([("ui.showWindow", [RACK]), ("ui.setFocused", [RACK]), ("channels.selectOneChannel", [index, True]),
-             ("channels.showEditor", [index, 1, True])])
-    time.sleep(settle)
-    b.call("channels.selectOneChannel", index, True)
-    browser.focus()
-    target = b.call("channels.selectedChannel", False, 0, True)
-    caption = browser.selected()[0]
-    if target != index or not _same(caption, _split(item)[1]):
+
+    def aim() -> str:
+        # Astra: Enter only reached the channel after its editor was shown, then a short pause and a new selection
+        for _ in range(4):
+            b.batch([("ui.showWindow", [RACK]), ("ui.setFocused", [RACK]), ("channels.selectOneChannel", [index, True]),
+                     ("channels.showEditor", [index, 1, True])])
+            time.sleep(settle)
+            b.call("channels.selectOneChannel", index, True)
+            browser.focus()
+            target = b.call("channels.selectedChannel", False, 0, True)
+            caption = browser.selected()[0]
+            if target == index and _same(caption, _split(item)[1]):
+                return caption
+            time.sleep(settle)                                    # a plug-in window may still be opening
         raise FLError(f"Before Enter: selected channel {target} (wanted {index}), browser on {caption!r}. Stopped "
                       "before Enter; nothing was loaded.")
-    b.call("ui.enter")
+
+    caption = aim()
     after = rows
-    deadline = time.time() + (3.0 if must_change else 1.0)
-    while time.time() < deadline:
-        time.sleep(0.2)
-        after = _channels(fl)
-        if after != rows:
+    for wait in ((ENTER_AGAIN, LOAD_WAIT) if must_change else (1.0,)):
+        b.call("ui.enter", timeout=60)                            # FL answers only when a big plug-in has loaded
+        deadline = time.monotonic() + wait
+        while after == rows and time.monotonic() < deadline:
+            time.sleep(0.2)
+            after = _channels(fl)
+        if after != rows or not must_change:
             break
+        if wait == ENTER_AGAIN:
+            caption = aim()                                       # same channel, same item: a second Enter is harmless
     changed = [i for i in range(max(len(after), len(rows))) if i >= len(after) or i >= len(rows) or after[i] != rows[i]]
     b.call("channels.showEditor", index, 0, True)
     browser.focus()                                               # TR: after Enter the browser answered ('', -1)

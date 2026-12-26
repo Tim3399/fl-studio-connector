@@ -132,6 +132,7 @@ class Fake:
         self.plen, self.per_beat = {}, 1
         self.clone_shifts = False    # the manual: Clone puts the copy right behind the pattern (the others move up)
         self.add_fails_at = None     # the piano roll's nth addNote raises
+        self.needs_focus = False     # True: FL names no browser item while another window (FLLink Tap) has the focus
         self.focus_stuck = None      # FL window that keeps the focus whatever a script asks for
         self.slots, self.modern, self.play_time = 25, modern, 0
         self.fx_off, self.passes, self.title, self.changed = set(), [], 'FL Studio 2026', 0
@@ -335,7 +336,7 @@ class Fake:
                   "getRouteSendActive": lambda a, b: (a, b) in f.routes, "getRouteToLevel": lambda a, b: f.routes[a, b],
                   "setRouteTo": route, "setRouteToLevel": lambda a, b, v: f.routes.__setitem__((a, b), v), "afterRoutingChanged": lambda: None,
                   "setTrackNumber": lambda t, flags=0: setattr(f, "mixer_sel", t),
-                  "focusEditor": lambda t, s: f.log.append(("editor", t, s)),
+                  "focusEditor": lambda t, s: (f.log.append(("editor", t, s)), f.needs_focus and setattr(f, "focused", "tap")),
                   "getPluginMixLevel": lambda t, s: chk(t, s).mix, "setPluginMixLevel": lambda t, s, v: setattr(chk(t, s), "mix", v)}
         mx.update(getTrackStereoSep=lambda t: f.sep.get(t, 0.0), setTrackStereoSep=lambda t, v, pick=0: f.sep.__setitem__(t, v),
                   isTrackRevPolarity=lambda t: t in f.polarity,
@@ -524,6 +525,8 @@ class Fake:
 
     def node(self):
         rows = self.listed()
+        if self.needs_focus and getattr(self, "focused", None) != 4:
+            return ("", -1)
         cap, kind = rows[min(self.cursor, len(rows) - 1)]
         if getattr(self, "filter", "") and _loose(self.filter) not in _loose(cap) and kind > -100:
             return ("", -1)                      # a search left in the field: other items are hidden, folders shown

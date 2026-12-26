@@ -165,7 +165,7 @@ class Track(EffectCommands, Labelled):
         before = {s["slot"] for s in self.fl.bridge.call("link.slots", self.index)}
         rel = plugindb.relative_to_fl(file, midi_file)
         self.fl.bridge.call("ui.launchAudioEditor", False, "", self.index, rel, "", timeout=60)
-        for _ in range(40):                                  # large VSTs take a moment to appear
+        for _ in range(120):                                 # large VSTs take a while to appear (up to 30 s)
             new = [s for s in self.fl.bridge.call("link.slots", self.index) if s["slot"] not in before]
             if new:
                 from . import fx

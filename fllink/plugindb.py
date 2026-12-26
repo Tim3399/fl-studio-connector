@@ -42,9 +42,11 @@ SOUND = (".wav", ".aif", ".aiff", ".flac", ".mp3", ".ogg")
 
 
 def sample_roots(midi_file: str | None) -> list[Path]:
-    """FL's Packs folder, then the folders in the "sample_roots" setting of FLLink's config."""
+    """FL's Packs folder, the folder of fl.import_audio, then the "sample_roots" setting of FLLink's config."""
+    from .audiofiles import import_folder
     root = fl_root(midi_file)
     roots = [root / "Data" / "Patches" / "Packs"] if root else []
+    roots.append(import_folder())
     return roots + [Path(p) for p in paths.config().get("sample_roots", [])]
 
 

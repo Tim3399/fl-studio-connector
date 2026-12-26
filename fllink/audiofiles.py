@@ -2,6 +2,7 @@
 browser so fl.ensure_channel can load them like any sample."""
 from __future__ import annotations
 
+import filecmp
 import shutil
 from pathlib import Path
 
@@ -21,7 +22,8 @@ def import_folder() -> Path:
 
 
 def copy_in(file, name: str | None = None) -> dict:
-    """Copy a sound file into the import folder (never overwrites: a number is added). {"file", "item"}."""
+    """Copy a sound file into the import folder. The same file again is not copied twice; another file of that name
+    gets a number, nothing is overwritten. {"file", "item"}."""
     src = Path(file).expanduser()
     if not src.is_file():
         raise ValueError(f"{src} does not exist")
@@ -32,6 +34,8 @@ def copy_in(file, name: str | None = None) -> dict:
     stem, suffix = Path(name).stem if name else src.stem, src.suffix
     target, n = folder / f"{stem}{suffix}", 2
     while target.exists():
+        if filecmp.cmp(src, target, shallow=False):
+            return {"file": str(target), "item": f"{folder.name}/{target.name}"}
         target, n = folder / f"{stem} {n}{suffix}", n + 1
     shutil.copy2(src, target)
     return {"file": str(target), "item": f"{folder.name}/{target.name}"}

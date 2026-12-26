@@ -30,6 +30,8 @@ def test_import_audio_copies_and_loads(fake, tmp_path, monkeypatch):  # noqa: F8
     monkeypatch.setattr(type(fake.fl), "ensure_channel", lambda self, name, item, source=None: loaded.append((name, item)) or {"name": name})
     r = fake.fl.import_audio(src, channel="Riser")
     assert r["item"] == "FLLink/riser.wav" and loaded == [("Riser", "FLLink/riser.wav")]
+    assert fake.fl.import_audio(src)["item"] == "FLLink/riser.wav"                  # the same file: no second copy
+    src.write_bytes(src.read_bytes() + b"\0\0")                                    # another file of that name
     assert fake.fl.import_audio(src)["item"] == "FLLink/riser 2.wav"
     (tmp_path / "notes.txt").write_text("x")
     with pytest.raises(sf.LibsndfileError):

@@ -195,6 +195,14 @@ plug-in keeps in the project, used to name the change log).
     extension (taken from disk if the call leaves it out), takes the selection only if it is that file, and never
     moves in the list. A name in several folders on disk is refused when a folder is given.
 
+    FL names the browser's selected item only while the browser has the focus (inferred from TR, 26 Dec 2026: ALL was
+    open and full, `getFocusedNodeCaption` gave "" and the card "shows no list" stayed; FLLink Tap's window was in
+    front, brought there by the card itself). An empty answer therefore means "focus the browser and read again"
+    (`Browser.awake`), not "no list". A search needs only the tab ALL, so it never asks for a selected line first.
+    One search per channel: after the clone FLLink checks that the browser is still on the item. Alt+C did nothing
+    three times while the rack was just opening: each further try closes and reopens the rack. If Enter changes
+    nothing for `ENTER_AGAIN` seconds, channel and item are checked again and Enter is pressed once more.
+
 18. **A script is read before it runs, and only certain errors stop it.** `check.py` takes commands, arguments and types
     from the classes and annotations themselves, so keep annotations true: a parameter that also takes text is
     `int | str`. What it cannot follow counts as fine; what is only doubtful is a hint. If the check itself fails, the

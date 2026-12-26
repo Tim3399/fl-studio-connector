@@ -551,7 +551,8 @@ FL's script API cannot add a channel or load an instrument, sample or preset fil
 own keys, and checks every step: `ensure_channel` returns the channel if it exists; otherwise it clones a channel
 (Alt+C, the channel count is checked), finds the item with the browser's search (Ctrl+F, in the browser's "All" tab,
 folders never match), loads it into the clone with Enter and compares the full channel list before and after, so a
-load into the wrong channel stops with an error. If the load fails, the clone is removed with FL's undo and the list
+load into the wrong channel stops with an error. If a key press does nothing, FLLink focuses the window again, checks
+channel and item once more and repeats it. An effect name is refused before any key. If the load fails, the clone is removed with FL's undo and the list
 is checked again. FL must be in front while it runs; FLLink Tap shows the hands-off card. `preset()` steps through a
 generator's internal presets until FL reports the wanted name.
 
