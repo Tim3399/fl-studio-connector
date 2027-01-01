@@ -7,6 +7,17 @@ import re
 
 from .platforms import current as platform
 
+
+class ProjectNotFound(ValueError):
+    """FLLink does not know the open project's file. reason: "unnamed" (FL shows no file name: never saved, or FL does
+    not tell, as on macOS), "missing" (FL names a file that is in none of the known folders, such as after a move) or
+    "ambiguous" (several files have that name). name: the file name FL shows; files: the files of an ambiguous name."""
+
+    def __init__(self, text: str, reason: str, name: str | None = None, files=()):
+        super().__init__(text)
+        self.reason, self.name, self.files = reason, name, [str(f) for f in files]
+
+
 _FILE = re.compile(r"[^\\/:*?\"<>|]+?\.flp", re.I)
 
 

@@ -25,6 +25,7 @@ from .fx import base as _fx_base
 from .fx.base import Effect
 from .meters import MeterWatch
 from .platforms import current as platform
+from .projectfile import ProjectNotFound
 from .skills import SkillCommands
 
 _MOVED = {"parse_value"}                                     # lives in fllink.fx.base; old imports keep working
@@ -907,16 +908,35 @@ class FL(ProjectCommands, SkillCommands):
                 if root.is_dir():
                     hits |= {f.resolve() for f in root.rglob(names[0]) if "Backup" not in f.parts}
             if len(hits) > 1:
-                raise ValueError(f"{names[0]} exists {len(hits)} times: {sorted(map(str, hits))}. Set FLLINK_PROJECT "
-                                 "to the open one.")
+                raise ProjectNotFound(f"{names[0]} exists {len(hits)} times: {sorted(map(str, hits))}. Set FLLINK_PROJECT "
+                                      "to the open one.", "ambiguous", names[0], sorted(hits))
             if hits:
                 return hits.pop(), bool(i.get("unsaved"))
         file = score.find_project(title, roots, known + near + recent)
         if file is None:
-            raise ValueError(f"Project file for {title!r} not found in FL's recent files or {[str(r) for r in roots]}. "
-                             "Add its folder once with fl.add_project_root(folder) (kept in ~/FLLink/config.json), "
-                             "or set FLLINK_PROJECT to the file.")
+            raise ProjectNotFound(f"Project file for {title!r} not found in FL's recent files or {[str(r) for r in roots]}. "
+                                  "Add its folder once with fl.add_project_root(folder) (kept in ~/FLLink/config.json), "
+                                  "or set FLLINK_PROJECT to the file.", "missing" if names else "unnamed",
+                                  names[0].strip() if names else None)
         return file, bool(i.get("unsaved"))
+
+    def project_lookup(self) -> dict:
+        """Which file is the open project, without asking the user, saving or waiting for anybody:
+        {"state", "name" (as FL's title shows it), "file", "unsaved", "candidates", "detail"}. state: "found"; "unnamed"
+        (FL shows no file name: never saved, or FL does not tell, as on macOS); "missing" (FL names a file FLLink does not
+        find, such as after its folder was moved); "ambiguous" (several files of that name). "candidates" are files of
+        that name elsewhere; FLLink never takes one by itself, since it may be an old copy. Once it is clear which one
+        is open, fl.add_project_root(folder) makes FLLink find it from then on."""
+        try:
+            file, unsaved = self._project_file()
+        except ProjectNotFound as e:
+            near = e.files or ([str(f) for f in paths.fresh_projects(e.name, 0)] if e.name else [])
+            return {"state": e.reason, "name": e.name, "file": None, "unsaved": bool(self.info().get("unsaved")),
+                    "candidates": near, "detail": str(e)}
+        if not file.is_file():
+            return {"state": "missing", "name": file.name, "file": None, "unsaved": unsaved, "candidates": [],
+                    "detail": f"FLLINK_PROJECT names {file}, which does not exist."}
+        return {"state": "found", "name": file.name, "file": str(file), "unsaved": unsaved, "candidates": [], "detail": ""}
 
     def add_project_root(self, folder) -> list[str]:
         """Remember a folder where projects are saved (OneDrive, an external drive), so the open project is found
@@ -941,10 +961,16 @@ class FL(ProjectCommands, SkillCommands):
     # (FPT_SaveNew, "Song_2.flp"), never to a chosen path, so FLLink never creates files: the user saves the
     # FLLink project once by hand, FLLink then only overwrites the file that is open.
     def project_files(self) -> dict:
-        """{"main": path, "fllink": path, "open": "main" or "fllink", "fllink_exists": bool} for the open project."""
+        """{"main": path, "fllink": path, "open": "main" or "fllink", "fllink_exists": bool} for the open project.
+        A project that was never saved: FLLink Tap asks the user to save it once. FLError if FL names a file that FLLink
+        does not find or finds twice; fl.project_lookup() gives the reason as data and never asks."""
         try:
             file, unsaved = self._project_file()
-        except ValueError:                       # never saved: FLLink Tap asks the user, FLLink waits (Tim)
+        except ValueError as e:                  # never saved: FLLink Tap asks the user, FLLink waits (Tim)
+            if getattr(e, "reason", "unnamed") != "unnamed":      # it HAS a file: a new save could hit another one
+                there = self.project_lookup()["candidates"] if e.reason == "missing" else []
+                raise FLError(f"{e} Nothing was saved and nobody was asked."
+                              + (f" Files of that name elsewhere: {there}." if there else "")) from None
             file, unsaved = self._ask_first_save()
         is_fllink = file.stem.lower().endswith("_fllink")
         main = file.with_name(file.stem[:-7] + file.suffix) if is_fllink else file

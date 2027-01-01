@@ -7,6 +7,7 @@ import pytest
 
 from fllink import audio, connector, mcp_server, project
 from fllink.arrange import Channel, Pattern, PlaylistTrack
+from fllink.bridge import FLError
 from fllink.check import REFUSED
 from fllink.sdk import FL, Effect, Track
 from test_fllink import fake  # noqa: F401 - the fixture
@@ -105,3 +106,44 @@ def test_the_reading_commands_exist():
     for kind, names in project.READS.items():
         gone = {n for n in names if not any(inspect.getattr_static(c, n, None) for c in classes[kind])}
         assert not gone, f"{kind}: {gone}"
+
+
+def test_a_real_window_title_names_the_project(fake, monkeypatch):  # noqa: F811
+    """FL 26.1 gives scripts only "FL Studio 2026"; on Windows the main window names the file. The simulated FL has no
+    window, so the other tests never see the title of an FL that runs on the same computer."""
+    assert project.open_name(fake.fl) is None
+    monkeypatch.setattr("fllink.sdk.platform.fl_window_title", lambda: "Song.flp - FL Studio 2026")
+    text, ok = connector.run(fake.fl, {}, f"# project: Other.flp\n{CHANGE}")
+    assert not ok and "for Other.flp, but FL has Song.flp open" in text and fake.mutes == set()
+    assert connector.run(fake.fl, {}, f"# project: Song.flp\n{CHANGE}")[1] and fake.mutes
+
+
+def test_a_moved_project_is_named_and_never_saved_by_a_read(fake, tmp_path, monkeypatch):  # noqa: F811
+    """Windows, 1 Jan 2027: after its OneDrive folder was moved, fl.project_files() showed the first-save card."""
+    cards = []
+    monkeypatch.setattr(fake.fl, "_ask_first_save", lambda: cards.append(1))
+    monkeypatch.setattr("fllink.paths.save_places", lambda: [tmp_path / "cloud"])
+    old, new = tmp_path / "cloud" / "Old", tmp_path / "cloud" / "New"
+    old.mkdir(parents=True)
+    (old / "Song.flp").write_bytes(b"FLhd")
+    fake.title = "Song.flp - FL Studio 2026"
+    fake.fl.add_project_root(old)
+    assert fake.fl.project_lookup()["file"] == str((old / "Song.flp").resolve())
+    old.rename(new)
+    r = fake.fl.project_lookup()
+    assert (r["state"], r["name"], r["file"]) == ("missing", "Song.flp", None)
+    assert r["candidates"] == [str((new / "Song.flp").resolve())] and "add_project_root" in r["detail"]
+    for read in (fake.fl.project_files, fake.fl.save):
+        with pytest.raises(FLError, match="Nothing was saved and nobody was asked"):
+            read()
+    fake.fl.add_project_root(new)
+    assert fake.fl.project_lookup()["state"] == "found" and fake.fl.project_files()["open"] == "main"
+    (new / "copy").mkdir()
+    (new / "copy" / "Song.flp").write_bytes(b"FLhd")
+    r = fake.fl.project_lookup()
+    assert r["state"] == "ambiguous" and len(r["candidates"]) == 2 and r["file"] is None
+    with pytest.raises(FLError, match="2 times"):
+        fake.fl.project_files()
+    fake.title = "FL Studio 2026"
+    fake.fl._saved = []
+    assert fake.fl.project_lookup()["state"] == "unnamed" and not cards

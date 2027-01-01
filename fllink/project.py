@@ -31,7 +31,7 @@ READS = {
     "FL": {"ab", "add_project_root", "arrangement", "busy", "channel", "check_arrangement", "check_song",
            "compare_effect", "compare_reference", "compare_voices", "dynamics", "ensure_piano_roll_ready", "ensure_tap", "export", "export_finish", "info",
            "instruments", "key", "listen", "markers", "multitrack", "notes", "pattern", "piano_roll_status", "play",
-           "pitcher_check", "playlist_track", "plugins", "presets", "process_audio", "project", "project_files", "project_header",
+           "pitcher_check", "playlist_track", "plugins", "presets", "process_audio", "project", "project_files", "project_header", "project_lookup",
            "samples", "scan", "select", "sibilance", "snapshot", "space", "stems_sidechain", "stop", "style", "tap_window",
            "tempo_at", "theme", "track", "tuning", "use_fllink_project", "vocal_check", "why_silent"},
     "Labelled": {"current_preset", "get", "info", "instrument", "key", "params", "presets", "read"},
