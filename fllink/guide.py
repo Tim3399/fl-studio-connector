@@ -170,12 +170,16 @@ fl.ensure_channel("Bass", "3x Osc")            the channel, created if missing: 
                                                Enter, checked; "Kicks/22in Kick.wav" for samples. FL must be in front
 fl.channel("Lead").load("Pluck.fst")          load a preset file, sample or plug-in from FL's browser into a channel
 fl.browser.find("FLEX"); fl.browser.selected() FL's browser search; (caption, file type)
-fl.add_project_root("D:/Music")                where the user saves projects, if fl.project_files() cannot find it
+fl.project_lookup()                            the open project's file without asking or saving: "state" found, unnamed,
+                                               missing (folder moved) or ambiguous, with "candidates"
+fl.add_project_root("D:/Music")                where the user saves projects, if fl.project_lookup() says "missing"
 fl.piano_roll_status()                         installed, armed. Notes go through FL's piano-roll script FLLinkNotes;
                                                FL lets only the user start it once per FL session: FLLink Tap asks
                                                them and waits by itself. Just call p.write / p.read.
 fl.arrangement()                               which pattern lies where (from the SAVED file; "source" says when and
-                                               whether FL holds newer changes): track, bar, bars, pattern, channels
+                                               whether FL holds newer changes): track, bar, bars, pattern, channels;
+                                               "track_on" False: the clip lies on a switched-off track and is silent
+                                               (alternate takes); "source_ms": the part of a recording a clip plays
 fl.check_arrangement()                         pattern names promise bars ("Drums Verse @ 17, 33"): missing/extra
                                                placements and overlapping clips; reads only
 fl.check_song(listen=True)                     final check with bars: "@ bar" names, overlaps, empty bars, muted

@@ -1781,6 +1781,7 @@
    "changing"
   ],
   "fllink.projectfile": null,
+  "fllink.projectfile.ProjectNotFound": null,
   "fllink.projectfile.open_name": [
    "fl"
   ],
@@ -2114,6 +2115,7 @@
   "fllink.sdk.FL.project": [],
   "fllink.sdk.FL.project_files": [],
   "fllink.sdk.FL.project_header": [],
+  "fllink.sdk.FL.project_lookup": [],
   "fllink.sdk.FL.restore": [
    "snap"
   ],
@@ -2917,6 +2919,13 @@
   "fllink.tap.open_window": [
    "fl",
    "track="
+  ],
+  "fllink.tap.read_index": [
+   "base",
+   "frames"
+  ],
+  "fllink.tap.remove_take": [
+   "base"
   ],
   "fllink.tap.report": [
    "clip",

@@ -441,6 +441,9 @@ returns the path it checked on disk. FL's API cannot save to a chosen path (only
 which would create numbered copies such as `Song_2.flp`), so FLLink never creates project files:
 `fl.use_fllink_project()` checks whether the FLLink project is open; if not, FLLink Tap asks the user to save or open it
 and the call waits until it is. `fl.save()` asks the same way when the project was never saved.
+If FL names a file that FLLink does not find (its folder was moved) or finds twice, both stop with an error and save
+nothing; `fl.project_lookup()` tells found, unnamed, missing and ambiguous apart without asking anybody, and
+`fl.add_project_root(folder)` adds the new place.
 `fl.save_new_version()` is refused. Snapshots do not bring back plug-ins.
 
 ## Names, colours, notes, playlist
@@ -468,6 +471,8 @@ fl.select((17, 25)); fl.play(17); fl.stop()
 ```python
 a = fl.arrangement()          # every clip: track, bar, length in bars, pattern, its channels; markers, time signature
 r = fl.check_arrangement()    # names promise bars: "Drums Verse @ 17, 33"; missing, extra and overlapping clips
+                              # "track_on": False = on a switched-off playlist track, silent; "source_ms": the part of
+                              # its recording an audio clip plays; "cut_unknown": why its place is not certain
 fl.check_song()               # final check with bars: arrangement, empty bars, muted parts, clipping, true peak,
                               # bass mono, cut tail, loudness per section (plays the song once in real time)
 fl.time_signature(3, 4)       # FLLink Tap asks for FL's project settings, FLLink waits until FL's bar length fits

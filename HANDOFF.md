@@ -297,7 +297,78 @@ Codex / ChatGPT desktop (checked 19 Dec 2026, codex-cli 0.146.0 on macOS):
 - FL reports no parameters for Soundgoodizer. `fx/soundgoodizer.py` therefore writes mode and amount into a copy of
   FL's preset file (`.fst`, event 213: version 3, mode 0..3, amount 0..1000) and loads that. Not live-tested.
 
+## 6c. Windows field report (1 Jan 2027) and what became of it
+
+FL Studio 2026 26.1.6.5639, device script 9, API 45, 48 kHz stereo, reviewed at `8c1250b`. **Everything marked "fixed"
+is covered by tests only; nobody has run it in a real FL yet.** The live checks are at the end of this section.
+
+### P0, fixed: the Tap wrote another index name than the host reads
+
+- `4045a5e` renamed a variable in `fllinktap.cpp` and with it the file suffix: `.indexFile` instead of `.idx`. Every
+  live recording of a Tap built from that commit on fails, although audio and index are complete. The tests wrote their
+  takes themselves and stayed green.
+- The Tap writes `.idx` again. `tap.read_index` also takes `.indexFile`, so an installed Tap works without a rebuild. An
+  index only counts if its frames match the audio and its blocks the `.ppq` file; two different ones that both fit are
+  refused. A refused take is deleted like any other.
+- `tests/test_tap_plugin.py` compares the suffixes in the C++ source with `tap.PARTS`, and CI lets the plug-in it just
+  built record a take (`plugin/tests/take_host.cpp`, macOS and Windows) and reads it with `PluginTap._read`.
+  Locally: `cmake --build build/plugin --config Release --target FLLinkTapHost`, then `FLLINK_TAP_BUILD=build/plugin
+  pytest tests/test_tap_plugin.py`.
+
+### P1, fixed: small transport steps are named
+
+A saved index had two adjacent playing blocks at 3111360 and 3111296, 96 frames each: 160 samples back (-3.33 ms), while
+PPQ went on by exactly 96 frames. The message said `jumped by -0.0 s`. It now gives samples and milliseconds and does not
+claim a click. Such a take is still refused and recorded again: the index alone does not prove that the audio is whole.
+Why FL's clocks disagree is open.
+
+### P1, fixed: audio trims are milliseconds
+
+- Event 233, 88-byte records: for unwarped recordings position and length are ticks, the floats at bytes 24 and 28 are
+  the first and last moment of the file in milliseconds, -1 for both if nothing is cut. Example at 90 BPM, PPQ 96:
+  start 1871, length 3115, source start 3069.4375 ms = 442 ticks, so the file starts at tick 1429.
+- `score._place_audio` converts only what the file proves: the part of the recording must be as long as the clip at the
+  saved tempo. Stretched clips, tempo changes, a missing end and automation clips give `cut_unknown` with the reason.
+  `fl.arrangement()` and NewTone share this; NewTone stops before its first step if a clip's place is not certain.
+- Event 238: lane number (from 1) at byte 0, switched on at byte 12. `fl.arrangement()` has `track_on` per clip and
+  `tracks_off`; `fl.notes` warns. The mute of a single clip is still not read.
+- Open: the meaning of the two floats in stretched clips and in automation clips, and clips longer than their file.
+
+### P1, fixed: a moved project is not "never saved"
+
+`fl.project_lookup()` says found, unnamed, missing or ambiguous, lists files of that name elsewhere and never asks, saves
+or picks one. `fl.project_files()` and `fl.save()` show the first-save card only if FL names no file. On macOS FL never
+shows the name, so there "unnamed" can also be a moved project. The later bridge timeout of the report is unexplained.
+
+### Tests on a Windows PC with FL open, fixed
+
+- The simulated FL no longer sees the window title of a real one, and no test can press a key in it.
+- The five `test_songplan.py` timeouts were a real fault: `fl.arrange` showed the card for the first click before it had
+  selected the pattern. With 20 ms per bridge call they fail the same way on Linux. A quick click placed the pattern
+  that was selected before. Now the card asks only after the selection.
+
+### Measured in that session
+
+- `fl.listen("full", offline=False, hear=False, tail=6)` worked after six seconds of silence for the old reverb. FL's mixer
+  display does not tell whether the output clips.
+- A 3.5 dB higher Emphasis input gave -19.5 to -16.1 LUFS on the instrumental; the last capture (175.24 s) had -1.01 dBTP at
+  8x oversampling. One session, not a target. An earlier distortion is unexplained.
+- `FL64.exe /R /Ewav` rendered the vocal version with FL closed.
+
+### Live checks still to do
+
+| # | Step | Done when |
+| --- | --- | --- |
+| F1 | `fl.listen(bars=(32, 36), offline=False, hear=False)` with the installed (old) Tap | A WAV comes back, `~/FLLink/tap` holds no `take*` file |
+| F2 | Close FL, `fllink install-plugin --rebuild`, start FL, F1 again; once more with `offline=True` | The Tap's window shows the new commit, both work |
+| F3 | `fl.arrangement()` of the project with the trimmed takes | `cut_bars` and `source_ms` fit FL's playlist; switched-off tracks are in `tracks_off` |
+| F4 | One clip stretched in FL, one automation clip, one clip longer than its file, saved | What they get (`cut_unknown` is right as long as nothing is proven) |
+| F5 | Move a test project's folder while FL has it open, `fl.project_lookup()`, then `fl.add_project_root(new)` | "missing" with the new place as candidate, no card; then "found" |
+| F6 | `pytest -q` on the Windows PC with FL open | No failure, FL gets no key |
+
 ## 7. Next steps
+
+First the live checks F1 to F6 of section 6c: F1 and F2 decide whether recordings work at all.
 
 ### Rules for tests in a real FL
 
@@ -338,7 +409,7 @@ Codex / ChatGPT desktop (checked 19 Dec 2026, codex-cli 0.146.0 on macOS):
 ### Known weaknesses in the code
 
 - With tempo changes, the length of a live range is off, because one tempo is used (the offline way cuts at beats).
-- `score.py` reads only the first arrangement and does not detect muted clips.
+- `score.py` reads only the first arrangement and does not detect muted clips (switched-off playlist tracks it does).
 - `restore` does not bring back notes, markers or pattern lengths.
 - `_resolve` allows whole modules except a block list. A real allow list per function would be stricter.
 - CLI messages and errors are still in German.
