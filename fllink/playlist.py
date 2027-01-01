@@ -54,7 +54,12 @@ def _warning(src: dict) -> dict:
 def arrangement(fl, file=None) -> dict:
     """{"source", "beats_per_bar", "time_signature", "markers": [{"bar", "name"}], "clips": [{"track", "track_name", "bar", "bars", "pattern", "name", "channels"}]}
     from the saved file, sorted by bar and track. Channel and audio clips have "channel" instead of "pattern";
-    "cut_bars" is there when the clip's beginning is cut off.
+    "cut_bars" is there when the clip's beginning is cut off. A cut audio clip also has "source_ms" (first and last
+    moment of its recording that it plays); "cut_unknown" says why its place in bars is not certain (stretched, tempo
+    changes). "track_on": the playlist track's switch in the saved file (False: the clip lies there but is silent, None:
+    not readable); "tracks_off" lists the switched-off tracks that hold clips. That is not the mute of a single clip
+    (not readable) nor of a channel or mixer track. Audio clips name their recording in "sample": two clips of one
+    recording are one performance, not a double.
     Track names are live (FL's API), the rest is the saved file. With several "arrangements" it is the first one."""
     file, src = _source(fl, file)
     song = score.read_flp(file)
@@ -69,10 +74,15 @@ def arrangement(fl, file=None) -> dict:
     out = []
     for c in song.clips:
         row = {"track": c["track"], "track_name": track_names.get(c["track"], f"Track {c['track']}"),
-               "bar": round(c["start"] / per_bar + 1, 4), "bars": round(c["length"] / per_bar, 4)}
+               "bar": round(c["start"] / per_bar + 1, 4), "bars": round(c["length"] / per_bar, 4),
+               "track_on": song.lanes.get(c["track"])}
         cut = c["cut"] if c["cut"] is not None else (c["cut_beats"] or 0) * song.ppq
         if cut:
             row["cut_bars"] = round(cut / per_bar, 4)
+        if "source_ms" in c:
+            row["source_ms"] = [None if v is None else round(v, 4) for v in c["source_ms"]]
+        if "cut_unknown" in c:
+            row["cut_unknown"] = c["cut_unknown"]
         if c["pattern"] is not None:
             p = song.patterns.get(c["pattern"], {"name": f"Pattern {c['pattern']}", "notes": []})
             chans = sorted({n[1] for n in p["notes"]})
@@ -81,12 +91,15 @@ def arrangement(fl, file=None) -> dict:
         else:
             row.update(channel=c["channel"],
                        name=song.channels.get(c["channel"], {}).get("name") or f"Channel {c['channel']}")
+            if sample := song.channels.get(c["channel"], {}).get("sample"):
+                row["sample"] = re.split(r"[\\/]", sample)[-1]
         out.append(row)
     out.sort(key=lambda r: (r["bar"], r["track"]))
     marks = [{"bar": round(m["tick"] / per_bar + 1, 4), "name": m["name"],
               **({"time_signature": "/".join(map(str, m["signature"]))} if m["signature"] else {})} for m in song.markers]
     return {**_warning(src), "source": src, "arrangements": song.arrangements, "beats_per_bar": song.beats_per_bar, "time_signature": "/".join(map(str, song.time_signature)),
-            "markers": sorted(marks, key=lambda m: m["bar"]), "clips": out}
+            "markers": sorted(marks, key=lambda m: m["bar"]), "tracks_off": sorted({c["track"] for c in out if c["track_on"] is False}),
+            "clips": out}
 
 
 def check(fl, file=None) -> dict:

@@ -106,21 +106,26 @@ def tuning(fl, source, key: str | None = None) -> dict:
 
 
 def _spans(song: score.Song, channel: int) -> list[dict]:
-    """Clips of a channel in ticks: "origin" is where the audio file's first sample would lie."""
+    """Clips of a channel in ticks: "origin" is where the audio file's first sample would lie, None if that is not
+    certain ("why": stretched, tempo changes). "source" is the second of the file at the clip's start, None if only the
+    origin is known. "on": the playlist track's switch (None: not readable)."""
     out = []
     for c in song.clips:
         if c["channel"] == channel:
-            cut = c["cut"] if c["cut"] is not None else round((c["cut_beats"] or 0) * song.ppq)
-            out.append({"start": c["start"], "end": c["start"] + c["length"], "origin": c["start"] - cut,
-                        "track": c["track"]})
+            source = c["source_ms"][0] / 1000 if "source_ms" in c else 0.0 if c["cut"] == 0 else None
+            out.append({"start": c["start"], "end": c["start"] + c["length"], "track": c["track"], "source": source,
+                        "origin": None if c["cut"] is None else c["start"] - c["cut"], "why": c.get("cut_unknown", ""),
+                        "on": song.lanes.get(c["track"])})
     return out
 
 
 def _uncovered(song: score.Song, spans: list[dict], new: int) -> list[dict]:
-    """The spans that no clip of `new` replaces: same audio position (1/16 beat), whole range."""
+    """The spans that no clip of `new` replaces: same audio position (1/16 beat), whole range. A new clip on a
+    switched-off playlist track replaces nothing that sounds."""
     slack = song.ppq / 16
     return [o for o in spans if not any(
-        abs(n["origin"] - o["origin"]) <= slack and n["start"] <= o["start"] + slack and n["end"] >= o["end"] - slack
+        None not in (n["origin"], o["origin"]) and abs(n["origin"] - o["origin"]) <= slack
+        and n["start"] <= o["start"] + slack and n["end"] >= o["end"] - slack and (n["on"] is not False or o["on"] is False)
         for n in _spans(song, new))]
 
 
@@ -179,7 +184,7 @@ def _chosen(song: score.Song, channel: int, bars) -> list[dict]:
 
 
 def _same_clip(a: dict, b: dict) -> bool:
-    return all(a[k] == b[k] for k in ("start", "end", "origin", "track"))
+    return all(a[k] == b[k] for k in ("start", "end", "origin", "source", "track"))
 
 
 def newtone(fl, channel, key: str | None = None, within: float = 15, timeout: float | None = None, bars=None,
@@ -214,6 +219,11 @@ def newtone(fl, channel, key: str | None = None, within: float = 15, timeout: fl
         return {**result, "needed": False, "after_cents": before["off_cents"]}
     if preview:
         return {**result, "needed": True, "after_cents": None, "moves": [_step(r) for r in moves]}
+    if lost := [s for s in places if s["origin"] is None]:
+        bar = song.beats_per_bar * song.ppq
+        raise FLError(f"FLLink cannot tell where the recording starts under the clip of {ch.name!r} at bar "
+                      f"{1 + lost[0]['start'] / bar:g} ({lost[0]['why']}), so it could not check the replacement. Nothing was "
+                      "changed. preview=True still lists the notes.")
 
     track = fl.track(b.call("channels.getTargetFxTrack", ch.index, True))
     slot = _load(fl, track)

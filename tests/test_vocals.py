@@ -29,14 +29,9 @@ def choir(fake, tmp_path, monkeypatch):  # noqa: F811
     sf.write(files[1], np.concatenate([np.zeros(3 * RATE), f.song[2][8 * RATE: 14 * RATE]]), RATE)
     f.ctypes, f.targets, f.chan = [4, 4], [1, 2], ["Lead", "Double"]
     f.project = tmp_path / "Song.flp"
-    clips = [flp_maker.clip(4 * BAR, -1, 3 * BAR, 1)]
-    for bar in (4, 12):
-        raw = bytearray(flp_maker.clip(bar * BAR, -2, 3 * BAR, 2))
-        raw[24:28] = (3 * 192).to_bytes(4, "little")           # 3 s cut off at the start
-        clips.append(bytes(raw))
-    f.clips = clips
-    monkeypatch.setattr(flp_maker, "clip", lambda raw: raw)
-    f.project.write_bytes(flp_maker.flp([(c,) for c in clips], None, {0: "Lead", 1: "Double"},
+    cut = (3000.0, 9000.0)                                      # 3 s cut off at the start, three bars play
+    clips = [(4 * BAR, -1, 3 * BAR, 1), (4 * BAR, -2, 3 * BAR, 2, cut), (12 * BAR, -2, 3 * BAR, 2, cut)]
+    f.project.write_bytes(flp_maker.flp(clips, None, {0: "Lead", 1: "Double"},
                                         samples={n: str(p) for n, p in files.items()}))
     monkeypatch.setenv("FLLINK_PROJECT", str(f.project))
     f.aligned, f.effect = True, None

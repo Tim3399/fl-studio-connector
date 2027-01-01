@@ -84,7 +84,7 @@ def _places(fl, track: int, bars, take: np.ndarray, clock: _Bars) -> tuple[list[
         ch = fl.channel(index)
         try:
             project, song, stale = _last_save(fl, ch)
-            spans = [s for s in _spans(song, index) if s["start"] < hi and s["end"] > lo]
+            spans = [s for s in _spans(song, index) if s["start"] < hi and s["end"] > lo and s["on"] is not False]
             if not spans:
                 continue
             file = _sample(fl, index, (project, song))
@@ -97,8 +97,13 @@ def _places(fl, track: int, bars, take: np.ndarray, clock: _Bars) -> tuple[list[
         for s in spans:
             begin = clock.time(1 + max(s["start"], lo) / clock.ppb)
             end = min(clock.time(1 + min(s["end"], hi) / clock.ppb), len(take) / RATE)
-            ahead = fl._seconds(min(s["origin"], lo), max(s["origin"], lo), info)
-            shift = ahead if s["origin"] <= lo else -ahead
+            at = max(s["start"], lo)
+            if s["source"] is None and s["origin"] is None:
+                problems.append(f"{ch.name!r} at bar {clock.bar(begin):g}: no file times, {s['why']}.")
+                continue
+            # the file's second at the start of the part that plays, minus the recording's
+            shift = (fl._seconds(s["origin"], at, info) if s["source"] is None else
+                     s["source"] + fl._seconds(s["start"], at, info)) - begin
             match, fix = unison.envelope_match(source, rate, take, RATE, begin + shift, begin, min(end - begin, 30.0))
             row = {"channel": ch.name, "file": str(file), "from": round(begin, 3), "to": round(end, 3), "match": match,
                    "shift": round(shift + fix, 3) if match >= SURE else None}
@@ -116,6 +121,19 @@ def _source(places: list[dict], at: float) -> dict:
         return {"source_time": None, "file": None, "channel": None}
     p = hits[0]
     return {"source_time": None if p["shift"] is None else round(at + p["shift"], 2), "file": p["file"], "channel": p["channel"]}
+
+
+def _same_take(lead: list[dict], double: list[dict]) -> list[str]:
+    """Files of which both sides play mostly the same seconds. Different parts of one long file are two performances."""
+    def part(p):
+        return p["from"] + p["shift"], p["to"] + p["shift"]
+    out = set()
+    for a, b in itertools.product(lead, double):
+        if a["file"] == b["file"] and None not in (a["shift"], b["shift"]):
+            (a0, a1), (b0, b1) = part(a), part(b)
+            if min(a1, b1) - max(a0, b0) > .5 * min(a1 - a0, b1 - b0):
+                out.add(Path(a["file"]).name)
+    return sorted(out)
 
 
 # ---- lead and double ----
@@ -223,6 +241,9 @@ def compare_voices(fl, lead, double, bars, key=None, intent=None, before=None, m
             if not places[who] and not problems:
                 warnings.append(f"{who}: no audio clip of the saved playlist plays into this track here, so there are no "
                                 "file times.")
+    if same := _same_take(places["lead"], places["double"]):
+        warnings.append(f"Lead and double play the same part of one recording ({', '.join(same)}): a second placement of a "
+                        "take is no double that was sung on its own.")
     pitchers, differ = _pitchers(fl, {"lead": x_track, "double": y_track})
     warnings += differ
 

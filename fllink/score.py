@@ -23,6 +23,8 @@ class Song:
     markers: list[dict] = field(default_factory=list)            # first arrangement: {"tick", "name", "signature"}
     arrangements: int = 1                                        # clips and markers are the first one's
     time_signature: tuple[int, int] = (4, 4)
+    tempo: float | None = None                                   # BPM saved with the project, not its automation
+    lanes: dict[int, bool | None] = field(default_factory=dict)  # playlist track -> switched on? None: not readable
     warnings: list[str] = field(default_factory=list)
 
 
@@ -51,6 +53,52 @@ def _events(data: bytes):
         at += size
 
 
+def _cut(raw: bytes, p: int, channel: bool) -> dict:
+    """What the two numbers at byte 24 say about the clip's cut-off beginning. Pattern clips: ticks in new files, float
+    beats (-1 = none) in old ones. Channel clips: floats, for audio the first and last moment of the file the clip
+    plays, in milliseconds, -1 for both if nothing is cut (FL 26.1.6, 1 Jan 2027). read_flp turns those into ticks."""
+    whole, = struct.unpack_from("<I", raw, p + 24)
+    a, b = struct.unpack_from("<ff", raw, p + 24)
+    if whole < 1 << 28:
+        return {"cut": whole, "cut_beats": None}
+    if not channel:
+        return {"cut": None, "cut_beats": max(0.0, a)}
+    if not a > 0:                                                # -1, also nan
+        return {"cut": 0, "cut_beats": None}
+    return {"cut": None, "cut_beats": None, "source": (a, b if b > a else None)}
+
+
+def _place_audio(song: Song, kinds: dict[int, int]) -> None:
+    """Cut-off beginnings of channel clips in ticks, where the file proves them: the part of the recording the clip
+    plays must be as long as the clip at the saved tempo. Else the clip is stretched or the tempo changes, and
+    "cut" stays None with the reason in "cut_unknown". "source_ms" keeps the file's own times."""
+    for c in song.clips:
+        source = c.pop("source", None)
+        if source is None:
+            continue
+        (a, b), why = source, ""
+        if kinds.get(c["channel"]) == 5:                         # pyflp ChannelType.Automation
+            c["cut_unknown"] = "an automation clip: the unit of its offset is not known"
+            continue
+        if b is None:
+            why = "the file gives no end of the part it plays"
+        elif abs((b - a) * song.ppq - c["length"]) <= 2 + .002 * c["length"]:
+            c["cut"] = round(a * song.ppq)                       # old files: beats
+            continue
+        elif not song.tempo:
+            why = "the file names no tempo"
+        else:
+            per_ms = song.tempo * song.ppq / 60000
+            if abs((b - a) * per_ms - c["length"]) <= 2 + .002 * c["length"]:
+                c["cut"] = round(a * per_ms)
+            else:
+                why = (f"it plays {(b - a) / 1000:.2f} s of the recording in {c['length'] / per_ms / 1000:.2f} s at "
+                       f"{song.tempo:g} BPM: stretched, or the tempo changes")
+        c["source_ms"] = (a, b)
+        if why:
+            c["cut_unknown"] = why
+
+
 def _clips(raw: bytes) -> list[dict]:
     """Records of 32 to 88 bytes depending on the FL version; each has 20480 at byte 4."""
     stride = next((s for s in range(32, 257, 4) if len(raw) % s == 0 and
@@ -60,12 +108,9 @@ def _clips(raw: bytes) -> list[dict]:
     out = []
     for p in range(0, len(raw), stride):
         start, _, item, length, row = struct.unpack_from("<IHHIH", raw, p)
-        cut, = struct.unpack_from("<I", raw, p + 24)
-        beats, = struct.unpack_from("<f", raw, p + 24)
         out.append({"start": start, "length": length, "pattern": item - 20480 if item > 20480 else None,
                     "channel": None if item > 20480 else item, "track": 500 - row,
-                    # the cut-off beginning: ticks in new files, float beats (-1 = none) in old ones
-                    "cut": cut if cut < 1 << 28 else None, "cut_beats": max(0.0, beats) if cut >= 1 << 28 else None})
+                    **_cut(raw, p, item <= 20480)})
     return out
 
 
@@ -75,6 +120,7 @@ def read_flp(path: str | Path) -> Song:
         raise ValueError(f"{path} is not an FL project file")
     song = Song(ppq=struct.unpack_from("<H", data, 12)[0])
     wide, channel, pattern, arrangement, header, first = False, None, None, 0, {}, None
+    kinds, at = {}, None                                         # channel -> pyflp ChannelType; the channel being read
 
     def text(raw):
         return raw.decode("utf-16-le" if wide else "cp1252", "replace").rstrip("\0")
@@ -85,7 +131,12 @@ def read_flp(path: str | Path) -> Song:
             wide = tuple(int(n) for n in re.findall(rb"\d+", raw)[:2]) >= (11, 5)
         elif key in (17, 18, 35) and key not in header and channel is None:
             header[key] = number
+        elif key == 156:                                          # pyflp ProjectID.Tempo
+            song.tempo = number / 1000 or None
+        elif key == 21 and channel is not None:                   # pyflp ChannelID.Type
+            kinds[at] = number
         elif key == 64:
+            at = number
             channel, pattern = song.channels.setdefault(number, {"name": "", "mixer": None}), None
         elif key == 65:
             pattern, channel = song.patterns.setdefault(number, {"name": f"Pattern {number}", "notes": []}), None
@@ -127,6 +178,10 @@ def read_flp(path: str | Path) -> Song:
                     song.warnings.append(str(e))
         elif key == 236:
             channel = pattern = None
+        elif key == 238 and len(raw) >= 4 and first is not None and arrangement == first:      # pyflp TrackID.Data
+            on = raw[12] if len(raw) > 12 else None
+            song.lanes[int.from_bytes(raw[:4], "little")] = bool(on) if on in (0, 1) else None
+    _place_audio(song, kinds)
     if header.get(17) and header.get(18):
         song.time_signature = (header[17], header[18])
         song.beats_per_bar = header[17] * 4 / header[18] if header.get(35) == 1 else header[17] * header[18] / 4
@@ -182,6 +237,10 @@ def load(path: str | Path, bars="full") -> Notes:
     warnings = list(song.warnings)
     if not song.clips and any(p["notes"] for p in song.patterns.values()):
         warnings.append("The playlist holds no clips, so nothing plays in song mode.")
+    off = sorted({c["track"] for c in song.clips if c["pattern"] is not None and song.lanes.get(c["track"]) is False})
+    if off:
+        warnings.append(f"Playlist track(s) {', '.join(map(str, off))} are switched off in the saved file. Their notes are "
+                        "listed here but do not sound.")
     return Notes(Path(path), notes_between(song, first, last), song.beats_per_bar, warnings)
 
 
