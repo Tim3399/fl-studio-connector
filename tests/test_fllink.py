@@ -25,6 +25,10 @@ def fake(request, tmp_path, monkeypatch):
     from fllink import connector as _connector
     monkeypatch.setattr(_tap, "ASK_INPUT", False)              # nobody here to click Allow in FLLink Tap
     monkeypatch.setattr(_connector, "WAIT_START", 0.2)       # no FLLink Tap here that could start a connector
+    from fllink.platforms import current                       # an FL that runs on this computer is not the simulated
+    monkeypatch.setattr(current, "fl_window_title", lambda: "")      # one: no title from it, no key and no click to it
+    for name in [n for n in vars(current) if n.startswith("press_")] + ["bring_fl_to_front"]:
+        monkeypatch.setattr(current, name, lambda *a, **k: False)
     (tmp_path / "user").mkdir()
     db = tmp_path / "user" / "FL Studio" / "Presets" / "Plugin database"
     for rel in ("Installed/Effects/VST3/My VST.fst", "Installed/Generators/VST3/Synth.fst",
@@ -1125,8 +1129,7 @@ def _fake_render(take, x, first=0, block=512, rate=None):
     base = tap.folder() / f"take{take}-track0"
     base.parent.mkdir(parents=True, exist_ok=True)
     x.astype("<f4").tofile(base.with_suffix(".f32"))
-    n = len(x) // block
-    np.array([(first + k * block, block, 1) for k in range(n)],
+    np.array([(first + at, min(block, len(x) - at), 1) for at in range(0, len(x), block)],      # the last one is shorter
              dtype=[("time", "<i8"), ("frames", "<i4"), ("flags", "<i4")]).tofile(base.with_suffix(".idx"))
     base.with_suffix(".json").write_text(json.dumps({"rate": rate or audio.RATE, "frames": len(x), "channels": x.shape[1],
                                                      "overflow": False, "done": True, "offline": True}))

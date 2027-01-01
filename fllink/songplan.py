@@ -224,7 +224,7 @@ class _Job:
         """How long a new clip of `item` gets, and which existing length is the whole clip."""
         last, end = self._notes_end(item)
         have = Counter(c["bars"] for c in clips if (c.get(item[0]) == item[1]) and not c.get("cut_bars")
-                       and c["bars"] > last)
+                       and not c.get("cut_unknown") and c["bars"] > last)
         self.whole[item] = max(have, key=lambda n: (have[n], n)) if have else None
         size = [self.whole[item] or 0, math.ceil(end - E)]
         if item[0] == "pattern":
@@ -255,7 +255,7 @@ class _Job:
         for c in clips:
             item = ("pattern", c["pattern"]) if "pattern" in c else ("channel", c["channel"])
             whole = self.whole.get(item)
-            ok = not c.get("cut_bars") and (whole is None or abs(c["bars"] - whole) < E)
+            ok = not c.get("cut_bars") and not c.get("cut_unknown") and (whole is None or abs(c["bars"] - whole) < E)
             out.append(Clip(c["bar"], c["track"], item, max(c["bars"], 0.01), ok))
         return out
 
@@ -326,7 +326,9 @@ class _Job:
                    "and removes it." if c.helper else "")
             return (f"{note}Click {n} of {len(clicks)}: put {what} on track {c.track} ('{self.track_names.get(c.track)}') "
                     f"at bar {c.bar:g}, the marked bar, with one pencil click.{why}")
-        with tap.busy(fl, text(1, clicks[0]), self.timeout, ask=True) as update:
+        # No click is asked for before aim() has selected the pattern: a click that comes first places the pattern that
+        # was selected before, and FLLink then waits for one that never comes (the 5 s timeouts of slow Windows tests).
+        with tap.busy(fl, "One moment: FLLink selects the pattern and marks the bar.", self.timeout, ask=True) as update:
             for n, c in enumerate(clicks, 1):
                 goal = _key(c.bar, c.track, c.item)
 

@@ -177,3 +177,13 @@ def test_a_wrong_plan_changes_nothing(user):
         with pytest.raises(ValueError):
             user.fl.arrange(plan)
     assert user.pl_clips == before and "New" not in user.pl.values()
+
+
+def test_no_click_is_asked_for_before_the_pattern_is_selected(user, monkeypatch):
+    """A slow FL: the card came first, so a quick click placed the old pattern and FLLink waited for nothing. That was
+    the 5 s timeout of three tests here on Windows."""
+    for name in ("call", "batch"):
+        real = getattr(user.fl.bridge, name)
+        monkeypatch.setattr(user.fl.bridge, name, lambda *a, _real=real, **k: (time.sleep(.02), _real(*a, **k))[1])
+    user.pl_clips, user.pattern = [], 1
+    assert user.fl.arrange({3: {"Bass": [5]}})["clicks"] == 1 and user.clicks == [(2, 3, 5)]
