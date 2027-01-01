@@ -1125,8 +1125,7 @@ def _fake_render(take, x, first=0, block=512, rate=None):
     base = tap.folder() / f"take{take}-track0"
     base.parent.mkdir(parents=True, exist_ok=True)
     x.astype("<f4").tofile(base.with_suffix(".f32"))
-    n = len(x) // block
-    np.array([(first + k * block, block, 1) for k in range(n)],
+    np.array([(first + at, min(block, len(x) - at), 1) for at in range(0, len(x), block)],      # the last one is shorter
              dtype=[("time", "<i8"), ("frames", "<i4"), ("flags", "<i4")]).tofile(base.with_suffix(".idx"))
     base.with_suffix(".json").write_text(json.dumps({"rate": rate or audio.RATE, "frames": len(x), "channels": x.shape[1],
                                                      "overflow": False, "done": True, "offline": True}))

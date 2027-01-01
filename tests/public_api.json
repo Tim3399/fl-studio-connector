@@ -2613,6 +2613,13 @@
    "fl",
    "track="
   ],
+  "fllink.tap.read_index": [
+   "base",
+   "frames"
+  ],
+  "fllink.tap.remove_take": [
+   "base"
+  ],
   "fllink.tap.report": [
    "clip",
    "where"

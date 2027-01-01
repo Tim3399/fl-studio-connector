@@ -27,6 +27,8 @@ STEMS = "FLLink Stems"          # prototype: the tap with 16 extra inputs, for s
 TAPS = (NAME, STEMS)
 RECORD, TAKE, TRACK = 0, 1, 2
 PARTS = (".f32", ".idx", ".ppq", ".json")   # files of a take; .ppq (beats per block) since 0.7.0
+OLD_INDEX = ".indexFile"        # the taps built from 4045a5e up to 1 Jan 2027 write the index under this name
+INDEX = [("time", "<i8"), ("frames", "<i4"), ("flags", "<i4")]      # one record per audio block
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -488,6 +490,46 @@ class Interrupted(RuntimeError):
     the same time). The take is unusable; the caller records again."""
 
 
+def remove_take(base: Path) -> None:
+    """Delete every file of a take, also those of a tap with the old index name."""
+    for ext in (*PARTS, OLD_INDEX):
+        base.with_suffix(ext).unlink(missing_ok=True)
+
+
+def read_index(base: Path, frames: int) -> np.ndarray:
+    """The take's block index (INDEX), from .idx or the old name. It decides where the song starts in the audio, so it
+    only counts if it describes this take: whole records, as many frames as the audio has and as many blocks as the
+    .ppq file, if there is one. Two different indexes that both fit: RuntimeError, FLLink does not guess."""
+    try:
+        blocks = base.with_suffix(".ppq").stat().st_size // 8
+    except OSError:
+        blocks = 0
+    fits, wrong = [], []
+    for ext in (".idx", OLD_INDEX):
+        try:
+            raw = base.with_suffix(ext).read_bytes()
+        except FileNotFoundError:
+            continue
+        size = np.dtype(INDEX).itemsize
+        idx = np.frombuffer(raw[:len(raw) // size * size], dtype=INDEX)
+        total = int(idx["frames"].sum())
+        if len(raw) % size or (idx["frames"] < 0).any():
+            wrong.append(f"{ext} is damaged")
+        elif total != frames:
+            wrong.append(f"{ext} counts {total} frames, the audio has {frames}")
+        elif blocks and blocks != len(idx):
+            wrong.append(f"{ext} has {len(idx)} blocks, .ppq has {blocks}")
+        else:
+            fits.append(idx)
+    if not fits:
+        raise RuntimeError(f"{NAME}: the block index of {base.name} is unusable ({'; '.join(wrong) or 'no index file'}), so "
+                           "FLLink cannot tell where the song starts in it. Recording discarded; please try again.")
+    if len(fits) > 1 and not np.array_equal(*fits):
+        raise RuntimeError(f"{NAME}: {base.name} has two different block indexes (.idx and {OLD_INDEX}). Recording "
+                           "discarded; please try again.")
+    return fits[0]
+
+
 class PluginTap:
     """The recorder for FL.listen: record(seconds, start) returns the audio of FLLink Tap's take.
     aligned=True tells the caller that the audio already starts at the song position."""
@@ -530,8 +572,7 @@ class PluginTap:
         d = folder()
         d.mkdir(parents=True, exist_ok=True)
         for t in slots:
-            for ext in PARTS:
-                (d / f"take{take}-track{t}{ext}").unlink(missing_ok=True)
+            remove_take(d / f"take{take}-track{t}")
         b.batch([op for t, s in slots.items() for op in (
             ("plugins.setParamValue", [take / 9999, TAKE, t, s, 0, False]),
             ("plugins.setParamValue", [t / 999, TRACK, t, s, 0, False]))])
@@ -572,6 +613,7 @@ class PluginTap:
         take = random.randint(1, 9999)
         d = folder()
         d.mkdir(parents=True, exist_ok=True)
+        remove_take(d / f"take{take}-track0")
         b.batch([("plugins.setParamValue", [take / 9999, TAKE, 0, slot, 0, False]),
                  ("plugins.setParamValue", [0.0, TRACK, 0, slot, 0, False])])
         b.call("plugins.setParamValue", 1.0, RECORD, 0, slot, 0, False)
@@ -595,24 +637,23 @@ class PluginTap:
             except (OSError, ValueError):
                 pass  # the Tap is still writing the file: read it again next round
             time.sleep(0.02)
-        if meta.get("overflow"):
-            raise RuntimeError(f"{NAME}: buffer overflow, the disk was too slow. Please try again.")
-        channels = int(meta.get("channels", 2))
-        x = np.fromfile(base.with_suffix(".f32"), dtype="<f4").reshape(-1, channels).astype(np.float64)
-        idx = np.fromfile(base.with_suffix(".idx"), dtype=[("time", "<i8"), ("frames", "<i4"), ("flags", "<i4")])
-        rate = int(meta["rate"])
-        offsets = np.concatenate([[0], np.cumsum(idx["frames"])])[:-1]
-        playing = np.flatnonzero(idx["flags"] & 1)
-        first = int(offsets[playing[0]]) if len(playing) else 0     # FL starts playing a few blocks after arming
-        x = x[first:]
         try:
+            if meta.get("overflow"):
+                raise RuntimeError(f"{NAME}: buffer overflow, the disk was too slow. Please try again.")
+            channels = int(meta.get("channels", 2))
+            x = np.fromfile(base.with_suffix(".f32"), dtype="<f4").reshape(-1, channels).astype(np.float64)
+            idx = read_index(base, len(x))
+            rate = int(meta["rate"])
+            offsets = np.concatenate([[0], np.cumsum(idx["frames"])])[:-1]
+            playing = np.flatnonzero(idx["flags"] & 1)
+            first = int(offsets[playing[0]]) if len(playing) else 0     # FL starts playing a few blocks after arming
+            x = x[first:]
             if len(playing):
                 PluginTap._check_playback(idx[playing[0]:], rate, int((seconds - tail - 0.5) * rate))
                 if tail:                                    # FL jumped back to bar 1: that is not the tail any more
                     x = x[:PluginTap._until_jump(idx[playing[0]:], rate, int((seconds - tail - 0.5) * rate))]
         finally:
-            for ext in PARTS:
-                base.with_suffix(ext).unlink(missing_ok=True)
+            remove_take(base)
         if rate != audio.RATE:
             import math
             g = math.gcd(audio.RATE, rate)
