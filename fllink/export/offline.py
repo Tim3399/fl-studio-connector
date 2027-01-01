@@ -44,11 +44,6 @@ def _base(job: dict) -> Path:
     return tap.folder() / f"take{job['take']}-track0"
 
 
-def _clean(base: Path) -> None:
-    for ext in tap.PARTS:
-        base.with_suffix(ext).unlink(missing_ok=True)
-
-
 def arm(fl, path: Path | None, bars, fmt: str, stems: bool, overwrite: bool, preroll: float = 0,
         options: dict | None = None) -> dict:
     """Arm the master's tap for FL's next offline export and remember what to write (path None: nothing, the caller
@@ -74,7 +69,7 @@ def arm(fl, path: Path | None, bars, fmt: str, stems: bool, overwrite: bool, pre
            "stems": stems, "overwrite": overwrite, "session": i.get("session"), "tempo": i["tempo"], "ppq": i["ppq"],
            "ppb": i["ppb"], "song_ms": i.get("song_ms"), "song_ticks": i.get("song_ticks"), "time": time.time(),
            "options": options or {}}
-    _clean(_base(job))
+    tap.remove_take(_base(job))
     if i["can_select"]:
         with fl.changes.quiet():
             job["selection"] = fl.bridge.batch([("arrangement.selectionStart", []), ("arrangement.selectionEnd", [])])
@@ -152,15 +147,17 @@ def render(fl, job: dict, timeout: float = 900, start_within: float | None = Non
     if meta.get("overflow"):
         raise FLError("FLLink Tap lost audio during the render. Please export again.")
     rate, channels = int(meta["rate"]), int(meta.get("channels", 2))
-    x = np.fromfile(base.with_suffix(".f32"), dtype="<f4").reshape(-1, channels).astype(np.float64)
-    idx = np.fromfile(base.with_suffix(".idx"), dtype=[("time", "<i8"), ("frames", "<i4"), ("flags", "<i4")])
     try:
-        beats = np.fromfile(base.with_suffix(".ppq"), dtype="<f8")
-    except OSError:                                         # FLLink Tap built before 0.7.0
-        beats = None
-    _clean(base)
-    _job_file().unlink(missing_ok=True)
-    _restore_selection(fl, job)
+        x = np.fromfile(base.with_suffix(".f32"), dtype="<f4").reshape(-1, channels).astype(np.float64)
+        idx = tap.read_index(base, len(x))
+        try:
+            beats = np.fromfile(base.with_suffix(".ppq"), dtype="<f8")
+        except OSError:                                     # FLLink Tap built before 0.7.0
+            beats = None
+    finally:
+        tap.remove_take(base)
+        _job_file().unlink(missing_ok=True)
+        _restore_selection(fl, job)
     x = cut(x, idx, rate, job, beats)
     if rate != audio.RATE:
         from math import gcd

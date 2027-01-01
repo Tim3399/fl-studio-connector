@@ -247,6 +247,11 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then bundle=$(cygpath -u "$bundle"); fi
           echo "BUNDLE=$bundle" >> "$GITHUB_ENV"
           ls -R "$bundle" | head -40
+      - name: The built plug-in records a take that FLLink can read
+        run: |
+          cmake --build build/plugin --config Release --target FLLinkTapHost
+          python -m pip install pytest
+          FLLINK_TAP_BUILD=build/plugin python -m pytest -q tests/test_tap_plugin.py
       - name: Check and sign the macOS bundle
         if: runner.os == 'macOS'
         run: |

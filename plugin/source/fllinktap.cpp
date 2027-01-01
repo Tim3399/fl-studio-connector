@@ -514,7 +514,7 @@ private:
 						return std::fopen (file.string ().c_str (), "wb");
 					};
 					audioFile = openPart (".f32");
-					indexFile = openPart (".indexFile");
+					indexFile = openPart (".idx");
 					beats = openPart (".ppq");
 					writeJson (base, fileRate, 0, false, false, fileChannels, fileOffline);
 				}
