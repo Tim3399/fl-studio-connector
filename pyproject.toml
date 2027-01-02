@@ -8,7 +8,6 @@ authors = [{ name = "Tim (Tim3399)", email = "51849321+Tim3399@users.noreply.git
 maintainers = [{ name = "Tim (Tim3399)", email = "git@timratermann.de" }]
 dependencies = [
   "numpy", "scipy", "soundfile", "pyloudnorm",
-  "soundcard>=0.4.6",
   "mido", "python-rtmidi; sys_platform != 'win32'",
   "mcp>=2.4",
 ]
@@ -29,3 +28,37 @@ build-backend = "hatchling.build"
 
 [tool.hatch.version]
 path = "fllink/__init__.py"
+
+# Clean-code and security lint, run by CI (`ruff check .`). The code is written dense on purpose (one-line
+# statements, long docstrings), so those style rules are off; everything else must be clean.
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = ["third_party", "build"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "S", "C4", "SIM", "RUF", "PLE"]
+ignore = [
+  "E501",            # long lines: prompts and docstrings stay on one line
+  "E701", "E702",    # several statements on one line
+  "S603", "S607",    # subprocess with argument lists (cmake, git, osascript), never a shell
+  "B905",            # zip() of differently long sequences is intended where it occurs
+  "SIM105",          # try/except/pass is as clear as contextlib.suppress
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S102", "S108", "E731", "RUF012"]   # pytest asserts, the simulated FL
+# Running the model's or user's Python against FL is the product's purpose (run_python, `fllink run`).
+"fllink/sdk.py" = ["S102", "S307"]
+"fllink/agent.py" = ["S102", "S307"]
+"fllink/cli.py" = ["S102", "S307"]
+"fllink/mcp_server.py" = ["S102", "S307"]
+"fllink/guide.py" = ["S102", "S307"]
+"fllink/fl_script/**" = ["UP031"]           # runs inside FL's own Python; kept as written there
+"fllink/tap.py" = ["S311"]                  # random take ids, not security
+"fllink/export/offline.py" = ["S311", "S110"]   # random take ids; the hint-bar message is only a convenience
+
+[tool.codespell]
+skip = ".git,*.jpg,*.png,third_party,build"
+# German words in user-facing messages, and FL's own plug-in name "Fruity Distructor"
+ignore-words-list = "ist,oder,als,alle,ende,ordner,unter,startet,offen,effekt,ans,ue,distructor,vor"

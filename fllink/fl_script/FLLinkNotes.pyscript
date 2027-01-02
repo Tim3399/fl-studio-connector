@@ -9,11 +9,11 @@ import json
 
 import flpianoroll as flp
 
-VERSION = 2
+VERSION = 5
 OWN = r"@@OWN@@"            # this script's folder, filled in by `fllink install`
 BASE = r"@@BASE@@"          # the controller script's folder
 FLOATS = ("velocity", "pan", "release", "fcut", "fres")
-INTS = ("color", "pitchofs")
+INTS = ("color", "pitchofs", "group", "repeats")     # the last two only where this FL has them
 FLAGS = ("slide", "porta", "muted")
 
 
@@ -44,12 +44,37 @@ def build(row):
     n = flp.Note()
     n.number = int(row["pitch"])
     n.time = int(round(row["start"] * ppq))
-    n.length = max(1, int(round(row["length"] * ppq)))
+    n.length = max(0, int(round(row["length"] * ppq)))      # 0: a step note (Astra: 85 of them were refused)
     for keys, kind in ((FLOATS, float), (INTS, int), (FLAGS, bool)):
         for key in keys:
             if row.get(key) is not None and hasattr(n, key):
                 setattr(n, key, kind(row[key]))
     return n
+
+
+def swap(rows, replace):
+    """Put the notes in, replacing the others if asked. If FL fails half way, the earlier notes come back."""
+    old = read_notes()
+    new = [build(row) for row in rows]              # fails before anything is deleted
+    try:
+        if replace:
+            wipe()
+        for n in new:
+            flp.score.addNote(n)
+    except Exception as e:
+        wipe()
+        for row in old:
+            flp.score.addNote(build(row))
+        raise RuntimeError("%s: %s. The earlier notes were put back." % (type(e).__name__, e))
+
+
+def wipe():
+    for i in range(flp.score.noteCount - 1, -1, -1):
+        flp.score.deleteNote(i)
+
+
+def places(rows):
+    return sorted((int(round(r["start"] * flp.score.PPQ)), int(r["pitch"])) for r in rows)
 
 
 def find_request():
@@ -96,15 +121,32 @@ def apply(form=None):
         write_state(folder, {"id": request["id"], "error": "cannot clear the request: %s" % e})
         return
     state = {"id": request["id"], "version": VERSION}
+    # FLLink read the step-sequencer steps of the channel it means (read only). Each step is a note in the piano roll
+    # starting in that 16th (a step may be shifted by up to a 16th). A step without such a note means the piano roll
+    # shows another channel: change nothing.
+    sixteenth = flp.score.PPQ / 4.0
+    starts = [flp.score.getNote(i).time for i in range(flp.score.noteCount)]
+    for step in request.get("steps") or []:
+        if not any(step * sixteenth <= t < (step + 1) * sixteenth for t in starts):
+            state["error"] = ("wrong channel: the channel FLLink selected has a step-sequencer step at 16th %d, but "
+                              "the piano roll shows no note there, so it shows another channel. Nothing was changed."
+                              % (step + 1))
+            say(state["error"])
+            write_state(folder, state)
+            return
     try:
         state["before"] = read_notes()
+        # The notes FLLink knows to be there (read a moment ago, or from the saved file). Others mean another channel
+        # or pattern, or somebody edited them meanwhile: change nothing.
+        if request.get("expect") is not None and places(state["before"]) != places(request["expect"]):
+            state["error"] = ("wrong notes: the piano roll holds %d notes that are not the %d FLLink expects (%s). It "
+                              "shows another channel or pattern, or the notes were edited meanwhile. Nothing was changed."
+                              % (len(state["before"]), len(request["expect"]), request.get("source", "read before")))
+            say(state["error"])
+            write_state(folder, state)
+            return
         if "notes" in request:
-            new = [build(row) for row in request["notes"]]      # fails before anything is deleted
-            if request.get("replace"):
-                for i in range(flp.score.noteCount - 1, -1, -1):
-                    flp.score.deleteNote(i)
-            for n in new:
-                flp.score.addNote(n)
+            swap(request["notes"], request.get("replace"))
         state["notes"] = read_notes()
     except Exception as e:
         state["error"] = "%s: %s" % (type(e).__name__, e)

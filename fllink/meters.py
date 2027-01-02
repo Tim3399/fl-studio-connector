@@ -26,7 +26,7 @@ def _db(x: float) -> float:
 class MeterWatch:
     """with MeterWatch(...) as m: play; m.result() afterwards."""
 
-    def __init__(self, bridge, tracks: dict[int, str], ticks_per_bar: float, start: int = 0, end: "int | None" = None):
+    def __init__(self, bridge, tracks: dict[int, str], ticks_per_bar: float, start: int = 0, end: int | None = None):
         """start/end: song positions in ticks of the range; sweeps outside (preroll, tail) are left out."""
         self.bridge, self.tracks, self.ppb, self.lo, self.hi = bridge, tracks, ticks_per_bar, start, end
         self.sweeps: list = []
@@ -57,7 +57,7 @@ class MeterWatch:
                     if pos >= self.lo and (self.hi is None or pos < self.hi)]
             if not rows:
                 continue
-            loud = [(max(l, r), pos) for pos, l, r in rows if max(l, r) > FLOOR]
+            loud = [(max(left, right), pos) for pos, left, right in rows if max(left, right) > FLOOR]
             if not loud:
                 continue
             top, where = max(loud)
