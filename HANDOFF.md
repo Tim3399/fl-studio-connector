@@ -299,8 +299,8 @@ Codex / ChatGPT desktop (checked 19 Dec 2026, codex-cli 0.146.0 on macOS):
 
 ## 6c. Windows field report (1 Jan 2027) and what became of it
 
-FL Studio 2026 26.1.6.5639, device script 9, API 45, 48 kHz stereo, reviewed at `8c1250b`. **Everything marked "fixed"
-is covered by tests only; nobody has run it in a real FL yet.** The live checks are at the end of this section.
+FL Studio 2026 26.1.6.5639, device script 9, API 45, 48 kHz stereo, reviewed at `8c1250b`. **What is marked "fixed"
+is covered by tests; only F1 and F2 below ran in a real FL.** The live checks are at the end of this section.
 
 ### P0, fixed: the Tap wrote another index name than the host reads
 
@@ -314,6 +314,16 @@ is covered by tests only; nobody has run it in a real FL yet.** The live checks 
   built record a take (`plugin/tests/take_host.cpp`, macOS and Windows) and reads it with `PluginTap._read`.
   Locally: `cmake --build build/plugin --config Release --target FLLinkTapHost`, then `FLLINK_TAP_BUILD=build/plugin
   pytest tests/test_tap_plugin.py`.
+
+### P0, fixed: FL's export was never recorded (`offline=True`)
+
+- Seen on 2 Jan 2027 at `e904225` with the new Tap: the live checks F1 and F2 were green, but FL's export (Ctrl+R, Start,
+  "Split mixer tracks" on) left no `take*` file and the card stayed. Same fault in every Tap since `036128c`.
+- Cause: the Tap's parameter number was called `kOffline` (4) and hid the SDK's process mode `kOffline` (2) inside the
+  namespace, so the mode was compared with 4. Now `kOfflineArm`, with a `static_assert`. A render also counts if the host
+  says so only in `ProcessSetup`. Shown with the test host, which failed before and records the render now, both ways.
+- Needs the rebuilt Tap. Not seen in FL yet: that FL reports its export as offline at all. The wrapper option "Notify about
+  rendering mode" is on for FLLink Tap in the project of that test. An export with "Split mixer tracks" is untested too.
 
 ### P1, fixed: small transport steps are named
 
@@ -359,8 +369,9 @@ shows the name, so there "unnamed" can also be a moved project. The later bridge
 
 | # | Step | Done when |
 | --- | --- | --- |
-| F1 | `fl.listen(bars=(32, 36), offline=False, hear=False)` with the installed (old) Tap | A WAV comes back, `~/FLLink/tap` holds no `take*` file |
-| F2 | Close FL, `fllink install-plugin --rebuild`, start FL, F1 again; once more with `offline=True` | The Tap's window shows the new commit, both work |
+| F1 | `fl.listen(bars=(32, 36), offline=False, hear=False)` with the installed (old) Tap | Done 2 Jan 2027 |
+| F2 | Close FL, `fllink install-plugin --rebuild`, start FL, F1 again | Done 2 Jan 2027 at `e904225` |
+| F2b | Rebuild again, then `fl.listen(bars=(32, 36), offline=True, hear=False)` and FL's export, "Split mixer tracks" off | The card says that FL renders, a WAV with the four bars comes back; then once with the split on |
 | F3 | `fl.arrangement()` of the project with the trimmed takes | `cut_bars` and `source_ms` fit FL's playlist; switched-off tracks are in `tracks_off` |
 | F4 | One clip stretched in FL, one automation clip, one clip longer than its file, saved | What they get (`cut_unknown` is right as long as nothing is proven) |
 | F5 | Move a test project's folder while FL has it open, `fl.project_lookup()`, then `fl.add_project_root(new)` | "missing" with the new place as candidate, no card; then "found" |
@@ -368,7 +379,7 @@ shows the name, so there "unnamed" can also be a moved project. The later bridge
 
 ## 7. Next steps
 
-First the live checks F1 to F6 of section 6c: F1 and F2 decide whether recordings work at all.
+First the live checks F2b to F6 of section 6c: F2b decides whether long recordings can use FL's export.
 
 ### Rules for tests in a real FL
 

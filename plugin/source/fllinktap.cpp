@@ -56,7 +56,9 @@ using namespace Steinberg::Vst;
 
 static constexpr int kVersion = 4;
 static constexpr int32 kStemBuses = 16;
-enum ParamIds : ParamID { kRecord = 0, kTake = 1, kTrack = 2, kProject = 3, kOffline = 4, kNumParams };
+enum ParamIds : ParamID { kRecord = 0, kTake = 1, kTrack = 2, kProject = 3, kOfflineArm = 4, kNumParams };
+// Not kOffline: that is the SDK's process mode (2). A parameter of that name hid it here, so the render was never seen.
+static_assert (kOffline == Steinberg::Vst::ProcessModes::kOffline, "kOffline is the host's process mode");
 
 // Shows a fixed text instead of a number: the project id.
 class TextParam : public Parameter
@@ -162,7 +164,7 @@ public:
 		parameters.addParameter (STR16 ("Track"), nullptr, 999, 0, ParameterInfo::kCanAutomate, kTrack);
 		projectId = newId ();                // replaced by setState when the project already has one
 		parameters.addParameter (new TextParam (STR16 ("Project"), kProject, &projectId));
-		parameters.addParameter (STR16 ("Offline"), nullptr, 1, 0, ParameterInfo::kCanAutomate, kOffline);
+		parameters.addParameter (STR16 ("Offline"), nullptr, 1, 0, ParameterInfo::kCanAutomate, kOfflineArm);
 		audio.allocate (aux ? (1 << 24) : (1 << 21));   // ~21 s (Tap) or ~10 s (Stems) at 48 kHz before the writer must catch up
 		events.allocate (1 << 14);
 		running = true;
@@ -226,6 +228,7 @@ public:
 	tresult PLUGIN_API setupProcessing (ProcessSetup& setup) SMTG_OVERRIDE
 	{
 		rate = setup.sampleRate;
+		setupMode = setup.processMode;
 		ui.setup (setup.sampleRate, setup.maxSamplesPerBlock);
 		return SingleComponentEffect::setupProcessing (setup);
 	}
@@ -261,7 +264,7 @@ public:
 						break;
 					case kTake: take = (int32)std::lround (v * 9999); break;
 					case kTrack: track = (int32)std::lround (v * 999); break;
-					case kOffline: offlineArmed = v > 0.5; break;
+					case kOfflineArm: offlineArmed = v > 0.5; break;
 				}
 			}
 		}
@@ -302,7 +305,8 @@ public:
 		}
 
 		// FL's own export: armed, and the host renders offline. Recording ends when it goes back to real time.
-		bool offline = data.processMode == kOffline;
+		// Hosts say so in ProcessData, in ProcessSetup or in both.
+		bool offline = data.processMode == kOffline || setupMode == kOffline;
 		if (offlineArmed && offline && !recording)
 		{
 			wantRecord = true;
@@ -356,7 +360,7 @@ public:
 		{
 			offlineArmed = armed != 0;
 			take = tk2;
-			setParamNormalized (kOffline, armed ? 1 : 0);
+			setParamNormalized (kOfflineArm, armed ? 1 : 0);
 			setParamNormalized (kTake, tk2 / 9999.0);
 		}
 		return kResultOk;
@@ -555,6 +559,7 @@ private:
 	std::atomic<bool> running {false}, overflow {false};
 	bool recording = false, offlineArmed = false, offlineTake = false;
 	int32 offlineFlag = 0;
+	int32 setupMode = kRealtime;          // of the latest ProcessSetup
 	int32 take = 0, track = 0, aux = 0;
 	double rate = 48000;
 	std::string projectId;
